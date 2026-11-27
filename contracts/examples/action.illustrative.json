@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.1",
+  "kind": "action",
+  "action_id": "action-r1t2y3u4",
+  "view_id": "view-a1b2c3d4",
+  "type": "pointer",
+  "operation": "click",
+  "point_css_px": {
+    "x": 160,
+    "y": 360
+  },
+  "perceived_ref": "ref-z8c3n4v2"
+}

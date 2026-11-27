@@ -1,0 +1,462 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/persona-prototype/v0.1/action.schema.json",
+  "title": "Persona prototype action v0.1",
+  "description": "Closed action vocabulary. Browser execution accepts only this contract, with state checks. Stop is an agent report, never an oracle verdict. No navigate, selector, JavaScript, app API, locator, force click, focus-by-ID or scrollIntoView action exists.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "look"
+        },
+        "point_css_px": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "dwell_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 3000
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "point_css_px",
+        "dwell_ms"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "pointer"
+        },
+        "operation": {
+          "enum": [
+            "click",
+            "hover"
+          ]
+        },
+        "point_css_px": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "perceived_ref": {
+          "type": "string",
+          "pattern": "^ref-[a-z0-9]{8}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "operation",
+        "point_css_px"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "scroll"
+        },
+        "at_css_px": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "delta_x_css_px": {
+          "type": "number",
+          "minimum": -1500,
+          "maximum": 1500
+        },
+        "delta_y_css_px": {
+          "type": "number",
+          "minimum": -1500,
+          "maximum": 1500
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "at_css_px",
+        "delta_x_css_px",
+        "delta_y_css_px"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "key"
+        },
+        "chord": {
+          "enum": [
+            "Tab",
+            "Shift+Tab",
+            "Enter",
+            "Space",
+            "Escape",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Backspace",
+            "Delete",
+            "Home",
+            "End",
+            "Control+A"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "chord"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "type_text"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "back"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "wait"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "duration_ms"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1"
+        },
+        "kind": {
+          "const": "action"
+        },
+        "action_id": {
+          "type": "string",
+          "pattern": "^action-[a-z0-9]{8}$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        "type": {
+          "const": "stop"
+        },
+        "report_status": {
+          "enum": [
+            "complete",
+            "abandon",
+            "confused"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "answer_items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question_key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "view_id": {
+                      "type": "string",
+                      "pattern": "^view-[a-z0-9]{8}$"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^ref-[a-z0-9]{8}$"
+                    }
+                  },
+                  "required": [
+                    "view_id",
+                    "ref"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 6,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "question_key",
+              "value",
+              "evidence"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 8,
+          "minItems": 0
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "view_id": {
+                "type": "string",
+                "pattern": "^view-[a-z0-9]{8}$"
+              },
+              "ref": {
+                "type": "string",
+                "pattern": "^ref-[a-z0-9]{8}$"
+              }
+            },
+            "required": [
+              "view_id",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 8,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "action_id",
+        "view_id",
+        "type",
+        "report_status",
+        "summary",
+        "answer_items",
+        "evidence"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

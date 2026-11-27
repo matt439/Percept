@@ -1,0 +1,302 @@
+"""Trust boundary for Percept's small, screenshot-free visual prototype."""
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from hashlib import blake2s
+import json
+import math
+
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parents[1]
+APPEARANCE = dict(luminance="mid", contrast="unknown", hue="ambiguous", prominence="medium")
+
+
+@lru_cache
+def validator(name):
+    return Draft202012Validator(json.loads((ROOT / "contracts" / f"{name}.schema.json").read_text(encoding="utf-8")))
+
+
+@dataclass(frozen=True)
+class Box:
+    x: float
+    y: float
+    width: float
+    height: float
+
+    def contains(self, x, y):
+        return self.x <= x < self.x + self.width and self.y <= y < self.y + self.height
+
+    def centre(self):
+        return self.x + self.width / 2, self.y + self.height / 2
+
+    def fits(self, other):
+        return (self.x <= other.x and self.y <= other.y and
+                other.x + other.width <= self.x + self.width and
+                other.y + other.height <= self.y + self.height)
+
+    def overlaps(self, other):
+        return (self.x < other.x + other.width and other.x < self.x + self.width
+                and self.y < other.y + other.height and other.y < self.y + self.height)
+
+    def intersection(self, other):
+        x, y = max(self.x, other.x), max(self.y, other.y)
+        r, b = min(self.x+self.width, other.x+other.width), min(self.y+self.height, other.y+other.height)
+        return Box(x, y, max(0, r-x), max(0, b-y))
+
+    def rounded(self, grid, viewport):
+        x = max(0, grid * math.floor(self.x / grid))
+        y = max(0, grid * math.floor(self.y / grid))
+        right = min(viewport.width, grid * math.ceil((self.x + self.width) / grid))
+        bottom = min(viewport.height, grid * math.ceil((self.y + self.height) / grid))
+        return dict(x=x, y=y, width=right - x, height=bottom - y)
+
+
+@dataclass(frozen=True)
+class Region:
+    key: str                    # adapter-only
+    box: Box
+    words: tuple                # ordered (visible word, CSS-pixel box) pairs
+    button: bool = False
+    font_css_px: float = 16
+    contrast: float | None = 7
+    private_ax_name: str = ""   # never projected
+
+
+def word_boxes(label, x, y, font=16):
+    """Illustrative synthetic advances, not glyph or clinical measurements."""
+    out = []
+    for word in label.split():
+        w = len(word) * font / 2
+        out.append((word, Box(x, y, w, font)))
+        x += w + font / 2
+    return tuple(out)
+
+
+class Episode:
+    """Adapter contract: viewport, capture(), click(x,y), and private evaluate()."""
+    def __init__(self, adapter, persona, seed=0, *, full_view=False):
+        validator("persona").validate(persona)
+        self.adapter = adapter
+        self.sensor = persona["enforced_sensor"]
+        self.memory_limit = persona["memory"]["max_items"]
+        self.actions_left = persona["run_budget"]["max_actions"]
+        self.looks_left = persona["run_budget"]["max_looks"]
+        self.wait_ms_left = persona["run_budget"]["max_wait_total_ms"]
+        self.viewport = adapter.viewport
+        self.fixation = self.viewport.centre()
+        self.full_view = full_view
+        self.seed = seed
+        self.tick = 0
+        self.action_ids = set()
+        self.reports = None
+        self.receipts = []
+        self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None}
+        self._regions = ()
+        self._text = {}
+        self._cursor = {}
+        self._epoch = None
+        self._retained = []
+        self._read_left = 0
+        self._sync()
+        # Only the labeled full-information engineering control gets a free full view.
+        self.view = self._project(acquire=full_view)
+
+    def _sync(self):
+        revision, regions = self.adapter.capture()
+        if revision != self._epoch:
+            self._epoch = revision
+            self._text.clear()
+            self._cursor.clear()
+            self._read_left = 0
+        self._regions = tuple(regions)
+
+    def _id(self, prefix, qualifier=""):
+        s = f"{self.seed}|{self.tick}|{prefix}|{qualifier}".encode()
+        return f"{prefix}-{blake2s(s, digest_size=4).hexdigest()}"
+
+    def _field_box(self, spec):
+        x, y = self.fixation
+        w, h = self.viewport.width, self.viewport.height
+        return Box(x + spec["x"] * w, y + spec["y"] * h,
+                   spec["width"] * w, spec["height"] * h)
+
+    def _project(self, *, acquire):
+        field = self.sensor["field"]
+        reading = self.sensor["reading"]
+        grid = self.sensor["geometry_grid_css_px"]
+        aperture = self.viewport if self.full_view else self._field_box(field["aperture"])
+        gx, gy = self.fixation
+        fovea = aperture if self.full_view else aperture.intersection(
+            Box(gx - self.viewport.width * .14, gy - self.viewport.height * .10,
+                self.viewport.width * .28, self.viewport.height * .20))
+        masks = [] if self.full_view else [self._field_box(s) for s in field["occlusion_masks"]]
+        visible = lambda b: self.viewport.fits(b) and not any(m.overlaps(b) for m in masks)
+        shapes, cues, permissions = [], [], {}
+        available = reading["max_words_per_look"] if acquire else self._read_left
+        for region in self._regions:
+            box = region.box
+            if not self.viewport.overlaps(box) or any(m.overlaps(box) for m in masks):
+                continue
+            if not aperture.contains(*box.centre()) and (region.button or not any(aperture.fits(b) for _, b in region.words)):
+                continue
+            if not fovea.contains(*box.centre()) and (region.button or not any(fovea.fits(b) for _, b in region.words)):
+                if (field["peripheral_policy"] == "unlabelled_coarse_regions" and
+                        len(cues) < field["max_peripheral_regions"]):
+                    cues.append(dict(bounds_css_px=vars(Box(**box.rounded(max(16, grid), self.viewport)).intersection(aperture)),
+                                     kind="block" if region.button else "text_mass",
+                                     appearance=dict(APPEARANCE), pointer_permission="none"))
+                continue
+            if len(shapes) >= (32 if self.full_view else field["max_observed_regions"]):
+                break
+            eligible = [i for i, (_, b) in enumerate(region.words) if fovea.fits(b) and visible(b)]
+            contrast_ok = (region.contrast >= reading["min_contrast_ratio"] if region.contrast is not None
+                           else reading["unknown_contrast_policy"] == "allow_with_uncertainty")
+            legible = self.full_view or (contrast_ok and region.font_css_px >= reading["min_font_size_css_px"])
+            if not legible:
+                eligible = []
+            old = self._text.get(region.key, set())
+            if acquire:
+                unread = [i for i in eligible if i not in old]
+                if not reading["repeated_looks_may_reveal_more"]:
+                    unread = [i for i in unread if i < reading["max_words_per_region"]]
+                new = unread[:min(available, reading["max_words_per_region"])]
+                available -= len(new)
+                old = old | set(new)
+                self._text[region.key] = old
+            # Never reconstruct a sentence across hidden gaps.
+            chunks = []
+            prev = -2
+            for i in eligible:
+                if i not in old:
+                    continue
+                word = region.words[i][0]
+                if len(word) > 160:
+                    continue
+                if i != prev + 1 or len(chunks[-1]) + len(word) + 1 > 160:
+                    if len(chunks) >= 8:
+                        break
+                    chunks.append(region.words[i][0])
+                else:
+                    chunks[-1] += " " + region.words[i][0]
+                prev = i
+            ref = self._id("ref", len(shapes))
+            bounds = vars(Box(**box.rounded(grid, self.viewport)).intersection(fovea))
+            hit_area = Box(**bounds)
+            if region.button:
+                permissions[ref] = hit_area
+            shapes.append(dict(ref=ref, bounds_css_px=bounds, geometry_quality="rounded",
+                               perceived_affordance="button_like" if region.button else "text_block",
+                               observed_text_chunks=chunks or None,
+                               reading_availability="readable_now" if chunks and len(old.intersection(eligible)) == len(region.words) else
+                               ("look_again" if legible else "unavailable"),
+                               appearance=dict(APPEARANCE), visible_cues=[],
+                               pointer_permission="click_and_hover" if region.button else "none",
+                               can_type_if_focused=False))
+            if any(self.adapter.matches_target(chunk) for chunk in chunks) and self.private_metrics["looks_before_target_read"] is None:
+                self.private_metrics["looks_before_target_read"] = self.private_metrics["looks"]
+        self._admitted = permissions
+        self._read_left = available
+        result = dict(schema_version="0.1", kind="view", channel="visual", view_id=self._id("view"),
+                      viewport_css_px=dict(width=self.viewport.width, height=self.viewport.height),
+                      geometry_grid_css_px=grid, fixation_css_px=dict(zip(("x", "y"), self.fixation)),
+                      observed_regions=shapes, peripheral_cues=cues, focus_ref=None, allowed_key_chords=[],
+                      budgets=dict(actions_remaining=self.actions_left, looks_remaining=self.looks_left,
+                                   read_words_remaining=available, memory_items_remaining=self.memory_limit))
+        validator("view").validate(result)
+        return result
+
+    def retain(self, evidence):
+        pair = evidence["view_id"], evidence["ref"]
+        if self.memory_limit and pair[0] == self.view["view_id"] and any(
+                r["ref"] == pair[1] and r["observed_text_chunks"] for r in self.view["observed_regions"]):
+            self._retained = ([p for p in self._retained if p != pair] + [pair])[-self.memory_limit:]
+
+    def apply(self, action):
+        """Receipts contain no trusted target labels or exceptions."""
+        # No parser or schema exception is ever handed back as an action receipt.
+        if not validator("action").is_valid(action):
+            self.private_metrics["errors"] += 1
+            original_view = self.view["view_id"]
+            invalid = self._id("action", "invalid")
+            next_view = None
+            if self.actions_left > 0 and self.reports is None:
+                self.actions_left -= 1
+                self._sync()
+                self.tick += 1
+                self.view = self._project(acquire=False)
+                next_view = self.view["view_id"]
+            receipt = dict(schema_version="0.1", kind="action_result", action_id=invalid,
+                           view_id=original_view, status="rejected", feedback_code="invalid_action",
+                           new_view_id=next_view, evidence_refs=[])
+            validator("action-result").validate(receipt)
+            self.receipts.append(receipt)
+            return receipt
+        a_id, old_view, t = action["action_id"], action["view_id"], action["type"]
+        status, feedback = "rejected", "not_available"
+        acquire = False
+        advance = False
+        if self.actions_left == 0 or self.reports is not None:
+            feedback = "budget_exhausted"
+        else:
+            self.actions_left -= 1
+            advance = True
+            prior_revision = self._epoch
+            self._sync()
+            if old_view != self.view["view_id"] or prior_revision != self._epoch:
+                status, feedback = "stale", "stale_view"
+            elif a_id in self.action_ids:
+                feedback = "invalid_action"
+            elif t == "stop":
+                submitted = (action["evidence"] +
+                             [ref for item in action["answer_items"] for ref in item["evidence"]])
+                legal = set(self._retained) | {(old_view, r["ref"]) for r in self.view["observed_regions"]
+                                               if r["observed_text_chunks"]}
+                if any((ref["view_id"], ref["ref"]) not in legal for ref in submitted):
+                    feedback = "invalid_action"
+                else:
+                    self.reports = action
+                    status, feedback = "applied", "accepted"
+            elif t in ("look", "pointer"):
+                p = action["point_css_px"]
+                x, y = p["x"], p["y"]
+                if not all(math.isfinite(v) for v in (x, y)) or not self.viewport.contains(x, y):
+                    feedback = "invalid_action"
+                elif t == "look":
+                    gaze = self.sensor["gaze"]
+                    if self.looks_left == 0:
+                        feedback = "budget_exhausted"
+                    elif gaze["min_dwell_ms"] <= action["dwell_ms"] <= gaze["max_dwell_ms"]:
+                        self.looks_left -= 1
+                        self.private_metrics["looks"] += 1
+                        self.fixation = x, y
+                        acquire = True
+                        status, feedback = "applied", "accepted"
+                elif action["operation"] == "click":
+                    ref = action.get("perceived_ref")
+                    boxes = self._admitted.values() if ref is None else [self._admitted[ref]] if ref in self._admitted else []
+                    if any(b.contains(x, y) for b in boxes):
+                        if self.adapter.click(x, y):
+                            status, feedback = "applied", "accepted"
+                            self._sync()
+                        else:
+                            status, feedback = "no_effect", "no_visible_change"
+            elif t == "wait":
+                # This prototype treats a wait as a passive refresh, without real-time sleep.
+                if action["duration_ms"] > self.wait_ms_left:
+                    feedback = "budget_exhausted"
+                else:
+                    self.wait_ms_left -= action["duration_ms"]
+                    status, feedback = "no_effect", "no_visible_change"
+            self.action_ids.add(a_id)
+        if status in ("rejected", "stale"):
+            self.private_metrics["errors"] += 1
+        if advance:
+            self.tick += 1
+            self.view = self._project(acquire=acquire or (self.full_view and status == "applied"))
+        receipt = dict(schema_version="0.1", kind="action_result", action_id=a_id, view_id=old_view,
+                       status=status, feedback_code=feedback,
+                       new_view_id=self.view["view_id"] if advance else None, evidence_refs=[])
+        validator("action-result").validate(receipt)
+        self.receipts.append(receipt)
+        return receipt

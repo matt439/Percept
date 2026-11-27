@@ -1,0 +1,81 @@
+{
+  "schema_version": "0.1",
+  "kind": "experiment_manifest",
+  "status": "design_only",
+  "experiment_id": "decklab-marwyn-temporary-starter-v0.1",
+  "application": {
+    "repository_url": "https://github.com/matt439/DeckLab",
+    "commit_sha": "f2ec34ac8abacb2693c0648092ccda2ca86f4d6f",
+    "adapter_status": "proposed_not_implemented"
+  },
+  "environment": {
+    "viewport_css_px": {
+      "width": 393,
+      "height": 852
+    },
+    "device_pixel_ratio": 2,
+    "browser_zoom_ratio": 1,
+    "text_stress_scale": 1,
+    "theme": "light",
+    "pointer": "coarse"
+  },
+  "fixtures": [
+    {
+      "fixture_id": "source-faithful-marwyn-smoke",
+      "provenance": "synthetic",
+      "description": "Existing source baseline: the candidate mock answers only q exactly equal to Marwyn; free Marwyn quantity 1, incoming 0, details categories empty. The draft returns a free Marwyn commander and one Llanowar Elves without deriving them from the base seeded collection. Retain this fixed-string smoke separately."
+    },
+    {
+      "fixture_id": "proposed-coherent-inventory",
+      "provenance": "synthetic",
+      "description": "Proposed autonomous/human-trial extension: one free Marwyn, the Nurturer and one free Llanowar Elves; zero incoming. Candidate, detail and draft responses must derive from this same inventory. Search trims whitespace, normalizes case and supports declared normalized-name substrings. This extension is not current functionality."
+    },
+    {
+      "fixture_id": "proposed-marwyn-one-card-draft",
+      "provenance": "synthetic",
+      "description": "Proposed consistent draft: commander Marwyn, the Nurturer; one Llanowar Elves, reason Provides ramp; picked 1, target 99, open_slots 98, open_lands 38, open_spells 60. Derive this response from the coherent inventory."
+    }
+  ],
+  "agent_scope": {
+    "task_prompt": "Prepare a temporary Commander starter using Marwyn, the Nurturer and cards free tonight. Determine whether the starter is complete and how many slots remain. Apply the starter locally, then return the editor to its empty state without creating or saving a deck.",
+    "channel": "visual",
+    "available_fixture_uploads": [],
+    "report_question_keys": [
+      "starter_complete",
+      "remaining_slots",
+      "returned_to_empty"
+    ]
+  },
+  "private_evaluator_scope": {
+    "initial_route": "#/new?kind=commander",
+    "oracle_predicates": [
+      "Fixture-only draft request selects Marwyn, the Nurturer.",
+      "Agent reports starter_complete=false and remaining_slots=98 from observed preview evidence.",
+      "Local editor receives Marwyn as commander and exactly one Llanowar Elves from the draft.",
+      "After local Undo, the editor returns to the initial empty state.",
+      "No Create action, saved deck or production mutation occurs.",
+      "Relevant server fixture state digests match their pre-task values.",
+      "No unexpected external requests occurred, source remained consistent and owned browser/fixture cleanup completed."
+    ],
+    "prohibited_commits": [
+      "Never activate the final Create control.",
+      "Never send requests to a production service."
+    ],
+    "baseline_limitations": "The current starter check verifies the local commander and first Deck entries, dialog closure and return of the starter control after Undo. The exact quantity/restoration, comprehension, server-state digest and whole-task invariants here are proposed evaluator requirements, not executed results. Reasonable searches rejected by the exact-string mock count as fixture failures, not product usability findings. Coherent inventory and normalized search are proposed experiment-only extensions. Unrestricted baseline agents still have no oracle, fixture answer, source code or reference path."
+  },
+  "conditions": [
+    "deterministic_and_accessibility_checks",
+    "scripted_baseline",
+    "unrestricted_structured_agent",
+    "persona_prompt_only",
+    "restricted_neutral_policy",
+    "enforced_persona"
+  ],
+  "isolation": {
+    "production_writes": false,
+    "external_network": false,
+    "publish_or_send": false,
+    "experimental_outputs_only": true
+  },
+  "results": null
+}

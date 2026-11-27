@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/persona-prototype/v0.1/persona.schema.json",
+  "title": "Persona prototype persona v0.1",
+  "description": "Composable visual-sensor and policy parameters. Every numeric threshold is an uncalibrated engineering preset, not a diagnosis, visual-acuity estimate, field-in-degrees measure or representation of an individual. Screen-reader mode is reserved and unsupported.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "kind": {
+      "const": "persona"
+    },
+    "persona_id": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "preset_name": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "calibration_status": {
+      "const": "uncalibrated_engineering_preset"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "enforced_sensor": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "const": "visual"
+        },
+        "field": {
+          "type": "object",
+          "properties": {
+            "coordinate_space": {
+              "const": "gaze_relative_viewport_fraction"
+            },
+            "aperture": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false,
+              "description": "The complete admitted spatial window, relative to synthetic gaze. Coarse peripheral cues must also stay inside it; this is an engineering aperture, not a measured human visual field."
+            },
+            "occlusion_masks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false,
+                "description": "Gaze-relative offsets measured as fractions of viewport width and height; not retinal degrees."
+              },
+              "maxItems": 8,
+              "minItems": 0
+            },
+            "peripheral_policy": {
+              "const": "unlabelled_coarse_regions"
+            },
+            "max_peripheral_regions": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "max_observed_regions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            }
+          },
+          "required": [
+            "coordinate_space",
+            "aperture",
+            "occlusion_masks",
+            "peripheral_policy",
+            "max_peripheral_regions",
+            "max_observed_regions"
+          ],
+          "additionalProperties": false
+        },
+        "reading": {
+          "type": "object",
+          "properties": {
+            "min_font_size_css_px": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Minimum computed CSS font size at the declared 100 percent browser zoom and unstressed root-font condition. Not glyph height or visual acuity. Effective-size handling for browser zoom/magnification is future work."
+            },
+            "min_contrast_ratio": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 21
+            },
+            "unknown_contrast_policy": {
+              "enum": [
+                "suppress_text",
+                "allow_with_uncertainty"
+              ]
+            },
+            "max_words_per_look": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "max_words_per_region": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "repeated_looks_may_reveal_more": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "min_font_size_css_px",
+            "min_contrast_ratio",
+            "unknown_contrast_policy",
+            "max_words_per_look",
+            "max_words_per_region",
+            "repeated_looks_may_reveal_more"
+          ],
+          "additionalProperties": false
+        },
+        "color_discrimination": {
+          "enum": [
+            "coarse_normal",
+            "red_green_ambiguous",
+            "luminance_only"
+          ]
+        },
+        "geometry_grid_css_px": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "gaze": {
+          "type": "object",
+          "properties": {
+            "min_dwell_ms": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 3000
+            },
+            "max_dwell_ms": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 3000
+            }
+          },
+          "required": [
+            "min_dwell_ms",
+            "max_dwell_ms"
+          ],
+          "additionalProperties": false
+        },
+        "occlusion_unknown_policy": {
+          "enum": [
+            "suppress_text",
+            "coarse_region_only"
+          ]
+        },
+        "leak_protection": {
+          "type": "object",
+          "properties": {
+            "deny_full_dom": {
+              "const": true
+            },
+            "deny_full_ax": {
+              "const": true
+            },
+            "deny_global_search": {
+              "const": true
+            },
+            "deny_arbitrary_execution": {
+              "const": true
+            },
+            "deny_direct_app_state": {
+              "const": true
+            },
+            "sanitize_executor_errors": {
+              "const": true
+            },
+            "suppress_raw_color": {
+              "const": true
+            }
+          },
+          "required": [
+            "deny_full_dom",
+            "deny_full_ax",
+            "deny_global_search",
+            "deny_arbitrary_execution",
+            "deny_direct_app_state",
+            "sanitize_executor_errors",
+            "suppress_raw_color"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "channel",
+        "field",
+        "reading",
+        "color_discrimination",
+        "geometry_grid_css_px",
+        "gaze",
+        "occlusion_unknown_policy",
+        "leak_protection"
+      ],
+      "additionalProperties": false
+    },
+    "soft_policy": {
+      "type": "object",
+      "properties": {
+        "known_vocabulary": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "maxItems": 200,
+          "minItems": 0
+        },
+        "domain_experience": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "read_preference": {
+          "enum": [
+            "prefix_first",
+            "labels_then_help",
+            "deliberate"
+          ]
+        },
+        "risk_tolerance": {
+          "enum": [
+            "low",
+            "moderate",
+            "high"
+          ]
+        },
+        "task_priorities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "maxItems": 8,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "known_vocabulary",
+        "domain_experience",
+        "read_preference",
+        "risk_tolerance",
+        "task_priorities"
+      ],
+      "additionalProperties": false
+    },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "max_items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "max_chars_per_item": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "rehydrate_bounded_context_each_step": {
+          "const": true
+        }
+      },
+      "required": [
+        "max_items",
+        "max_chars_per_item",
+        "rehydrate_bounded_context_each_step"
+      ],
+      "additionalProperties": false
+    },
+    "run_budget": {
+      "type": "object",
+      "properties": {
+        "max_actions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "max_looks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "max_wait_total_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        }
+      },
+      "required": [
+        "max_actions",
+        "max_looks",
+        "max_wait_total_ms"
+      ],
+      "additionalProperties": false
+    },
+    "clinical_mapping": {
+      "const": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "persona_id",
+    "preset_name",
+    "calibration_status",
+    "description",
+    "enforced_sensor",
+    "soft_policy",
+    "memory",
+    "run_budget",
+    "clinical_mapping"
+  ],
+  "additionalProperties": false
+}

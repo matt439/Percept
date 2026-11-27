@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/persona-prototype/v0.1/experiment.schema.json",
+  "title": "Persona prototype experiment v0.1",
+  "description": "Application-specific scenario configuration kept outside the application-independent protocol. Only agent_scope.task_prompt and permitted fixture metadata reach the study agent; oracle, routes, fixture payloads and test implementation remain private. This is a design manifest, not an execution result.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "kind": {
+      "const": "experiment_manifest"
+    },
+    "status": {
+      "const": "design_only"
+    },
+    "experiment_id": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "application": {
+      "type": "object",
+      "properties": {
+        "repository_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "adapter_status": {
+          "const": "proposed_not_implemented"
+        }
+      },
+      "required": [
+        "repository_url",
+        "commit_sha",
+        "adapter_status"
+      ],
+      "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "viewport_css_px": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "minimum": 1
+            },
+            "height": {
+              "type": "number",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
+        },
+        "device_pixel_ratio": {
+          "type": "number",
+          "minimum": 0.01
+        },
+        "browser_zoom_ratio": {
+          "type": "number",
+          "minimum": 0.01
+        },
+        "text_stress_scale": {
+          "type": "number",
+          "minimum": 0.01
+        },
+        "theme": {
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "pointer": {
+          "enum": [
+            "coarse",
+            "fine"
+          ]
+        }
+      },
+      "required": [
+        "viewport_css_px",
+        "device_pixel_ratio",
+        "browser_zoom_ratio",
+        "text_stress_scale",
+        "theme",
+        "pointer"
+      ],
+      "additionalProperties": false
+    },
+    "fixtures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "provenance": {
+            "const": "synthetic"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "fixture_id",
+          "provenance",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 20,
+      "minItems": 1
+    },
+    "agent_scope": {
+      "type": "object",
+      "properties": {
+        "task_prompt": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "channel": {
+          "const": "visual"
+        },
+        "available_fixture_uploads": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 10,
+          "minItems": 0
+        },
+        "report_question_keys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 10,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "task_prompt",
+        "channel",
+        "available_fixture_uploads",
+        "report_question_keys"
+      ],
+      "additionalProperties": false
+    },
+    "private_evaluator_scope": {
+      "type": "object",
+      "properties": {
+        "initial_route": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "oracle_predicates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 20,
+          "minItems": 0
+        },
+        "prohibited_commits": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "maxItems": 10,
+          "minItems": 0
+        },
+        "baseline_limitations": {
+          "type": "string",
+          "maxLength": 1500
+        }
+      },
+      "required": [
+        "initial_route",
+        "oracle_predicates",
+        "prohibited_commits",
+        "baseline_limitations"
+      ],
+      "additionalProperties": false
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "deterministic_and_accessibility_checks",
+          "scripted_baseline",
+          "unrestricted_structured_agent",
+          "persona_prompt_only",
+          "restricted_neutral_policy",
+          "enforced_persona"
+        ]
+      },
+      "maxItems": 6,
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "isolation": {
+      "type": "object",
+      "properties": {
+        "production_writes": {
+          "const": false
+        },
+        "external_network": {
+          "const": false
+        },
+        "publish_or_send": {
+          "const": false
+        },
+        "experimental_outputs_only": {
+          "const": true
+        }
+      },
+      "required": [
+        "production_writes",
+        "external_network",
+        "publish_or_send",
+        "experimental_outputs_only"
+      ],
+      "additionalProperties": false
+    },
+    "results": {
+      "const": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "status",
+    "experiment_id",
+    "application",
+    "environment",
+    "fixtures",
+    "agent_scope",
+    "private_evaluator_scope",
+    "conditions",
+    "isolation",
+    "results"
+  ],
+  "additionalProperties": false
+}

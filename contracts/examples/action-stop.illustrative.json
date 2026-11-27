@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.1",
+  "kind": "action",
+  "action_id": "action-r1t2y3u4",
+  "view_id": "view-a1b2c3d4",
+  "type": "stop",
+  "report_status": "confused",
+  "summary": "Illustrative report only: I cannot determine the remaining slots from the information observed.",
+  "answer_items": [],
+  "evidence": [
+    {
+      "view_id": "view-a1b2c3d4",
+      "ref": "ref-z8c3n4v2"
+    }
+  ]
+}

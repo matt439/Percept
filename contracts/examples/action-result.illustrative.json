@@ -1,0 +1,10 @@
+{
+  "schema_version": "0.1",
+  "kind": "action_result",
+  "action_id": "action-r1t2y3u4",
+  "view_id": "view-a1b2c3d4",
+  "status": "applied",
+  "feedback_code": "accepted",
+  "new_view_id": "view-e5f6g7h8",
+  "evidence_refs": []
+}

@@ -1,0 +1,74 @@
+Validation date: 27 November 2026
+Python 3.12.14; jsonschema 4.26.0
+Contract validation only; no browser, agent trial or human study executed.
+
+PASS schema capture
+PASS schema view
+PASS schema action
+PASS schema persona
+PASS schema action-result
+PASS schema experiment
+PASS example action-result
+PASS example action-stop
+PASS example action
+PASS example capture
+PASS example experiment
+PASS example persona
+PASS example view-next
+PASS example view
+PASS persona preset attentive-foveated-baseline
+PASS persona preset larger-text-only
+PASS persona preset narrow-field-only
+PASS persona preset short-reading-only
+PASS matched single factor short-reading-only
+PASS matched single factor larger-text-only
+PASS matched single factor narrow-field-only
+PASS valid current pointer
+PASS off-field regions cannot leak through a valid view envelope
+PASS unknown measurements remain null
+PASS view rejects selector
+PASS view rejects accessible_name
+PASS view rejects full_text
+PASS view rejects dom_id
+PASS view rejects hidden_count
+PASS action rejects selector
+PASS action rejects javascript
+PASS action rejects navigate
+PASS action rejects locator
+PASS action rejects force
+PASS stale view
+PASS stale or unseen ref
+PASS offscreen pointer boundary
+PASS peripheral-only region cannot be clicked
+PASS observed region without permission
+PASS reference and point must agree
+PASS observed focused text field
+PASS unfocused text entry
+PASS look may inspect a new viewport region
+PASS exhausted look budget
+PASS scroll at observed region
+PASS scroll cannot target peripheral-only region
+PASS cumulative wait budget
+PASS replayed action id
+PASS duplicate view refs
+PASS text exposed from unreadable region
+PASS reading limit
+PASS valid public transition
+PASS transition budget increase
+PASS action result correlation
+PASS references rotate across views
+PASS result cannot cite unobserved target
+PASS oracle outcome absent from public result
+PASS result status and feedback must agree
+PASS ordinary refresh cannot replenish reading
+PASS passive refresh retains only acquired text
+PASS passive refresh cannot acquire new text
+PASS charged look permits new acquisition receipts
+PASS projection text must match private receipt
+PASS bounded stop report
+PASS fabricated report evidence
+PASS evicted evidence cannot be cited from trace
+PASS retained evidence validated against receipt
+PASS memory cannot invent past receipt
+
+68 checks passed. Contract validation only; no browser, persona trial or human study ran.

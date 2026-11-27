@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/persona-prototype/v0.1/action-result.schema.json",
+  "title": "Persona prototype action-result v0.1",
+  "description": "Sanitized public feedback only. Contains no selectors, hidden semantics, application state, private success predicates, oracle reward or debug exception. Evidence refs belong to new_view_id. Null new_view_id is allowed only for terminal stop in the state validator.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "kind": {
+      "const": "action_result"
+    },
+    "action_id": {
+      "type": "string",
+      "pattern": "^action-[a-z0-9]{8}$"
+    },
+    "view_id": {
+      "type": "string",
+      "pattern": "^view-[a-z0-9]{8}$"
+    },
+    "status": {
+      "enum": [
+        "applied",
+        "rejected",
+        "stale",
+        "no_effect",
+        "timeout"
+      ]
+    },
+    "feedback_code": {
+      "enum": [
+        "accepted",
+        "invalid_action",
+        "stale_view",
+        "not_available",
+        "budget_exhausted",
+        "no_visible_change",
+        "time_limit"
+      ]
+    },
+    "new_view_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^view-[a-z0-9]{8}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^ref-[a-z0-9]{8}$"
+      },
+      "maxItems": 8,
+      "minItems": 0
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "action_id",
+    "view_id",
+    "status",
+    "feedback_code",
+    "new_view_id",
+    "evidence_refs"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "applied"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "feedback_code": {
+            "enum": [
+              "accepted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "rejected"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "feedback_code": {
+            "enum": [
+              "invalid_action",
+              "not_available",
+              "budget_exhausted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "stale"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "feedback_code": {
+            "enum": [
+              "stale_view"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "no_effect"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "feedback_code": {
+            "enum": [
+              "no_visible_change"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "timeout"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "feedback_code": {
+            "enum": [
+              "time_limit"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

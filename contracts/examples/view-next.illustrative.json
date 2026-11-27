@@ -1,0 +1,100 @@
+{
+  "schema_version": "0.1",
+  "kind": "view",
+  "channel": "visual",
+  "view_id": "view-e5f6g7h8",
+  "viewport_css_px": {
+    "width": 393,
+    "height": 852
+  },
+  "geometry_grid_css_px": 4,
+  "fixation_css_px": {
+    "x": 196,
+    "y": 424
+  },
+  "observed_regions": [
+    {
+      "ref": "ref-m3n4b5v6",
+      "bounds_css_px": {
+        "x": 24,
+        "y": 200,
+        "width": 200,
+        "height": 40
+      },
+      "geometry_quality": "rounded",
+      "perceived_affordance": "text_field_like",
+      "observed_text_chunks": [
+        "Name"
+      ],
+      "reading_availability": "readable_now",
+      "appearance": {
+        "luminance": "mid",
+        "contrast": "unknown",
+        "hue": "ambiguous",
+        "prominence": "medium"
+      },
+      "visible_cues": [
+        "focus_ring"
+      ],
+      "pointer_permission": "click_and_hover",
+      "can_type_if_focused": true
+    },
+    {
+      "ref": "ref-q9w8e7r6",
+      "bounds_css_px": {
+        "x": 108,
+        "y": 340,
+        "width": 160,
+        "height": 48
+      },
+      "geometry_quality": "uncertain",
+      "perceived_affordance": "button_like",
+      "observed_text_chunks": [
+        "Use this"
+      ],
+      "reading_availability": "look_again",
+      "appearance": {
+        "luminance": "mid",
+        "contrast": "unknown",
+        "hue": "ambiguous",
+        "prominence": "medium"
+      },
+      "visible_cues": [],
+      "pointer_permission": "click_and_hover",
+      "can_type_if_focused": false
+    }
+  ],
+  "peripheral_cues": [
+    {
+      "bounds_css_px": {
+        "x": 284,
+        "y": 100,
+        "width": 80,
+        "height": 80
+      },
+      "kind": "text_mass",
+      "appearance": {
+        "luminance": "mid",
+        "contrast": "unknown",
+        "hue": "ambiguous",
+        "prominence": "medium"
+      },
+      "pointer_permission": "none"
+    }
+  ],
+  "focus_ref": "ref-m3n4b5v6",
+  "allowed_key_chords": [
+    "Tab",
+    "Shift+Tab",
+    "Enter",
+    "Space",
+    "Escape",
+    "Control+A"
+  ],
+  "budgets": {
+    "actions_remaining": 39,
+    "looks_remaining": 20,
+    "read_words_remaining": 5,
+    "memory_items_remaining": 5
+  }
+}

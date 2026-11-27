@@ -1,0 +1,405 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/persona-prototype/v0.1/view.schema.json",
+  "title": "Persona prototype view v0.1",
+  "description": "Agent-visible projection for the visual channel only. Regions are the currently observed subset. No whole-page inventory, selectors, DOM IDs, AX names, hidden counts or undisclosed text. Refs are newly randomized for every view. Coarse appearance is perceptually projected, not raw CSS color.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "kind": {
+      "const": "view"
+    },
+    "channel": {
+      "const": "visual"
+    },
+    "view_id": {
+      "type": "string",
+      "pattern": "^view-[a-z0-9]{8}$"
+    },
+    "viewport_css_px": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "minimum": 1
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "geometry_grid_css_px": {
+      "type": "number",
+      "minimum": 1
+    },
+    "fixation_css_px": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false,
+      "description": "Simulator attention-request point in viewport CSS pixels. This is synthetic gaze, not measured human fixation."
+    },
+    "observed_regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "pattern": "^ref-[a-z0-9]{8}$"
+          },
+          "bounds_css_px": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "geometry_quality": {
+            "enum": [
+              "rounded",
+              "uncertain"
+            ]
+          },
+          "perceived_affordance": {
+            "enum": [
+              "button_like",
+              "link_like",
+              "text_field_like",
+              "toggle_like",
+              "text_block",
+              "group",
+              "unknown"
+            ]
+          },
+          "observed_text_chunks": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "maxItems": 8,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading_availability": {
+            "enum": [
+              "readable_now",
+              "look_again",
+              "unavailable",
+              "not_text"
+            ]
+          },
+          "appearance": {
+            "type": "object",
+            "properties": {
+              "luminance": {
+                "enum": [
+                  "dark",
+                  "mid",
+                  "light",
+                  "unknown"
+                ]
+              },
+              "contrast": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "unknown"
+                ]
+              },
+              "hue": {
+                "enum": [
+                  "warm",
+                  "cool",
+                  "neutral",
+                  "ambiguous",
+                  "unknown"
+                ]
+              },
+              "prominence": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "luminance",
+              "contrast",
+              "hue",
+              "prominence"
+            ],
+            "additionalProperties": false
+          },
+          "visible_cues": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "focus_ring",
+                "disabled_appearance",
+                "selected_appearance",
+                "checked_mark",
+                "validation_message",
+                "busy_indicator"
+              ]
+            },
+            "uniqueItems": true,
+            "maxItems": 6
+          },
+          "pointer_permission": {
+            "enum": [
+              "none",
+              "hover",
+              "click_and_hover"
+            ],
+            "description": "Permission to attempt input based on current perceived region; not disclosure of hidden DOM interactivity, disabled state or AX role."
+          },
+          "can_type_if_focused": {
+            "type": "boolean",
+            "description": "Perceived field affords trying text entry if focus is visibly established. Does not guarantee actual editability."
+          }
+        },
+        "required": [
+          "ref",
+          "bounds_css_px",
+          "geometry_quality",
+          "perceived_affordance",
+          "observed_text_chunks",
+          "reading_availability",
+          "appearance",
+          "visible_cues",
+          "pointer_permission",
+          "can_type_if_focused"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 32,
+      "minItems": 0
+    },
+    "peripheral_cues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "bounds_css_px": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "kind": {
+            "enum": [
+              "block",
+              "text_mass",
+              "motion",
+              "contrast_patch"
+            ]
+          },
+          "appearance": {
+            "type": "object",
+            "properties": {
+              "luminance": {
+                "enum": [
+                  "dark",
+                  "mid",
+                  "light",
+                  "unknown"
+                ]
+              },
+              "contrast": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "unknown"
+                ]
+              },
+              "hue": {
+                "enum": [
+                  "warm",
+                  "cool",
+                  "neutral",
+                  "ambiguous",
+                  "unknown"
+                ]
+              },
+              "prominence": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "luminance",
+              "contrast",
+              "hue",
+              "prominence"
+            ],
+            "additionalProperties": false
+          },
+          "pointer_permission": {
+            "const": "none"
+          }
+        },
+        "required": [
+          "bounds_css_px",
+          "kind",
+          "appearance",
+          "pointer_permission"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 8,
+      "minItems": 0
+    },
+    "focus_ref": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^ref-[a-z0-9]{8}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "allowed_key_chords": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "Tab",
+          "Shift+Tab",
+          "Enter",
+          "Space",
+          "Escape",
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Backspace",
+          "Delete",
+          "Home",
+          "End",
+          "Control+A"
+        ]
+      },
+      "uniqueItems": true,
+      "maxItems": 14
+    },
+    "budgets": {
+      "type": "object",
+      "properties": {
+        "actions_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "looks_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "read_words_remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "memory_items_remaining": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "actions_remaining",
+        "looks_remaining",
+        "read_words_remaining",
+        "memory_items_remaining"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "channel",
+    "view_id",
+    "viewport_css_px",
+    "geometry_grid_css_px",
+    "fixation_css_px",
+    "observed_regions",
+    "peripheral_cues",
+    "focus_ref",
+    "allowed_key_chords",
+    "budgets"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,23 @@
+# Percept
+
+Percept is an experimental usability harness. It asks whether a layout change affects what a policy discovers when the policy must explicitly look around. The policy receives structured text and shape observations, not screenshots or unrestricted DOM/AX data. The task evaluator can see private state; the policy cannot.
+
+## Run locally
+
+Requires Python 3.10+ and the dependencies in the original contracts bundle.
+
+```powershell
+python -m pip install -r contracts/requirements.txt
+python contracts/validate_contracts.py
+python -m unittest discover -s tests -v
+python -m percept.demo
+```
+
+The synthetic demonstration applies a temporary setting, reads the new status, and finds Undo. Only Undo's placement differs. The CLI runs an identical rule-based scan policy across each layout with reference, narrow-field and full-structured engineering conditions. Use `--seed 17` to choose a reproducible trace identity; the policy itself is deterministic and this flag does not randomize the scene. Use `--trace <new-file>` for structured evidence. Prefer the ignored `artifacts/` directory.
+
+The profiles are engineering apertures in CSS pixels. This experiment does not predict human behaviour, represent glaucoma, or test a person. The synthetic keyboard, scroll, typed input and external policy adapters are deliberately not enabled. The model of reading uses synthetic word boxes and cumulative acquisition under explicit looks, not measured glyph visibility. The full-structured control is intentionally allowed immediate text. Colour and contrast simulation beyond coarse cues and a text legibility threshold is not implemented.
+
+See `PLAN.md` for the implementation sequence and `contracts/README.md` for the design bundle.
+
+
+For the screenshot-free DeckLab fixture and live observation-only policy trials, see [Validation notes](docs/VALIDATION.md).

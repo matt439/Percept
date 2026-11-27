@@ -1,0 +1,97 @@
+{
+  "schema_version": "0.1",
+  "kind": "capture",
+  "audience": "trusted_only",
+  "provenance": {
+    "application": "invented-example-app",
+    "repository_url": "https://example.invalid/invented-app",
+    "commit_sha": "0000000000000000000000000000000000000000",
+    "adapter_version": "example-only-0.1",
+    "fixture_id": "invented-layout",
+    "observed_at": "2026-11-27T00:00:00Z",
+    "source_kind": "invented_example",
+    "generation": 1,
+    "document_revision": "invented-revision-1"
+  },
+  "viewport": {
+    "width_css_px": 393,
+    "height_css_px": 852,
+    "scroll_x_css_px": 0,
+    "scroll_y_css_px": 0,
+    "device_pixel_ratio": 1,
+    "browser_zoom_ratio": 1,
+    "text_stress_scale": 1
+  },
+  "nodes": [
+    {
+      "capture_node_id": "internal-button-1",
+      "parent_capture_node_id": null,
+      "dom_tag": "button",
+      "rects_css_px": [
+        {
+          "x": 108,
+          "y": 340,
+          "width": 160,
+          "height": 48
+        }
+      ],
+      "text_runs": [
+        {
+          "text": "Use this draft",
+          "rects_css_px": [
+            {
+              "x": 120,
+              "y": 352,
+              "width": 110,
+              "height": 18
+            }
+          ],
+          "style": {
+            "foreground_rgba": {
+              "r": 255,
+              "g": 255,
+              "b": 255,
+              "a": 1
+            },
+            "background_rgba": null,
+            "font_family": "system-ui",
+            "font_size_css_px": 16,
+            "font_weight": 600,
+            "line_height_css_px": 20,
+            "letter_spacing_css_px": 0,
+            "x_height_css_px": null,
+            "opacity": 1,
+            "effective_contrast_ratio": null,
+            "contrast_method": "unsupported_compositing"
+          }
+        }
+      ],
+      "rendered": {
+        "displayed": true,
+        "in_viewport": true,
+        "occlusion_fraction": null,
+        "pointer_hit_test": "unknown",
+        "clip_rects_css_px": []
+      },
+      "accessibility": {
+        "role": "button",
+        "name": "Use this draft",
+        "description": null,
+        "states": {
+          "disabled": false,
+          "expanded": null,
+          "checked": null,
+          "focused": false,
+          "selected": null
+        }
+      },
+      "measurement_sources": {
+        "geometry": "dom_rects",
+        "text_rects": "range_rects",
+        "style": "computed_style",
+        "accessibility": "ax_snapshot",
+        "occlusion": "missing"
+      }
+    }
+  ]
+}

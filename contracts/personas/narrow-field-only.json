@@ -1,0 +1,73 @@
+{
+  "schema_version": "0.1",
+  "kind": "persona",
+  "persona_id": "narrow-field-only",
+  "preset_name": "Narrow field engineering preset",
+  "calibration_status": "uncalibrated_engineering_preset",
+  "description": "Uncalibrated engineering preset for a matched-factor experiment; no clinical mapping.",
+  "enforced_sensor": {
+    "channel": "visual",
+    "field": {
+      "coordinate_space": "gaze_relative_viewport_fraction",
+      "aperture": {
+        "x": -0.1,
+        "y": -0.08,
+        "width": 0.2,
+        "height": 0.16
+      },
+      "occlusion_masks": [],
+      "peripheral_policy": "unlabelled_coarse_regions",
+      "max_peripheral_regions": 3,
+      "max_observed_regions": 12
+    },
+    "reading": {
+      "min_font_size_css_px": 12,
+      "min_contrast_ratio": 3,
+      "unknown_contrast_policy": "allow_with_uncertainty",
+      "max_words_per_look": 120,
+      "max_words_per_region": 40,
+      "repeated_looks_may_reveal_more": true
+    },
+    "color_discrimination": "coarse_normal",
+    "geometry_grid_css_px": 4,
+    "gaze": {
+      "min_dwell_ms": 100,
+      "max_dwell_ms": 2000
+    },
+    "occlusion_unknown_policy": "coarse_region_only",
+    "leak_protection": {
+      "deny_full_dom": true,
+      "deny_full_ax": true,
+      "deny_global_search": true,
+      "deny_arbitrary_execution": true,
+      "deny_direct_app_state": true,
+      "sanitize_executor_errors": true,
+      "suppress_raw_color": true
+    }
+  },
+  "soft_policy": {
+    "known_vocabulary": [
+      "card",
+      "deck",
+      "commander"
+    ],
+    "domain_experience": "Beginner MTG player; knows what a commander is; no knowledge of DeckLab navigation.",
+    "read_preference": "labels_then_help",
+    "risk_tolerance": "low",
+    "task_priorities": [
+      "Keep all edits temporary",
+      "Request another look when information is unavailable"
+    ]
+  },
+  "memory": {
+    "max_items": 8,
+    "max_chars_per_item": 160,
+    "rehydrate_bounded_context_each_step": true
+  },
+  "run_budget": {
+    "max_actions": 60,
+    "max_looks": 40,
+    "max_wait_total_ms": 8000
+  },
+  "clinical_mapping": null
+}
