@@ -38,15 +38,15 @@ python -m percept.matrix --decklab C:\Projects\DeckLab --fixture-python C:\Proje
 
 The matrix starts six independent fixtures. It verifies the pinned source, cleanup, absence of image artifacts and persistent writes, stable input hashes, and measured Undo displacement. The only treatment is a fixture-local 300 CSS-pixel upward translation of the original Undo node after apply. It does not change its text, width, handler, or the other controls' layout. The treatments use identical rules, starting fixation, seed and 40-look budget; the policy is not told the treatment or the DOM selector. In this prototype, arithmetic differences are withheld when an Undo read is censored.
 
-Results from `artifacts/layout-pair-002/matrix.json`:
+Final regression results from `artifacts/layout-pair-verified/matrix.json`:
 
 | Profile | Native: looks / outcome | Raised: looks / outcome |
 | --- | --- | --- |
 | Full structured control | 0 / pass | 0 / pass |
-| Foveated reference | 13 / pass | 40 / did not locate Undo |
-| Narrow field | 18 / pass | 40 / did not locate Undo |
+| Foveated reference | 15 / pass | 40 / did not locate Undo |
+| Narrow field | 20 / pass | 40 / did not locate Undo |
 
-All six read the correct 98 open slots with observed evidence and applied the draft. All six fixtures disposed cleanly without writes or screenshots. The native Undo box started at y=744; raised at y=444. The constrained scanner begins reorienting from the preview action near the footer. The result shows sensitivity to this policy's search and the distance from its last fixation; it does not show that a real user prefers a footer. The preceding policy used up 40 looks on native, before bounded cue selection and broad coverage were added. Re-running the same matrix with a preregistered alternate scan strategy is a useful check against over-interpreting this one policy.
+All six read the correct 98 open slots with observed evidence and applied the draft. All six fixtures disposed cleanly without writes or screenshots. The native Undo box started at y=744; raised at y=444. The constrained scanner begins reorienting from the preview action near the footer. The result shows sensitivity to this policy's search and the distance from its last fixation; it does not show that a real user prefers a footer. Before bounded cue selection and broad coverage were added, the constrained policy ran out of looks even on the native layout. The first successful browser matrix used 13 and 18 looks on native; separating rendered lines and verifying the geometry of the wrap changed those totals without changing the pass/miss pattern. Re-running the same matrix with a preregistered alternate scan strategy is a useful check against over-interpreting this one policy.
 
 ## Second workflow: empty Collection CSV guidance
 
@@ -54,6 +54,24 @@ All six read the correct 98 open slots with observed evidence and applied the dr
 python -m percept.decklab --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --task csv-guidance --output artifacts\csv-guide
 ```
 
-The trusted screenless qualification opens Add cards, Import a list and the CSV disclosure. It independently verifies that the name-only guidance asks for set and number, the disclosure clarifies set code and collector number, and the blank template control is rendered. It stops before any download or upload and verifies the empty collection is restored. This was verified in `artifacts/csv-guidance-001`. Unlike the Marwyn task, CSV guidance currently has only a trusted qualification, not a completed observation-policy episode. The template can fall below the viewport, so a live policy needs bounded ordinary scrolling rather than a private locator-driven scroll.
+Run all three observation-policy conditions in fresh fixtures:
 
-An independent human pilot is still needed before claiming that Percept predicts human usability.
+```powershell
+python -m percept.matrix --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --task csv-guidance --output artifacts\csv-matrix
+```
+
+The scripted baseline and live policy both start at an empty Collection. The policy finds **Add cards**, opens **Import a list**, expands the CSV help, and reports **set code**, **collector number** and whether it found the blank template control. It reports separately cited text for the two fields and for the template. The evaluator verifies those observations against the actual open disclosure and the template's current measured visibility. The template is never clicked; the trusted wrapper closes the sheet after the episode and checks the original empty view. It verifies no file picker, downloads, persistent writes or screenshots. A qualified matrix means the evidence and isolation checks passed, not that every policy succeeded.
+
+The actor can issue a bounded wheel only at a point within an observed region. Actual browser input moves a nested sheet or the root as appropriate. The broker tracks scroll offsets privately, invalidates acquired text when the scene changes, and does not reveal a new label to a constrained profile until a charged look. A blocked or exhausted wheel is recorded separately from real movement. Long labels can be read from a visible edge, without admitting their remaining text or the rest of the control as a click target. The CSV policy uses a leading-edge/fold scan and can reassemble short adjacent or wrapped fragments, with each observed piece cited. These heuristics are task-informed, not a general purpose reader.
+
+In `artifacts/csv-matrix-verified/matrix.json`, all three profiles passed in independently qualified fixtures:
+
+| Profile | Looks | Wheel attempts / actual moves |
+| --- | ---: | ---: |
+| Full structured control | 0 | 1 / 1 |
+| Foveated reference | 21 | 1 / 1 |
+| Narrow field | 35 | 2 / 1 |
+
+## Next validation step: compare with people
+
+Freeze the layouts, tasks, stop criteria, and two different deterministic scan strategies before a small human pilot. For Undo, give participants only the task, not the button label's position; use two matched fictional drafts and counterbalance layout order and which draft goes with each layout. For Collection, ask participants to explain which two printing fields they need and point to the blank template without downloading it. Record correct answers, verified recovery, wrong turns and timeouts separately. Only count human fixations if actually measured; policy looks are not human seconds. Treat discrepancies as results: a placement could be hard for this scanner and easy for participants. Use early sessions to fix protocol ambiguities, not to tune the scanner and then score it on the same data. No human validation has been run. The presets are uncalibrated engineering conditions, not simulations of a diagnosis.

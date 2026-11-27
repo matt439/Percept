@@ -20,4 +20,4 @@ The profiles are engineering apertures in CSS pixels. This experiment does not p
 See `PLAN.md` for the implementation sequence and `contracts/README.md` for the design bundle.
 
 
-For the screenshot-free DeckLab fixture and live observation-only policy trials, see [Validation notes](docs/VALIDATION.md).
+For the screenshot-free DeckLab fixture, paired Undo experiment and live CSV guidance benchmark, see [Validation notes](docs/VALIDATION.md). The CSV runner supports bounded wheel input over observed content. Constrained profiles pay for a new look before reading newly exposed text.

@@ -129,6 +129,11 @@ class ScanPolicy:
                     x, y = b.centre()
                     return a(view, "pointer", operation="click",
                              perceived_ref=obs["ref"], point_css_px=dict(x=x, y=y))
+        return self.search(view, goal)
+
+    def search(self, view, goal):
+        a = self._action
+        seen = view["observed_regions"]
         if view["budgets"]["looks_remaining"] <= 0 or view["budgets"]["actions_remaining"] <= 1:
             return a(view, "stop", report_status="confused", summary="Task could not be verified with remaining looks.",
                      answer_items=self.answer_items(), evidence=[])

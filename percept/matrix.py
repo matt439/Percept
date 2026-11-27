@@ -1,4 +1,4 @@
-"""Run and judge a paired DeckLab layout experiment in six fresh fixtures."""
+"""Run and judge screenshot-free DeckLab episodes in fresh fixtures."""
 import argparse
 import hashlib
 import itertools
@@ -13,7 +13,9 @@ from .decklab import PIN, SUITE
 PROFILES = ("full", "reference", "narrow")
 LAYOUTS = ("native", "raised-undo")
 INPUTS = ("percept/core.py", "percept/demo.py", "percept/browser_policy.py",
-          "percept/decklab_worker.cjs", "percept/decklab.py",
+          "percept/decklab_worker.cjs", "percept/decklab.py", "percept/matrix.py",
+          "contracts/action.schema.json", "contracts/action-result.schema.json",
+          "contracts/persona.schema.json", "contracts/view.schema.json",
           "contracts/personas/attentive-foveated-baseline.json", "contracts/personas/narrow-field-only.json")
 
 
@@ -34,8 +36,8 @@ def evaluate_pair(native, raised):
                 observed_look_delta=(r-n if comparable and n is not None and r is not None else None))
 
 
-def read_run(path, layout, profile, code):
-    row = dict(layout=layout, profile=profile, returncode=code, qualified=False)
+def read_run(path, layout, profile, code, task="marwyn"):
+    row = dict(task=task, layout=layout, profile=profile, returncode=code, qualified=False)
     try:
         envelope = json.loads((path / "run.json").read_text(encoding="utf-8"))
         case = json.loads((path / SUITE / "summary.json").read_text(encoding="utf-8"))
@@ -47,12 +49,22 @@ def read_run(path, layout, profile, code):
         proof = (code == 0 and envelope["completed"] and envelope["cleanup"]["complete"]
                  and envelope["cleanup"]["fixture_temporary_data_removed"]
                  and envelope["source"]["pinned_archive_commit"] == PIN
-                 and case["layout"] == layout and case["policy"]["profile"] == profile
+                 and case["task"] == task and case["layout"] == layout and case["policy"]["profile"] == profile
                  and case["milestones"]["no_persistent_write_requested"] and not raw_images)
-        row.update(qualified=bool(proof), success=evaluation["verified_success"],
-                   answer_correct=evaluation["answer_correct"], applied=evaluation["applied"],
-                   restored=evaluation["restored"], undo_box=treatment.get("after"),
-                   looks=metrics["looks"], looks_before_undo=metrics["looks_before_target_read"])
+        if task == "csv-guidance":
+            milestones = case["milestones"]
+            proof = (proof and milestones["empty_collection_verified"] is True
+                     and milestones["download_requested"] is False and milestones["file_picker_opened"] is False)
+            row.update(disclosure_opened=evaluation["disclosure_opened"], template_visible=evaluation["template_visible"],
+                       set_code_supported=evaluation["set_code_supported"],
+                       collector_number_supported=evaluation["collector_number_supported"],
+                       template_observation_supported=evaluation["template_observation_supported"],
+                       scroll_attempts=metrics["scroll_attempts"], scrolls_applied=metrics["scrolls_applied"])
+        else:
+            row.update(answer_correct=evaluation["answer_correct"], applied=evaluation["applied"],
+                       restored=evaluation["restored"], undo_box=treatment.get("after"),
+                       looks_before_undo=metrics["looks_before_target_read"])
+        row.update(qualified=bool(proof), success=evaluation["verified_success"], looks=metrics["looks"])
     except (OSError, KeyError, ValueError, TypeError) as exc:
         row["evidence_error"] = type(exc).__name__
     return row
@@ -63,6 +75,7 @@ def main():
     parser.add_argument("--decklab", required=True, type=Path)
     parser.add_argument("--fixture-python", default=sys.executable)
     parser.add_argument("--browser")
+    parser.add_argument("--task", choices=("marwyn", "csv-guidance"), default="marwyn")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     out = args.output.absolute()
@@ -76,24 +89,27 @@ def main():
     out.mkdir(parents=True)
     start = fingerprint()
     rows = []
-    for layout, profile in itertools.product(LAYOUTS, PROFILES):
+    layouts = LAYOUTS if args.task == "marwyn" else ("native",)
+    for layout, profile in itertools.product(layouts, PROFILES):
         case = out / f"{layout}-{profile}"
         cmd = [sys.executable, "-m", "percept.decklab", "--decklab", str(source),
                "--fixture-python", args.fixture_python, "--output", str(case),
-               "--policy", profile, "--layout", layout]
+               "--task", args.task, "--policy", profile, "--layout", layout]
         if args.browser:
             cmd += ["--browser", args.browser]
         # Each worker owns and enforces the fixture timeout and process cleanup.
         code = subprocess.run(cmd, cwd=ROOT, check=False).returncode
-        rows.append(read_run(case, layout, profile, code))
-    lookup = {(r["layout"],r["profile"]): r for r in rows}
-    paired = {p: evaluate_pair(lookup["native",p],lookup["raised-undo",p]) for p in PROFILES}
+        rows.append(read_run(case, layout, profile, code, args.task))
     stable = start == fingerprint()
-    completeness = stable and all(r["qualified"] for r in rows) and paired["full"]["comparable"]
-    report = dict(pinned_decklab=PIN, input_sha256=start, unchanged_inputs=stable,
-                  qualified_matrix=completeness, runs=rows, pairs=paired)
+    completeness = stable and all(r["qualified"] for r in rows)
+    report = dict(task=args.task, pinned_decklab=PIN, input_sha256=start, unchanged_inputs=stable,
+                  qualified_matrix=completeness, runs=rows)
+    if args.task == "marwyn":
+        lookup = {(r["layout"],r["profile"]): r for r in rows}
+        report["pairs"] = {p: evaluate_pair(lookup["native",p],lookup["raised-undo",p]) for p in PROFILES}
+        completeness = report["qualified_matrix"] = completeness and report["pairs"]["full"]["comparable"]
     (out / "matrix.json").write_text(json.dumps(report, indent=2)+"\n",encoding="utf-8")
-    print(f"Isolated paired evidence: {out / 'matrix.json'}")
+    print(f"Isolated {args.task} evidence: {out / 'matrix.json'}")
     return 0 if completeness else 1
 
 

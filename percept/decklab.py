@@ -29,8 +29,8 @@ def main():
     parser.add_argument("--layout", choices=("native", "raised-undo"), default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     args = parser.parse_args()
-    if args.task == "csv-guidance" and (args.policy or args.layout != "native"):
-        parser.error("csv-guidance currently supports trusted screenshot-free qualification only")
+    if args.task == "csv-guidance" and args.layout != "native":
+        parser.error("Undo layout treatment is only available for marwyn")
     source, output = args.decklab.resolve(), args.output.absolute()
     if source == output or source in output.parents:
         parser.error("Place evidence outside the DeckLab checkout")

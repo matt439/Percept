@@ -2,7 +2,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from percept.core import Episode
+from percept.core import Box, Episode, Region, word_boxes
 from percept.demo import BASELINE, NARROW, Synthetic, load_persona, run
 
 
@@ -37,6 +37,41 @@ class DemoTest(unittest.TestCase):
         self.look(n=4)
         self.assertIn("Mode: trial", self.text())
 
+    def test_scroll_moves_exactly_and_requires_new_paid_look(self):
+        calls = []
+
+        def scroll(x, y, dx, dy):
+            calls.append((x,y,dx,dy))
+            return self.app.click(200,320) if dy > 0 and not self.app.active else False
+
+        self.app.scroll = scroll
+        self.look()
+        self.assertIn("Apply", self.text())
+        valid = dict(at_css_px=point(207,319), delta_x_css_px=0, delta_y_css_px=120)
+        hidden = dict(valid, at_css_px=point(48,448))
+        self.assertEqual("not_available", self.ep.apply(action(self.ep,7,"scroll",**hidden))["feedback_code"])
+        invalid = dict(valid, at_css_px=point(400,319))
+        self.assertEqual("invalid_action", self.ep.apply(action(self.ep,2,"scroll",**invalid))["feedback_code"])
+        self.assertEqual([], calls)
+        previous = action(self.ep, 4, "pointer", operation="click", point_css_px=point(200,320))
+        self.assertEqual("applied", self.ep.apply(action(self.ep,3,"scroll",**valid))["status"])
+        self.assertEqual([(207,319,0,120)], calls)
+        self.assertEqual([], self.text())
+        self.assertEqual("stale", self.ep.apply(previous)["status"])
+        self.assertEqual([], self.text())
+        self.assertEqual("no_effect", self.ep.apply(action(self.ep,5,"scroll",**valid))["status"])
+        self.assertEqual([], self.text())
+        self.look(n=6)
+        self.assertIn("Mode: trial", self.text())
+        self.assertEqual(2, self.ep.private_metrics["looks"])
+        self.assertEqual(2, self.ep.private_metrics["scroll_attempts"])
+        self.assertEqual(1, self.ep.private_metrics["scrolls_applied"])
+
+    def test_scroll_rejected_when_adapter_does_not_support_it(self):
+        req = action(self.ep,1,"scroll",at_css_px=point(200,320),delta_x_css_px=0,delta_y_css_px=120)
+        self.assertEqual("not_available", self.ep.apply(req)["feedback_code"])
+        self.assertEqual(0, self.ep.private_metrics["scroll_attempts"])
+
     def test_stale_receipt_and_private_names(self):
         prior = action(self.ep, 2, "look", point_css_px=point(200,320), dwell_ms=250)
         self.look()
@@ -64,6 +99,16 @@ class DemoTest(unittest.TestCase):
         self.assertNotIn("PRIVATE_APP_UNDO", json.dumps(receipt))
         self.assertEqual(59, self.ep.actions_left)
         self.assertEqual([], self.text())
+
+    def test_wide_control_can_be_read_from_visible_edge_without_revealing_rest(self):
+        self.app.capture = lambda: (0, (Region("wide", Box(16,288,368,44),
+            word_boxes("Help hidden pending contents", 32, 299, 14), button=True),))
+        self.ep = Episode(self.app, load_persona(NARROW))
+        self.look(x=50,y=310)
+        self.assertEqual(["Help"], self.text())
+        bounds = Box(**self.ep.view["observed_regions"][0]["bounds_css_px"])
+        self.assertTrue(bounds.contains(50,310))
+        self.assertFalse(bounds.contains(200,310))
 
     def test_field_cues_cannot_escape_aperture(self):
         for cue in self.ep.view["peripheral_cues"]:

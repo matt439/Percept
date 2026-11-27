@@ -27,7 +27,8 @@ def union(boxes):
 
 
 class LiveBrowser:
-    def __init__(self):
+    def __init__(self, task):
+        self.task = task
         self.revision = 0
         self.scene = exchange("capture")
         self.viewport = Box(0, 0, self.scene["width"], self.scene["height"])
@@ -59,14 +60,22 @@ class LiveBrowser:
             self.revision += 1
         return reply["changed"]
 
-    @staticmethod
-    def matches_target(chunk):
+    def scroll(self, x, y, dx, dy):
+        reply = exchange("scroll", x=x, y=y, dx=dx, dy=dy)
+        if reply["moved"] or reply["scene"] != self.scene:
+            self.scene = reply["scene"]
+            self.revision += 1
+        return reply["moved"]
+
+    def matches_target(self, chunk):
+        if self.task == "csv-guidance":
+            return False  # CSV separates field and template proof from the Undo metric.
         return chunk == "Undo"
 
     def evaluate(self, report, proof=None):
-        answer = next((item["value"] for item in (report or {}).get("answer_items", [])
-                       if item["question_key"] == "slots" and item["evidence"]), None)
-        return exchange("evaluate", answer=answer, observed_fragments=(proof or {}).get("slots", ()),
+        answers = {item["question_key"]: item["value"]
+                   for item in (report or {}).get("answer_items", []) if item["evidence"]}
+        return exchange("evaluate", answers=answers, proof=proof or {},
                         claimed_complete=bool(report and report["report_status"] == "complete"))
 
 
@@ -81,7 +90,7 @@ class CoverageScan(ScanPolicy):
     def begin_stage(self, reason):
         # Reading a newly discovered value is not a layout change. Don't walk the same
         # non-target text again. A coordinate click that changed the view is a fresh scene.
-        if reason == 'pointer':
+        if reason in ('pointer', 'scroll'):
             self.visited.clear()
             self.scene_anchor = None
         self.scan_steps = 0
@@ -147,14 +156,18 @@ class DraftPolicy(CoverageScan):
         match = re.search(r"\b(\d+) open slots\b", label)
         if match:
             return int(match[1])
-        x, y = (view["fixation_css_px"][k] for k in ("x", "y"))
-        w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
+        w = view["viewport_css_px"]["width"]
+        box = Box(**region["bounds_css_px"])
+        y = box.centre()[1]
         ref = dict(view_id=view["view_id"], ref=region["ref"])
-        if x >= .65*w and (match := re.search(r"\b(\d+) open$", label)):
-            self.count = (int(match[1]), x, y, ref)
-        if x <= .35*w and re.match(r"^slots\b", label):
-            self.qualifier = (x, y, ref)
-        if self.count and self.qualifier and abs(self.count[2] - self.qualifier[1]) < .12*h:
+        # Judge actual projected line geometry, not where gaze happened to be.
+        # The full-view control can read both lines in one observation.
+        right = box.x + box.width
+        if right >= .65*w and (match := re.search(r"\b(\d+) open$", label)):
+            self.count = (int(match[1]), right, y, ref)
+        if box.x <= .35*w and re.match(r"^slots\b", label):
+            self.qualifier = (box.x, y, ref)
+        if self.count and self.qualifier and 12 <= self.qualifier[1] - self.count[2] <= 40:
             self.combined = True
             return self.count[0]
         return None
@@ -169,10 +182,132 @@ class DraftPolicy(CoverageScan):
             return self.answer_evidence()
         return [piece[-1] for piece in (self.count, self.qualifier) if piece]
 
+class CsvPolicy(CoverageScan):
+    """Find CSV instructions; never activate the template or the file picker."""
+
+    def __init__(self):
+        super().__init__(["Add cards", "Import a list", "Where to export, or start a CSV",
+                          "collect instructions"], "", "")
+        self.proofs = {}
+        self.pending = {}
+        self.wheel_no_effect = False
+        self.after_wheel = False
+
+    def matches_button(self, label, goal):
+        partial = {
+            "Add cards": ("Add cards",),
+            "Import a list": ("Import a list", "Import a", "a list"),
+            "Where to export, or start a CSV": ("Where to export, or start a CSV", "Where to",
+                                                "to export,", "export, or", "start a CSV"),
+        }
+        return label in partial.get(goal, ())
+
+    def preferred_looks(self, view, goal):
+        w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
+        # Text-first scan: sweep the leading edge in vertical order rather than
+        # drawing a full horizontal cross before exploring another row.
+        left_lane = [(.18*w, fraction*h) for fraction in (.25,.70,.83,.55,.38,.15,.94,.48,.62,.32,.75)]
+        if goal != "collect instructions":
+            return left_lane if self.scan_steps % 4 != 3 else []
+        if not self.after_wheel:
+            # Inspect the fold first when newly expanded content may be below it.
+            return [(.31*w,.78*h),(.50*w,.72*h),(.68*w,.70*h),(.50*w,.55*h)]
+        points = []
+        for (key, word), (box, _) in self.pending.items():
+            if key in self.proofs:
+                continue
+            x,y = box.centre()
+            direction = 1 if word in ("set", "collector", "blank") else -1
+            points.extend((x + direction*dx*w, y) for dx in (.11,.19,.26))
+            if x > .65*w and direction > 0:
+                points.append((.12*w,y+24))
+            if x < .35*w and direction < 0:
+                points.append((.85*w,y-24))
+        fold = [(x*w,y*h) for y in (.80,.70,.60,.90,.52)
+                for x in (.31,.58,.81,.15,.45)]
+        return points + fold if self.scan_steps % 4 != 3 else []
+
+    def _read_fragments(self, view):
+        expected = {"set_code": ("set", "code", False),
+                    "collector_number": ("collector", "number", False),
+                    "blank_template": ("blank", "collection", True)}
+        for region in view["observed_regions"]:
+            ref = dict(view_id=view["view_id"], ref=region["ref"])
+            box = Box(**region["bounds_css_px"])
+            is_button = region["pointer_permission"] == "click_and_hover"
+            for chunk in region["observed_text_chunks"] or ():
+                words = re.findall(r"[a-z]+", chunk.lower())
+                for key, (first, second, button) in expected.items():
+                    if is_button != button or key in self.proofs:
+                        continue
+                    if any(a == first and b == second for a,b in zip(words, words[1:])):
+                        self.proofs[key] = [ref]
+                        break
+                    for token in (first, second):
+                        if token not in words:
+                            continue
+                        other = second if token == first else first
+                        prior = self.pending.get((key, other))
+                        if prior:
+                            a,b = (box, prior[0]) if token == first else (prior[0], box)
+                            dx,dy = b.centre()[0]-a.centre()[0], b.centre()[1]-a.centre()[1]
+                            a_x, b_x = a.centre()[0], b.centre()[0]
+                            w = view.get("viewport_css_px",{}).get("width", 393)
+                            same_line = abs(dy) <= 13 and 0 < dx <= 130
+                            wrapped = not button and 14 <= dy <= 30 and a_x >= .65*w and b_x <= .35*w
+                            if same_line or wrapped:
+                                self.proofs[key] = [prior[1], ref]
+                                break
+                        self.pending[(key, token)] = (box, ref)
+
+    def remember(self):
+        return [p for refs in self.proofs.values() for p in refs] + [
+            ref for (key, _), (_, ref) in self.pending.items() if key not in self.proofs]
+
+    def answer_items(self):
+        return [dict(question_key=key, value=True if key == "blank_template" else key.replace("_", " "),
+                     evidence=refs) for key,refs in self.proofs.items()]
+
+    def next(self, view):
+        if self.stage == 3:
+            self._read_fragments(view)
+            if len(self.proofs) == 3:
+                self.stage = len(self.stages)
+        return super().next(view)
+
+    def search(self, view, goal):
+        w,h = (view["viewport_css_px"][k] for k in ("width", "height"))
+        willing_to_scroll = self.scan_steps >= 14 or (self.stage == 3 and not self.after_wheel)
+        if (self.stage >= 2 and willing_to_scroll and not self.wheel_no_effect
+                and view["budgets"]["actions_remaining"] > 1 and view["budgets"]["looks_remaining"] > 0):
+            points = [Box(**r["bounds_css_px"]).centre() for r in view["observed_regions"]
+                      if r["perceived_affordance"] == "text_block"]
+            usable = [(x,y) for x,y in points if .12*h < y < .94*h]
+            if usable:
+                x,y = min(usable, key=lambda p: abs(p[1]-.53*h))
+                return self._action(view, "scroll", at_css_px=dict(x=x,y=y),
+                                    delta_x_css_px=0, delta_y_css_px=round(h*.38))
+        return super().search(view, goal)
+
+    def accept(self, action, receipt):
+        if action["type"] == "pointer" and receipt["status"] == "applied":
+            self.wheel_no_effect = False
+        if action["type"] == "scroll":
+            self.wheel_no_effect = receipt["status"] != "applied"
+            if not self.wheel_no_effect:
+                self.pending.clear()
+                self.after_wheel = True
+                # A previously visible template does not establish visibility after another wheel.
+                self.proofs.pop("blank_template", None)
+                self.begin_stage("scroll")
+        super().accept(action, receipt)
+
+
 def main():
-    mode = sys.argv[1]
-    result = run(LiveBrowser(), NARROW if mode == "narrow" else BASELINE, full_view=mode == "full",
-                 policy=DraftPolicy(["read", "Use this draft", "Undo"], "slots", ""))
+    mode, task = sys.argv[1:3]
+    policy = CsvPolicy() if task == "csv-guidance" else DraftPolicy(["read", "Use this draft", "Undo"], "slots", "")
+    result = run(LiveBrowser(task), NARROW if mode == "narrow" else BASELINE, full_view=mode == "full",
+                 policy=policy)
     print(json.dumps(dict(operation="finish", result=result)), flush=True)
 
 

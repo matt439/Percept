@@ -74,7 +74,7 @@ def word_boxes(label, x, y, font=16):
 
 
 class Episode:
-    """Adapter contract: viewport, capture(), click(x,y), and private evaluate()."""
+    """Adapter contract: viewport, capture(), click(x,y), optional scroll(), and private evaluate()."""
     def __init__(self, adapter, persona, seed=0, *, full_view=False):
         validator("persona").validate(persona)
         self.adapter = adapter
@@ -92,7 +92,8 @@ class Episode:
         self.reports = None
         self.answer_proof = {}
         self.receipts = []
-        self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None}
+        self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None,
+                                "scroll_attempts": 0, "scrolls_applied": 0}
         self._regions = ()
         self._text = {}
         self._cursor = {}
@@ -139,9 +140,9 @@ class Episode:
             box = region.box
             if not self.viewport.overlaps(box) or any(m.overlaps(box) for m in masks):
                 continue
-            if not aperture.contains(*box.centre()) and (region.button or not any(aperture.fits(b) for _, b in region.words)):
+            if not aperture.contains(*box.centre()) and not any(aperture.fits(b) for _, b in region.words):
                 continue
-            if not fovea.contains(*box.centre()) and (region.button or not any(fovea.fits(b) for _, b in region.words)):
+            if not fovea.contains(*box.centre()) and not any(fovea.fits(b) for _, b in region.words):
                 if (field["peripheral_policy"] == "unlabelled_coarse_regions" and
                         len(cues) < field["max_peripheral_regions"]):
                     cues.append(dict(bounds_css_px=vars(Box(**box.rounded(max(16, grid), self.viewport)).intersection(aperture)),
@@ -292,6 +293,23 @@ class Episode:
                             self._sync()
                         else:
                             status, feedback = "no_effect", "no_visible_change"
+            elif t == "scroll":
+                p = action["at_css_px"]
+                x, y = p["x"], p["y"]
+                dx, dy = action["delta_x_css_px"], action["delta_y_css_px"]
+                if (not all(math.isfinite(v) for v in (x, y, dx, dy))
+                        or not self.viewport.contains(x, y) or not (dx or dy)):
+                    feedback = "invalid_action"
+                elif (scroll := getattr(self.adapter, "scroll", None)) is not None and any(
+                        Box(**r["bounds_css_px"]).contains(x, y) for r in self.view["observed_regions"]):
+                    self.private_metrics["scroll_attempts"] += 1
+                    if scroll(x, y, dx, dy):
+                        self.private_metrics["scrolls_applied"] += 1
+                        status, feedback = "applied", "accepted"
+                    else:
+                        status, feedback = "no_effect", "no_visible_change"
+                    # Even a non-scrolling wheel can move the pointer and change the scene.
+                    self._sync()
             elif t == "wait":
                 # This prototype treats a wait as a passive refresh, without real-time sleep.
                 if action["duration_ms"] > self.wait_ms_left:

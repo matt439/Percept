@@ -37,6 +37,7 @@ async function snapshot(page) {
         const r = rs[0];
         const top = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
         if (!top || !(el === top || el.contains(top))) { flush(); continue; }
+        if (segment.length && Math.abs(segment.at(-1).box.y - r.y) > 4) flush();
         segment.push({text:word[0], box:rect(r)});
       }
       flush();
@@ -78,11 +79,38 @@ async function positionUndo(page, layout) {
   return {before, after};
 }
 
-async function policyRun(review, page, mode, before, capture) {
+async function wheel(page, {x,y,dx,dy}) {
+  // Track the actual wheel target's ancestor chain, including a nested sheet.
+  // Neither the ancestor identity nor its offsets are returned to the actor.
+  await page.mouse.move(x,y);
+  const chain = await page.evaluateHandle(({x,y}) => {
+    const nodes = new Set([document.scrollingElement]);
+    for (let el = document.elementFromPoint(x,y); el; el = el.parentElement) nodes.add(el);
+    return [...nodes].filter(Boolean);
+  }, {x,y});
+  try {
+    const offsets = () => chain.evaluate(nodes => JSON.stringify(nodes.map(el => [el.scrollLeft,el.scrollTop])));
+    const beforeOffsets = await offsets();
+    await page.mouse.wheel(dx,dy);
+    const start = Date.now();
+    let previous = beforeOffsets, current, stable = 0;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      current = await offsets();
+      stable = current === previous ? stable + 1 : 0;
+      previous = current;
+    } while (Date.now()-start < 360 && (Date.now()-start < 100 || stable < 3));
+    return beforeOffsets !== current;
+  } finally {
+    await chain.dispose();
+  }
+}
+
+async function policyRun(review, page, mode, hooks) {
   const env = {...process.env, PYTHONUTF8:'1'};
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
-  const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode], {
+  const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode,review.report.task], {
     cwd:process.env.PERCEPT_ROOT, env, stdio:['pipe','pipe','pipe'], windowsHide:true,
   });
   const exited = new Promise(resolve => {
@@ -95,7 +123,7 @@ async function policyRun(review, page, mode, before, capture) {
   child.stdin.on('error', () => {});
   const rl = createInterface(child.stdout);
   const timer = setTimeout(() => child.kill(), 50000);
-  let applied = false, result = null, current = null;
+  let result = null, current = null;
   let n = 0;
   const reply = (v) => child.stdin.write(JSON.stringify({ok:true,value:v})+'\n');
   try {
@@ -106,34 +134,24 @@ async function policyRun(review, page, mode, before, capture) {
       if (req.operation === 'capture') {
         current = await snapshot(page);
         reply(current);
-      } else if (req.operation === 'click') {
+      } else if (req.operation === 'click' || req.operation === 'scroll') {
         assert(Number.isFinite(req.x) && Number.isFinite(req.y) && current
           && req.x >= 0 && req.y >= 0 && req.x < current.width && req.y < current.height);
-        await page.mouse.click(req.x,req.y);
-        const state = await editorState(page);
-
-        if (!applied && state.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
-          && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open) {
-          applied = true;
-          review.report.undo_treatment = await positionUndo(page, review.report.layout);
-          await capture('applied');
+        let moved = false;
+        if (req.operation === 'click') {
+          await page.mouse.click(req.x,req.y);
+          await hooks.clicked?.(current);
+        } else {
+          assert(hooks.allowScroll && [req.dx, req.dy].every(d => Number.isFinite(d) && Math.abs(d) <= 1500)
+            && (req.dx || req.dy), 'Unsupported wheel command');
+          moved = await wheel(page, req);
         }
         const next = await snapshot(page);
         const changed = JSON.stringify(next) !== JSON.stringify(current);
         current = next;
-        reply({changed, scene: next});
+        reply({changed, moved, scene:next});
       } else if (req.operation === 'evaluate') {
-        const after = await editorState(page);
-        const restored = applied && JSON.stringify(before) === JSON.stringify(after);
-        const fragments = Array.isArray(req.observed_fragments) ? req.observed_fragments : [];
-        const direct = fragments.some(fragment => /\b98 open slots\b/.test(fragment));
-        const wrapped = fragments.some(fragment => /\b98 open$/.test(fragment))
-          && fragments.some(fragment => /^slots\b/.test(fragment));
-        const answerCorrect = req.answer === 98;
-        const evidenceBacked = direct || wrapped;
-        if (restored) await capture('restored');
-        reply({applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
-          verified_success:applied && restored && answerCorrect && evidenceBacked && req.claimed_complete === true});
+        reply(await hooks.evaluate(req, current));
       } else if (req.operation === 'finish') {
         result = req.result;
         child.stdin.end();
@@ -152,6 +170,68 @@ async function policyRun(review, page, mode, before, capture) {
   }
 }
 
+function marwynHooks(review, page, before, capture) {
+  let applied = false;
+  return {
+    async clicked() {
+      const state = await editorState(page);
+      if (!applied && state.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
+        && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open) {
+        applied = true;
+        review.report.undo_treatment = await positionUndo(page, review.report.layout);
+        await capture('applied');
+      }
+    },
+    async evaluate(req) {
+      const after = await editorState(page);
+      const restored = applied && JSON.stringify(before) === JSON.stringify(after);
+      const fragments = req.proof.slots || [];
+      const direct = fragments.some(fragment => /\b98 open slots\b/.test(fragment));
+      const wrapped = fragments.some(fragment => /\b98 open$/.test(fragment))
+        && fragments.some(fragment => /^slots\b/.test(fragment));
+      const answerCorrect = req.answers.slots === 98;
+      const evidenceBacked = direct || wrapped;
+      if (restored) await capture('restored');
+      return {applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
+        verified_success:applied && restored && answerCorrect && evidenceBacked && req.claimed_complete === true};
+    }
+  };
+}
+
+function csvHooks(review, page) {
+  return {
+    allowScroll:true,
+    async clicked(before) {
+      // A sheet can close before its replacement opens on popstate. Let that browser
+      // handoff settle, but don't wait for a named task target or expose its state.
+      if (before.scope === 'open dialog' && !await page.locator('dialog[open]').count()) {
+        await page.locator('dialog[open]').first().waitFor({timeout:500})
+          .catch(error => { if (error.name !== 'TimeoutError') throw error; });
+      }
+    },
+    async evaluate(req, current) {
+      const details = page.locator('dialog[open] details.col-import-help[open]');
+      const disclosureOpened = await details.count() === 1;
+      const correctGuide = disclosureOpened && /set code, collector number/.test(await details.innerText());
+      const templateVisible = disclosureOpened
+        && current.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled);
+      const takesWords = (proof, words) => words.every(word => (proof || []).some(fragment =>
+        fragment.toLowerCase().split(/[^a-z]+/).includes(word)));
+      const setCode = req.answers.set_code === 'set code' && takesWords(req.proof.set_code, ['set','code']);
+      const collector = req.answers.collector_number === 'collector number'
+        && takesWords(req.proof.collector_number, ['collector','number']);
+      const template = req.answers.blank_template === true && takesWords(req.proof.blank_template, ['blank','collection']);
+      if (disclosureOpened) {
+        fs.writeFileSync(path.join(review.out,'csv-at-stop.json'),JSON.stringify(current,null,2)+'\n',{flag:'wx'});
+      }
+      return {disclosure_opened:disclosureOpened, guidance_verified:correctGuide,
+        set_code_supported:setCode, collector_number_supported:collector,
+        template_visible:templateVisible, template_observation_supported:template,
+        verified_success:correctGuide && setCode && collector && templateVisible && template && req.claimed_complete === true};
+    }
+  };
+}
+
 async function qualifyCsv(review) {
   const report = review.report;
   report.task = 'csv-guidance';
@@ -167,7 +247,9 @@ async function qualifyCsv(review) {
   const context = await review.context({width:393,height:900,coarse:true,theme:'light',acceptDownloads:false});
   const page = await context.newPage();
   review.observe(page,report.page_errors,report.http_errors);
+  const fileChoosers = [];
   page.on('download', file => downloads.push(file.suggestedFilename()));
+  page.on('filechooser', () => fileChoosers.push(true));
   page.on('request', request => {
     const endpoint = new URL(request.url()).pathname;
     if (!['GET','HEAD','OPTIONS'].includes(request.method()) &&
@@ -181,32 +263,48 @@ async function qualifyCsv(review) {
   await page.goto(review.pageUrl('/#/collection','light'),{waitUntil:'domcontentloaded'});
   const add = page.getByRole('button',{name:'Add cards',exact:true});
   await add.waitFor();
+  await page.getByText('No cards recorded yet.',{exact:false}).waitFor();
+  await page.evaluate(() => document.fonts.ready);
   const emptyText = await page.locator('#main').innerText();
-  await add.click();
-  await page.getByRole('button',{name:'Import a list',exact:true}).click();
-  const sheet = page.locator('dialog[open]').last();
-  assert.match(await sheet.innerText(), /name-only list[\s\S]+?set and number/);
-  const disclosure = sheet.getByText('Where to export, or start a CSV',{exact:true});
-  await disclosure.click();
-  const template = sheet.getByRole('button',{name:'Download blank collection CSV',exact:true});
-  await template.waitFor();
-  assert.match(await sheet.locator('details[open]').innerText(), /set code, collector number/);
-  // Trusted qualification may scroll to capture; the download itself is never clicked.
-  await template.scrollIntoViewIfNeeded();
-  const captured = await snapshot(page);
-  assert(captured.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled));
-  fs.writeFileSync(path.join(review.out,'csv-template.json'),JSON.stringify(captured,null,2)+'\n',{flag:'wx'});
-  await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+  const mode = process.env.PERCEPT_POLICY;
+  if (mode) {
+    report.mode = 'live coordinate-only observation-policy trial';
+    report.policy = await policyRun(review,page,mode,csvHooks(review,page));
+    const sheet = page.locator('dialog[open]').last();
+    if (await sheet.count()) {
+      // Post-episode reset is never part of the actor's trace or proof.
+      await sheet.getByRole('button',{name:/^(?:Cancel|Close)$/}).last().click({timeout:2500});
+    }
+  } else {
+    await add.click();
+    await page.getByRole('button',{name:'Import a list',exact:true}).click();
+    const sheet = page.locator('dialog[open]').last();
+    assert.match(await sheet.innerText(), /name-only list[\s\S]+?set and number/);
+    const disclosure = sheet.getByText('Where to export, or start a CSV',{exact:true});
+    await disclosure.click();
+    const template = sheet.getByRole('button',{name:'Download blank collection CSV',exact:true});
+    await template.waitFor();
+    assert.match(await sheet.locator('details[open]').innerText(), /set code, collector number/);
+    // Trusted qualification may scroll to capture; the download itself is never clicked.
+    await template.scrollIntoViewIfNeeded();
+    const captured = await snapshot(page);
+    assert(captured.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled));
+    fs.writeFileSync(path.join(review.out,'csv-template.json'),JSON.stringify(captured,null,2)+'\n',{flag:'wx'});
+    await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+    report.milestones = {required_fields:['set code','collector number'],disclosure_opened:true,
+      blank_template_visible:true};
+  }
   await add.waitFor();
+  await page.locator('dialog[open]').first().waitFor({state:'detached',timeout:2500});
   assert.equal(await page.locator('#main').innerText(),emptyText);
   assert(collectionReads > 0);
   assert.deepEqual(blocked,[]);
   assert.deepEqual(downloads,[]);
+  assert.deepEqual(fileChoosers,[]);
   assert.equal(report.page_errors.length,0);
   assert(!report.http_errors.some(row => row.category === 'unexpected_http_error'));
-  report.milestones = {empty_collection_verified:true,
-    required_fields:['set code','collector number'],disclosure_opened:true,
-    blank_template_visible:true,download_requested:false,no_persistent_write_requested:true};
+  report.milestones = {...report.milestones, empty_collection_verified:true,
+    download_requested:false,file_picker_opened:false,no_persistent_write_requested:true};
 }
 
 run('percept-qualification', async review => {
@@ -297,7 +395,7 @@ run('percept-qualification', async review => {
     const mode = process.env.PERCEPT_POLICY;
     if (mode) {
       report.mode = 'live coordinate-only observation-policy trial';
-      report.policy = await policyRun(review,page,mode,before,capture);
+      report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture));
     } else {
     await clickCoordinate(preview, 'Use this draft');
     await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
