@@ -90,13 +90,14 @@ class Episode:
         self.tick = 0
         self.action_ids = set()
         self.reports = None
+        self.answer_proof = {}
         self.receipts = []
         self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None}
         self._regions = ()
         self._text = {}
         self._cursor = {}
         self._epoch = None
-        self._retained = []
+        self._retained = {}
         self._read_left = 0
         self._sync()
         # Only the labeled full-information engineering control gets a free full view.
@@ -208,9 +209,15 @@ class Episode:
 
     def retain(self, evidence):
         pair = evidence["view_id"], evidence["ref"]
-        if self.memory_limit and pair[0] == self.view["view_id"] and any(
-                r["ref"] == pair[1] and r["observed_text_chunks"] for r in self.view["observed_regions"]):
-            self._retained = ([p for p in self._retained if p != pair] + [pair])[-self.memory_limit:]
+        if not self.memory_limit or pair[0] != self.view["view_id"]:
+            return
+        for r in self.view["observed_regions"]:
+            if r["ref"] == pair[1] and r["observed_text_chunks"]:
+                self._retained.pop(pair, None)
+                self._retained[pair] = tuple(r["observed_text_chunks"])
+                while len(self._retained) > self.memory_limit:
+                    del self._retained[next(iter(self._retained))]
+                break
 
     def apply(self, action):
         """Receipts contain no trusted target labels or exceptions."""
@@ -250,12 +257,16 @@ class Episode:
             elif t == "stop":
                 submitted = (action["evidence"] +
                              [ref for item in action["answer_items"] for ref in item["evidence"]])
-                legal = set(self._retained) | {(old_view, r["ref"]) for r in self.view["observed_regions"]
-                                               if r["observed_text_chunks"]}
+                legal = self._retained | {(old_view, r["ref"]): tuple(r["observed_text_chunks"])
+                                          for r in self.view["observed_regions"] if r["observed_text_chunks"]}
                 if any((ref["view_id"], ref["ref"]) not in legal for ref in submitted):
                     feedback = "invalid_action"
                 else:
                     self.reports = action
+                    self.answer_proof = {
+                        item["question_key"]: tuple(chunk for ref in item["evidence"]
+                                                    for chunk in legal[ref["view_id"], ref["ref"]])
+                        for item in action["answer_items"]}
                     status, feedback = "applied", "accepted"
             elif t in ("look", "pointer"):
                 p = action["point_css_px"]

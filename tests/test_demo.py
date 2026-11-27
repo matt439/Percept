@@ -81,6 +81,22 @@ class DemoTest(unittest.TestCase):
         self.assertEqual("applied", self.ep.apply(action(self.ep, 2, "stop", **claim))["status"])
         self.assertFalse(self.app.evaluate(self.ep.reports)["verified_success"])
 
+    def test_right_answer_with_unrelated_visible_proof_does_not_pass(self):
+        self.look()
+        unrelated = self.ep.view["observed_regions"][0]
+        self.assertEqual(["Apply"], unrelated["observed_text_chunks"])
+        ref = dict(view_id=self.ep.view["view_id"], ref=unrelated["ref"])
+        self.ep.retain(ref)
+        self.ep.apply(action(self.ep,2,"pointer",operation="click",point_css_px=point(200,320)))
+        self.look(n=3,x=332,y=560)
+        self.ep.apply(action(self.ep,4,"pointer",operation="click",point_css_px=point(332,560)))
+        self.assertEqual(["apply","undo"], self.app.history)
+        forged = dict(question_key="mode",value="trial",evidence=[ref])
+        result = self.ep.apply(action(self.ep,5,"stop",report_status="complete",summary="Done",
+                                      answer_items=[forged],evidence=[]))
+        self.assertEqual("applied", result["status"])
+        self.assertFalse(self.app.evaluate(self.ep.reports,self.ep.answer_proof)["verified_success"])
+
     def test_recently_changed_private_scene_rejects_current_view(self):
         self.app.click(200, 320)
         self.assertEqual("stale", self.look()["status"])

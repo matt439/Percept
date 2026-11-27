@@ -63,21 +63,69 @@ class LiveBrowser:
     def matches_target(chunk):
         return chunk == "Undo"
 
-    def evaluate(self, report):
+    def evaluate(self, report, proof=None):
         answer = next((item["value"] for item in (report or {}).get("answer_items", [])
                        if item["question_key"] == "slots" and item["evidence"]), None)
-        return exchange("evaluate", answer=answer,
+        return exchange("evaluate", answer=answer, observed_fragments=(proof or {}).get("slots", ()),
                         claimed_complete=bool(report and report["report_status"] == "complete"))
 
 
-class DraftPolicy(ScanPolicy):
+class CoverageScan(ScanPolicy):
+    """Interleave spatial coverage with visible cues, without exposing fixture selectors."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.scan_steps = 0
+        self.scene_anchor = None
+
+    def begin_stage(self, reason):
+        # Reading a newly discovered value is not a layout change. Don't walk the same
+        # non-target text again. A coordinate click that changed the view is a fresh scene.
+        if reason == 'pointer':
+            self.visited.clear()
+            self.scene_anchor = None
+        self.scan_steps = 0
+
+    def choose_look(self, view, goal, local, cues, grid):
+        w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
+        anchor = self.scene_anchor
+        if anchor is None:
+            anchor = self.scene_anchor = local[0]
+        x, y = anchor
+        # A centred lane plus both edge lanes, in each row. Alternate row coverage
+        # with coarse region approaches so decorative fragments can't consume the budget.
+        rows = sorted((.06,.19,.32,.45,.58,.71,.84,.94), key=lambda r: abs(r*h-y))
+        columns = sorted((.125,.31,.50,.69,.875), key=lambda c: abs(c*w-x))
+        xy = [(c*w, r*h) for r in rows for c in columns]
+        rim = [(a*w,b*h) for a,b in ((.50,.95),(.15,.9),(.85,.9),(.50,.07),(.15,.12),(.85,.12))]
+        cross = [(c*w, y) for c in columns] + [(x, r*h) for r in rows[:2]]
+        sweep = cross + rim + xy + grid
+        rounded = lambda p: (round(p[0]/8), round(p[1]/8))
+        used = {rounded(p) for p in self.visited}
+        slots = self.scan_steps
+        self.scan_steps += 1
+        choices = self.preferred_looks(view, goal) + (local if slots == 0 else [])
+        choices += (cues + sweep) if slots % 3 == 1 else (sweep + cues)
+        return next((p for p in choices if rounded(p) not in used
+                     and 0 <= p[0] < w and 0 <= p[1] < h), None)
+
+
+class DraftPolicy(CoverageScan):
     """Recognize the requested status, including a possible visible line wrap."""
     count = None
     qualifier = None
     combined = False
 
     def preferred_looks(self, view, goal):
-        if goal != "read" or bool(self.count) == bool(self.qualifier):
+        if goal != "read":
+            x,y = (view["fixation_css_px"][key] for key in ("x","y"))
+            if any(r["pointer_permission"] == "click_and_hover"
+                   and any(chunk in goal and chunk not in ("",goal)
+                           for chunk in r["observed_text_chunks"] or ())
+                   for r in view["observed_regions"]):
+                return [(x+d,y) for d in (-16,16,-28,28)]
+            return []
+        if bool(self.count) == bool(self.qualifier):
             return []
         w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
         if self.qualifier:

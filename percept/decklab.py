@@ -24,7 +24,13 @@ def main():
     parser.add_argument("--fixture-python", default=sys.executable, help="Python with pinned DeckLab fixture prerequisites")
     parser.add_argument("--browser", default=None, help="optional installed Chrome/Chromium/Edge executable")
     parser.add_argument("--policy", choices=("full", "reference", "narrow"), help="run observation-only policy rather than scripted baseline")
+    parser.add_argument("--task", choices=("marwyn", "csv-guidance"), default="marwyn",
+                        help="select a disposable fixture workflow")
+    parser.add_argument("--layout", choices=("native", "raised-undo"), default="native",
+                        help="fixture-only geometry treatment; never changes DeckLab's checkout")
     args = parser.parse_args()
+    if args.task == "csv-guidance" and (args.policy or args.layout != "native"):
+        parser.error("csv-guidance currently supports trusted screenshot-free qualification only")
     source, output = args.decklab.resolve(), args.output.absolute()
     if source == output or source in output.parents:
         parser.error("Place evidence outside the DeckLab checkout")
@@ -82,6 +88,8 @@ raise SystemExit(0 if report['completed'] and clean else 1)
         env["PYTHONNOUSERSITE"] = "1"
         env["PERCEPT_ROOT"] = str(ROOT)
         env["PERCEPT_PYTHON"] = sys.executable
+        env["PERCEPT_LAYOUT"] = args.layout
+        env["PERCEPT_TASK"] = args.task
         if args.policy:
             env["PERCEPT_POLICY"] = args.policy
         else:

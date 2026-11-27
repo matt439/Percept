@@ -1,0 +1,101 @@
+"""Run and judge a paired DeckLab layout experiment in six fresh fixtures."""
+import argparse
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from .core import ROOT
+from .decklab import PIN, SUITE
+
+PROFILES = ("full", "reference", "narrow")
+LAYOUTS = ("native", "raised-undo")
+INPUTS = ("percept/core.py", "percept/demo.py", "percept/browser_policy.py",
+          "percept/decklab_worker.cjs", "percept/decklab.py",
+          "contracts/personas/attentive-foveated-baseline.json", "contracts/personas/narrow-field-only.json")
+
+
+def fingerprint():
+    return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in INPUTS}
+
+
+def evaluate_pair(native, raised):
+    """Do not turn a censored look count or missing oracle into a performance delta."""
+    plain, moved = native.get("undo_box"), raised.get("undo_box")
+    manipulation_verified = bool(plain and moved and all(
+        abs(moved[k] - plain[k] - (-300 if k == "y" else 0)) < 1
+        for k in ("x", "y", "width", "height")))
+    comparable = bool(native["qualified"] and raised["qualified"] and manipulation_verified)
+    n, r = native.get("looks_before_undo"), raised.get("looks_before_undo")
+    return dict(comparable=comparable, manipulation_verified=manipulation_verified,
+                native_success=native.get("success"), raised_success=raised.get("success"),
+                observed_look_delta=(r-n if comparable and n is not None and r is not None else None))
+
+
+def read_run(path, layout, profile, code):
+    row = dict(layout=layout, profile=profile, returncode=code, qualified=False)
+    try:
+        envelope = json.loads((path / "run.json").read_text(encoding="utf-8"))
+        case = json.loads((path / SUITE / "summary.json").read_text(encoding="utf-8"))
+        treatment = case.get("undo_treatment", {})
+        evaluation = case["policy"]["evaluation"]
+        metrics = case["policy"]["metrics"]
+        raw_images = any(p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                         for p in path.rglob("*"))
+        proof = (code == 0 and envelope["completed"] and envelope["cleanup"]["complete"]
+                 and envelope["cleanup"]["fixture_temporary_data_removed"]
+                 and envelope["source"]["pinned_archive_commit"] == PIN
+                 and case["layout"] == layout and case["policy"]["profile"] == profile
+                 and case["milestones"]["no_persistent_write_requested"] and not raw_images)
+        row.update(qualified=bool(proof), success=evaluation["verified_success"],
+                   answer_correct=evaluation["answer_correct"], applied=evaluation["applied"],
+                   restored=evaluation["restored"], undo_box=treatment.get("after"),
+                   looks=metrics["looks"], looks_before_undo=metrics["looks_before_target_read"])
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        row["evidence_error"] = type(exc).__name__
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--decklab", required=True, type=Path)
+    parser.add_argument("--fixture-python", default=sys.executable)
+    parser.add_argument("--browser")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    out = args.output.absolute()
+    source = args.decklab.resolve()
+    if source in (out.resolve(), *out.resolve().parents):
+        parser.error("Use an output directory outside DeckLab")
+    if any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (out,*out.parents)):
+        parser.error("Do not use linked evidence directories")
+    if out.exists():
+        parser.error("Choose a fresh directory for the paired experiment")
+    out.mkdir(parents=True)
+    start = fingerprint()
+    rows = []
+    for layout, profile in itertools.product(LAYOUTS, PROFILES):
+        case = out / f"{layout}-{profile}"
+        cmd = [sys.executable, "-m", "percept.decklab", "--decklab", str(source),
+               "--fixture-python", args.fixture_python, "--output", str(case),
+               "--policy", profile, "--layout", layout]
+        if args.browser:
+            cmd += ["--browser", args.browser]
+        # Each worker owns and enforces the fixture timeout and process cleanup.
+        code = subprocess.run(cmd, cwd=ROOT, check=False).returncode
+        rows.append(read_run(case, layout, profile, code))
+    lookup = {(r["layout"],r["profile"]): r for r in rows}
+    paired = {p: evaluate_pair(lookup["native",p],lookup["raised-undo",p]) for p in PROFILES}
+    stable = start == fingerprint()
+    completeness = stable and all(r["qualified"] for r in rows) and paired["full"]["comparable"]
+    report = dict(pinned_decklab=PIN, input_sha256=start, unchanged_inputs=stable,
+                  qualified_matrix=completeness, runs=rows, pairs=paired)
+    (out / "matrix.json").write_text(json.dumps(report, indent=2)+"\n",encoding="utf-8")
+    print(f"Isolated paired evidence: {out / 'matrix.json'}")
+    return 0 if completeness else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -52,11 +52,12 @@ class Synthetic:
     def matches_target(chunk):
         return chunk == "Undo"
 
-    def evaluate(self, report):
+    def evaluate(self, report, proof=None):
         applied = "apply" in self.history
         restored = self.history == ["apply", "undo"] and not self.active
         answer = bool(report and any(a["question_key"] == "mode" and a["value"] == "trial"
-                                     and a["evidence"] for a in report["answer_items"]))
+                                     and a["evidence"] for a in report["answer_items"])
+                      and "Mode: trial" in (proof or {}).get("mode", ()))
         complete = bool(report and report["report_status"] == "complete")
         return dict(applied=applied, restored=restored, answer_correct=answer,
                     verified_success=applied and restored and answer and complete)
@@ -100,6 +101,13 @@ class ScanPolicy:
     def matches_button(self, label, goal):
         return label == goal
 
+    def choose_look(self, view, goal, local, cues, grid):
+        return next((p for p in self.preferred_looks(view, goal) + local + cues + grid
+                     if p not in self.visited), None)
+
+    def begin_stage(self, reason):
+        self.visited.clear()
+
     def next(self, view):
         a = self._action
         if self.stage == len(self.stages):
@@ -114,7 +122,7 @@ class ScanPolicy:
                     self.answer = (answer,
                                    dict(view_id=view["view_id"], ref=obs["ref"]))
                     self.stage += 1
-                    self.visited.clear()
+                    self.begin_stage('read')
                     return self.next(view)
                 if self.matches_button(label, goal) and obs["pointer_permission"] == "click_and_hover":
                     b = Box(**obs["bounds_css_px"])
@@ -135,7 +143,7 @@ class ScanPolicy:
         # Sort against a fixed origin so successive looks cannot drift indefinitely.
         grid = [(w * i / 10, h * j / 10) for j in (1, 3, 5, 7, 9) for i in (1, 3, 5, 7, 9)]
         grid.sort(key=lambda p: ((p[0]-w/2)**2 + (p[1]-h/2)**2, p))
-        point = next((p for p in self.preferred_looks(view, goal) + local + cues + grid if p not in self.visited), None)
+        point = self.choose_look(view, goal, local, cues, grid)
         if point is None:
             return a(view, "stop", report_status="confused", summary="Scan finished without finding the next step.",
                      answer_items=self.answer_items(), evidence=[])
@@ -145,7 +153,7 @@ class ScanPolicy:
     def accept(self, action, receipt):
         if action["type"] == "pointer" and receipt["status"] == "applied":
             self.stage += 1
-            self.visited.clear()
+            self.begin_stage('pointer')
 
 
 def load_persona(name):
@@ -164,7 +172,7 @@ def run(adapter, profile, seed=0, *, full_view=False, policy=None):
         result = ep.apply(action)
         policy.accept(action, result)
         trace.append(dict(view=view, action=action, receipt=result))
-    return dict(metrics={**ep.private_metrics, "actions": len(trace)}, evaluation=adapter.evaluate(ep.reports),
+    return dict(metrics={**ep.private_metrics, "actions": len(trace)}, evaluation=adapter.evaluate(ep.reports, ep.answer_proof),
                 trace=trace, profile=profile, full_view=full_view, seed=seed)
 
 

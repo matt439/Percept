@@ -10,7 +10,7 @@ const { run } = require('./common.js');
 async function snapshot(page) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
   return page.evaluate(() => {
-    const root = document.querySelector('dialog[open]') || document.querySelector('#main');
+    const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
     const tree = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const text = [];
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
@@ -41,12 +41,12 @@ async function snapshot(page) {
       }
       flush();
     }
-    const controls = [...document.querySelectorAll('button')].filter(b => {
+    const controls = [...document.querySelectorAll('button, summary')].filter(b => {
       if (document.querySelector('dialog[open]') && !root.contains(b)) return false;
       const r = b.getBoundingClientRect();
       if (!inside(r)) return false;
       return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-    }).map(b => ({bounds:rect(b.getBoundingClientRect()), label:b.innerText.trim(), disabled:b.disabled}));
+    }).map(b => ({bounds:rect(b.getBoundingClientRect()), label:b.innerText.trim(), disabled:!!b.disabled}));
     return {width:innerWidth, height:innerHeight, dpr:devicePixelRatio,
       scope:root.tagName === 'DIALOG' ? 'open dialog' : 'main', text, controls};
   });
@@ -59,6 +59,23 @@ function editorState(page) {
     saving: !!editor.saving,
     dialog_open: !!document.querySelector('dialog[open]'),
   }));
+}
+
+async function positionUndo(page, layout) {
+  const undo = page.locator('.bar-undo');
+  const before = await undo.boundingBox();
+  assert(before, 'Undo has no layout geometry');
+  if (layout === 'raised-undo') {
+    await undo.evaluate(el => {
+      el.style.position = 'relative';
+      el.style.zIndex = '3';
+      el.style.transform = 'translateY(-300px)';
+    });
+  }
+  const after = await undo.boundingBox();
+  assert(after && Math.abs(after.y - before.y + (layout === 'raised-undo' ? 300 : 0)) < 1);
+  assert(Math.abs(after.x - before.x) < 1 && Math.abs(after.width - before.width) < 1);
+  return {before, after};
 }
 
 async function policyRun(review, page, mode, before, capture) {
@@ -94,22 +111,29 @@ async function policyRun(review, page, mode, before, capture) {
           && req.x >= 0 && req.y >= 0 && req.x < current.width && req.y < current.height);
         await page.mouse.click(req.x,req.y);
         const state = await editorState(page);
-        const next = await snapshot(page);
-        const changed = JSON.stringify(next) !== JSON.stringify(current);
-        current = next;
+
         if (!applied && state.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
           && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open) {
           applied = true;
+          review.report.undo_treatment = await positionUndo(page, review.report.layout);
           await capture('applied');
         }
+        const next = await snapshot(page);
+        const changed = JSON.stringify(next) !== JSON.stringify(current);
+        current = next;
         reply({changed, scene: next});
       } else if (req.operation === 'evaluate') {
         const after = await editorState(page);
         const restored = applied && JSON.stringify(before) === JSON.stringify(after);
+        const fragments = Array.isArray(req.observed_fragments) ? req.observed_fragments : [];
+        const direct = fragments.some(fragment => /\b98 open slots\b/.test(fragment));
+        const wrapped = fragments.some(fragment => /\b98 open$/.test(fragment))
+          && fragments.some(fragment => /^slots\b/.test(fragment));
         const answerCorrect = req.answer === 98;
+        const evidenceBacked = direct || wrapped;
         if (restored) await capture('restored');
-        reply({applied, restored, answer_correct:answerCorrect,
-          verified_success:applied && restored && answerCorrect && req.claimed_complete === true});
+        reply({applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
+          verified_success:applied && restored && answerCorrect && evidenceBacked && req.claimed_complete === true});
       } else if (req.operation === 'finish') {
         result = req.result;
         child.stdin.end();
@@ -128,7 +152,66 @@ async function policyRun(review, page, mode, before, capture) {
   }
 }
 
+async function qualifyCsv(review) {
+  const report = review.report;
+  report.task = 'csv-guidance';
+  report.layout = 'native';
+  report.mode = 'trusted scripted baseline; not a persona trial';
+  report.page_errors = [];
+  report.http_errors = [];
+  const blocked = [], downloads = [];
+  const empty = {space:'home',editable:true,total:0,page:1,pages:1,cards:[],
+    sha256:'a'.repeat(64),warnings:[],filters:{},spaces:[{id:'home',name:'Home'}]};
+  let collectionReads = 0;
+  review.select('matt');
+  const context = await review.context({width:393,height:900,coarse:true,theme:'light',acceptDownloads:false});
+  const page = await context.newPage();
+  review.observe(page,report.page_errors,report.http_errors);
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  page.on('request', request => {
+    const endpoint = new URL(request.url()).pathname;
+    if (!['GET','HEAD','OPTIONS'].includes(request.method()) &&
+        !['/api/visit','/api/errors/report'].includes(endpoint)) blocked.push(endpoint);
+  });
+  await page.route('**/api/collection?*', route => {
+    assert.equal(route.request().method(),'GET');
+    collectionReads++;
+    return route.fulfill({status:200,json:empty});
+  });
+  await page.goto(review.pageUrl('/#/collection','light'),{waitUntil:'domcontentloaded'});
+  const add = page.getByRole('button',{name:'Add cards',exact:true});
+  await add.waitFor();
+  const emptyText = await page.locator('#main').innerText();
+  await add.click();
+  await page.getByRole('button',{name:'Import a list',exact:true}).click();
+  const sheet = page.locator('dialog[open]').last();
+  assert.match(await sheet.innerText(), /name-only list[\s\S]+?set and number/);
+  const disclosure = sheet.getByText('Where to export, or start a CSV',{exact:true});
+  await disclosure.click();
+  const template = sheet.getByRole('button',{name:'Download blank collection CSV',exact:true});
+  await template.waitFor();
+  assert.match(await sheet.locator('details[open]').innerText(), /set code, collector number/);
+  // Trusted qualification may scroll to capture; the download itself is never clicked.
+  await template.scrollIntoViewIfNeeded();
+  const captured = await snapshot(page);
+  assert(captured.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled));
+  fs.writeFileSync(path.join(review.out,'csv-template.json'),JSON.stringify(captured,null,2)+'\n',{flag:'wx'});
+  await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+  await add.waitFor();
+  assert.equal(await page.locator('#main').innerText(),emptyText);
+  assert(collectionReads > 0);
+  assert.deepEqual(blocked,[]);
+  assert.deepEqual(downloads,[]);
+  assert.equal(report.page_errors.length,0);
+  assert(!report.http_errors.some(row => row.category === 'unexpected_http_error'));
+  report.milestones = {empty_collection_verified:true,
+    required_fields:['set code','collector number'],disclosure_opened:true,
+    blank_template_visible:true,download_requested:false,no_persistent_write_requested:true};
+}
+
 run('percept-qualification', async review => {
+  if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
+  review.report.task = 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
   report.page_errors = [];
@@ -142,6 +225,12 @@ run('percept-qualification', async review => {
   const page = await context.newPage();
   review.observe(page, report.page_errors, report.http_errors);
   const name = 'Marwyn, the Nurturer';
+  const layout = process.env.PERCEPT_LAYOUT || 'native';
+  assert(['native','raised-undo'].includes(layout));
+  report.layout = layout;
+  // Actor policy never receives the variant, selector, or offset. Preserve the same
+  // original DOM node and event handlers and leave adjacent controls in place.
+
   const face = {name, free:1, incoming:0, card:null};
   const pick = {name:'Llanowar Elves', quantity:1, reason:'Provides ramp'};
   report.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
@@ -174,6 +263,11 @@ run('percept-qualification', async review => {
   });
   const capture = async phase => {
     const data = await snapshot(page);
+    if (phase === 'applied') {
+      const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
+      report.undo_box = control?.bounds || null;
+      assert(control, 'Undo must remain visible after the layout treatment');
+    }
     fs.writeFileSync(path.join(review.out, phase+'.json'), JSON.stringify(data,null,2)+'\n', {flag:'wx'});
     return data;
   };
@@ -209,6 +303,7 @@ run('percept-qualification', async review => {
     await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
       && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
     report.milestones.applied_privately_verified = true;
+    report.undo_treatment = await positionUndo(page, layout);
     const applied = await capture('applied');
     await clickCoordinate(applied, 'Undo');
     await build.waitFor();
