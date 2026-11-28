@@ -17,7 +17,10 @@ The synthetic demonstration applies a temporary setting, reads the new status, a
 
 The profiles are engineering apertures in CSS pixels. This experiment does not predict human behaviour, represent glaucoma, or test a person. The synthetic keyboard, scroll, typed input and external policy adapters are deliberately not enabled. The model of reading uses synthetic word boxes and cumulative acquisition under explicit looks, not measured glyph visibility. The full-structured control is intentionally allowed immediate text. Colour and contrast simulation beyond coarse cues and a text legibility threshold is not implemented.
 
-See `PLAN.md` for the implementation sequence and `contracts/README.md` for the design bundle.
-
-
 For the screenshot-free DeckLab fixture, paired Undo experiment and live CSV guidance benchmark, see [Validation notes](docs/VALIDATION.md). The CSV runner supports bounded wheel input over observed content. Constrained profiles pay for a new look before reading newly exposed text.
+
+## Project docs
+
+- [Documentation](docs/README.md) links the original plan, design contracts and exploratory ideas.
+- [TODO.md](TODO.md#now) tracks open work.
+- [AGENTS.md](AGENTS.md) covers contributor workflow, repo layout and verification.
