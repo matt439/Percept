@@ -150,6 +150,67 @@ On a clean checkout, use the pinned fixture prerequisites and the [two determini
 
 The saved inputs qualified as seven pairs. The four constrained deterministic pairs had one unread layout each, so the brief left those first-reading differences unset. Both full structured pairs had zero differences. The model pair qualified for its fixture and placement checks, and its recorded steps show that both episodes ended before Apply. Offline regression tests also cover zero displacement, omitted treatment evidence in a constrained pair, and a separate control labelled Undo.
 
+## Undo beside the changed Marwyn row
+
+Compare native Undo with Undo beside the added Marwyn row in separate default and enlarged-text renderings. Use the same Marwyn preview, viewport, task, policies, profiles and budgets within each pair. The four matrices each start six disposable fixtures. Run the commands with a fresh output root.
+
+```powershell
+$decklab = 'C:\Projects\DeckLab'
+$fixturePython = 'C:\Projects\DeckLab\.venv\Scripts\python.exe'
+$evidence = 'artifacts\undo-row-comparison'
+foreach ($rendering in @('default', 'enlarged')) {
+    foreach ($strategy in @('coverage', 'top-to-bottom')) {
+        python -m percept.matrix --decklab $decklab --fixture-python $fixturePython `
+            --candidate row-undo --rendering $rendering --scan-strategy $strategy `
+            --output "$evidence\$rendering-$strategy"
+        if ($LASTEXITCODE) { throw "Matrix qualification failed for $rendering with $strategy" }
+    }
+}
+$matrices = @(Get-ChildItem -LiteralPath $evidence -Directory | ForEach-Object {
+    Join-Path $_.FullName 'matrix.json'
+})
+python -m percept.report @matrices --output "$evidence\brief.html"
+```
+
+The brief evaluates each rendering separately. Favor the candidate if it adds at least one verified recovery and preserves every existing recovery, with all required pairs qualified and reaching Apply. A first-reading difference requires both runs to read the target after Apply. See the [first release criteria](ROADMAP.md#2-use-it-for-one-new-design-decision).
+
+The enlarged setting uses 125% CSS root font size at the same 393 × 852 CSS-pixel viewport and device pixel ratio of 2. The browser measures both settings against the same open preview. The root font grew from 16 to 20 CSS px and the Apply label from 15 to 18.75 CSS px. The preview explanation wrapped from four to five lines. The `98 open slots` phrase grew from 16 to 20 CSS px, moved down about 132 CSS px and occupied one line instead of two. The measured preview ranges were within the viewport and their overflow clipping bounds.
+
+The fixture moves the original Undo control beside the Marwyn name, with an 8 CSS-pixel gap, after Apply. The trusted geometry records the control and row bounds. Each scripted placement check clicked the moved button at its measured point and verified the original editor state after Undo.
+
+### Results
+
+All 24 fixtures qualified across the four matrices in `artifacts/undo-row-comparison`. All 12 pairs matched their declared starting conditions, rendering, policy settings and budgets. Input hashes matched across the four matrices. All fixtures removed their temporary data, recorded no persistent writes, and produced no screenshots. The table reports the independently verified policy outcomes. The look counts are cumulative within an episode.
+
+| Rendering | Search | Profile | Native Undo | Undo beside Marwyn |
+| --- | --- | --- | --- | --- |
+| Default | Outward from Apply | Full structured | 0 looks, restored | 0 looks, restored |
+| Default | Outward from Apply | Foveated reference | 15 looks, restored | 40 looks, Undo unread |
+| Default | Outward from Apply | Narrow field | 20 looks, restored | 40 looks, Undo unread |
+| Default | Top to bottom | Full structured | 0 looks, restored | 0 looks, restored |
+| Default | Top to bottom | Foveated reference and narrow field | 40 looks, Undo unread | 40 looks, Undo unread |
+| Enlarged | Both searches | Full structured | 0 looks, restored | 0 looks, restored |
+| Enlarged | Both searches | Foveated reference and narrow field | 40 looks, ended before Apply | 40 looks, ended before Apply |
+
+**Keep native Undo at default text.** The row placement lost both constrained recoveries for the search that starts near Apply and added none. In the foveated reference coverage pair, native Undo was first read and clicked at replay step 17. With Undo beside Marwyn, the policy reached step 42 with its look budget exhausted and Undo unread. The paired difference in looks to first reading is defined only for the full structured control, where it is zero.
+
+**The enlarged-text placement decision is inconclusive.** The full structured control recovered on both layouts. The constrained policies stopped before Apply on both. In the foveated reference replay, steps 12 and 30 show `slots (38` and `98 open` at the same line height in separate observations. The policy requires the complete phrase or a supported cross-line join for the status answer, so those observations never satisfied its Apply prerequisite. The narrow condition acquired only a fragment of the status. The private fixture proof still verified geometry and restoration in a separate replay after each pre-Apply policy stop.
+
+## Offline Undo replay
+
+Use the same saved matrices to generate a versioned replay bundle, a standalone viewer and a brief whose step links open the viewer. `$matrices` and `$evidence` can come from the commands above. To replay the earlier raised comparison and saved model episode as well, add the three paths from the [original brief command](#offline-undo-design-brief) to `$matrices` before exporting.
+
+```powershell
+python -m percept.replay bundle @matrices --output "$evidence\undo-replay.json"
+python -m percept.replay render "$evidence\undo-replay.json" --output "$evidence\undo-replay.html"
+python -m percept.report @matrices --replay-viewer "$evidence\undo-replay.html" `
+    --output "$evidence\undo-design-brief.html"
+```
+
+Open `undo-replay.html` locally to compare the views, actions and receipts around verified Apply. The replay includes projected data and separately marked evaluator milestones. It works as a standalone file. Keep the brief and viewer alongside one another when moving both, so the relative step links continue to resolve. The JSON bundle can also regenerate the viewer from another checkout. Use `--findings <path>` with `render` to preload exported findings.
+
+In the default foveated coverage pair, use **First Undo observation** to inspect native Undo at step 17 alongside the row placement at the same point after Apply. The last step in the row placement shows budget exhaustion with the target unread. For the saved model pair, Apply is unknown and the viewer aligns the runs from the episode start. Its last step shows a rejected look after the budget had run out. Enter a note at any paired step and use **Export findings** to save the step links. **Import findings** restores them in a copy of the same viewer.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

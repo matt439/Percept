@@ -9,6 +9,7 @@ const { run } = require('./common.js');
 
 const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
 const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
+const ENLARGED_TEXT_SCALE = 1.25;
 
 async function snapshot(page, {entry = false, retainFocus = false} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
@@ -117,6 +118,46 @@ async function positionUndo(page, layout) {
   const undo = page.locator('.bar-undo');
   const before = await undo.boundingBox();
   assert(before, 'Undo has no layout geometry');
+  if (layout === 'row-undo') {
+    const gap = 8;
+    const placement = await undo.evaluate((button, gap) => {
+      const commander = editor.lists.Commander[0];
+      const row = [...document.querySelectorAll('.edit-row[data-uid]')]
+        .find(candidate => candidate.dataset.uid === String(commander.uid));
+      const anchor = row?.querySelector('.edit-card');
+      if (!anchor || anchor.querySelector('.nm-text')?.textContent.trim() !== commander.name) {
+        throw new Error('Could not locate the newly added Marwyn row');
+      }
+      const box = node => {
+        const {x, y, width, height} = node.getBoundingClientRect();
+        return {x, y, width, height};
+      };
+      const original = box(button);
+      // The retained handler checks that Undo still belongs to the editor bar.
+      // Reserve space at the right of the name and visually move the same button.
+      anchor.style.marginRight = `${original.width + gap}px`;
+      const target = box(anchor);
+      const x = target.x + target.width + gap;
+      const y = target.y + (target.height - original.height) / 2;
+      button.style.position = 'relative';
+      button.style.zIndex = '3';
+      button.style.transform = `translate(${x - original.x}px, ${y - original.y}px)`;
+      const hit = document.elementFromPoint(x + original.width / 2, y + original.height / 2);
+      return {row:box(row), anchor:target, retained:editor.dom.barParts.undo === button,
+        hittable:button.contains(hit), label:button.innerText.trim()};
+    }, gap);
+    const after = await undo.boundingBox();
+    const {row, anchor, retained, hittable, label} = placement;
+    assert(after && retained && hittable && label === 'Undo', 'Row Undo must retain its original, hittable control');
+    assert(Math.abs(after.width - before.width) < 1 && Math.abs(after.height - before.height) < 1,
+      'Row Undo must retain its original dimensions');
+    const adjacent = Math.abs(after.x - (anchor.x + anchor.width + gap)) < 1
+      && Math.abs(after.y + after.height / 2 - (anchor.y + anchor.height / 2)) < 1
+      && after.x + after.width <= row.x + row.width + 1 && after.y >= row.y - 1
+      && after.y + after.height <= row.y + row.height + 1;
+    assert(adjacent, 'Undo does not fit next to the Marwyn name in its row');
+    return {before, after, row, anchor, adjacent};
+  }
   if (layout === 'raised-undo') {
     await undo.evaluate(el => {
       el.style.position = 'relative';
@@ -128,6 +169,65 @@ async function positionUndo(page, layout) {
   assert(after && Math.abs(after.y - before.y + (layout === 'raised-undo' ? 300 : 0)) < 1);
   assert(Math.abs(after.x - before.x) < 1 && Math.abs(after.width - before.width) < 1);
   return {before, after};
+}
+
+async function previewRendering(page, name) {
+  const scale = name === 'enlarged' ? ENLARGED_TEXT_SCALE : 1;
+  const measurements = await page.evaluate(() => {
+    const root = document.documentElement;
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const apply = [...dialog.querySelectorAll('button')].find(node => node.textContent === 'Use this draft');
+    const slots = dialog.querySelector('[role=status]');
+    const explanation = [...dialog.querySelectorAll('p')]
+      .find(node => node.textContent.startsWith('Picks fill missing roles'));
+    const label = (node, phrase = node.textContent) => {
+      const text = node.firstChild;
+      const start = text?.textContent.indexOf(phrase) ?? -1;
+      if (text?.nodeType !== Node.TEXT_NODE || start < 0) throw new Error(`Missing rendering label: ${phrase}`);
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + phrase.length);
+      const rects = [...range.getClientRects()].filter(box => box.width > 0 && box.height > 0);
+      const bounds = range.getBoundingClientRect();
+      const clip = {left:0, top:0, right:innerWidth, bottom:innerHeight};
+      for (let parent = node; parent && parent !== root; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        const box = parent.getBoundingClientRect();
+        const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
+        if (style.overflowX !== 'visible') {
+          clip.left = Math.max(clip.left, left);
+          clip.right = Math.min(clip.right, left + parent.clientWidth);
+        }
+        if (style.overflowY !== 'visible') {
+          clip.top = Math.max(clip.top, top);
+          clip.bottom = Math.min(clip.bottom, top + parent.clientHeight);
+        }
+      }
+      const clipped = !rects.length || rects.some(box => box.left < clip.left - .5 || box.right > clip.right + .5
+        || box.top < clip.top - .5 || box.bottom > clip.bottom + .5);
+      return {font_css_px:parseFloat(getComputedStyle(node).fontSize),
+        bounds:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height},
+        lines:new Set(rects.map(box => box.y)).size, clipped};
+    };
+    const sample = () => ({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},
+      root_font_css_px:parseFloat(getComputedStyle(root).fontSize),
+      labels:{apply:label(apply), slots:label(slots, '98 open slots'), explanation:label(explanation)}});
+    const actual = sample();
+    if (!root.style.fontSize) return {default:actual, actual};
+    const previous = root.style.fontSize;
+    root.style.removeProperty('font-size');
+    try {
+      return {default:sample(), actual};
+    } finally {
+      root.style.fontSize = previous;
+    }
+  });
+  const {default:baseline, actual} = measurements;
+  const scaled = (original, current) => original > 0 && Math.abs(current - original * scale) < .05;
+  const qualified = JSON.stringify(baseline.viewport) === JSON.stringify(actual.viewport)
+    && scaled(baseline.root_font_css_px, actual.root_font_css_px)
+    && Object.entries(baseline.labels).every(([key, label]) => scaled(label.font_css_px, actual.labels[key].font_css_px));
+  return {name, scale, ...measurements, qualified};
 }
 
 async function wheel(page, {x,y,dx,dy}) {
@@ -560,10 +660,11 @@ run('percept-qualification', async review => {
   review.observe(page, report.page_errors, report.http_errors);
   const name = 'Marwyn, the Nurturer';
   const layout = process.env.PERCEPT_LAYOUT || 'native';
-  assert(['native','raised-undo'].includes(layout));
+  const rendering = process.env.PERCEPT_RENDERING || 'default';
+  assert(['native','raised-undo','row-undo'].includes(layout));
+  assert(['default','enlarged'].includes(rendering));
   report.layout = layout;
-  // Actor policy never receives the variant, selector, or offset. Preserve the same
-  // original DOM node and event handlers and leave adjacent controls in place.
+  // The actor sees the projected scene. The original Undo and its handler remain in use.
 
   const face = {name, free:1, incoming:0, card:null};
   const pick = {name:'Llanowar Elves', quantity:1, reason:'Provides ramp'};
@@ -599,6 +700,10 @@ run('percept-qualification', async review => {
     });
   }
   const capture = async phase => {
+    if (phase === 'preview' && !discovering) {
+      report.rendering = await previewRendering(page, rendering);
+      assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);
+    }
     const data = await snapshot(page, {entry:discovering});
     if (phase === 'applied' || phase === 'layout-proof-applied') {
       const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
@@ -625,9 +730,17 @@ run('percept-qualification', async review => {
     assert.deepEqual(await editorState(page), before);
     await capture(`${phasePrefix}restored`);
   };
+  const prepareRendering = async () => {
+    if (rendering === 'enlarged') {
+      await page.evaluate(scale => {
+        document.documentElement.style.fontSize = `${scale * 100}%`;
+      }, ENLARGED_TEXT_SCALE);
+    }
+    await page.evaluate(() => document.fonts.ready);
+  };
   try {
     await page.goto(review.pageUrl('#/new?kind=commander'));
-    await page.evaluate(() => document.fonts.ready);
+    await prepareRendering();
     const build = page.getByRole('button', {name:'Build from my cards', exact:true});
     await build.waitFor();
     const before = await editorState(page);
@@ -646,22 +759,19 @@ run('percept-qualification', async review => {
       if (mode) {
         report.mode = 'live coordinate-only observation-policy trial';
         report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture));
-        if (process.env.PERCEPT_LLM_SETTINGS) {
-          if (report.undo_treatment) {
-            report.undo_treatment_source = 'policy-run';
-          } else {
-            // A policy can stop before applying. Verify the layout independently after
-            // the recorded episode, starting from a reloaded empty editor.
-            await page.goto(review.pageUrl('#/new?kind=commander'));
-            await page.reload();
-            await page.evaluate(() => document.fonts.ready);
-            await build.waitFor();
-            const proofBefore = await editorState(page);
-            assert.deepEqual(proofBefore, before);
-            const proof = await openMarwynPreview(page, build, capture, name, 'layout-proof-preview');
-            await applyAndRestore(proof, build, proofBefore, 'layout-proof-');
-            report.undo_treatment_source = 'post-policy-private-proof';
-          }
+        if (report.undo_treatment) {
+          report.undo_treatment_source = 'policy-run';
+        } else {
+          // A pre-Apply policy stop still allows a private layout and restore check.
+          await page.goto(review.pageUrl('#/new?kind=commander'));
+          await page.reload();
+          await prepareRendering();
+          await build.waitFor();
+          const proofBefore = await editorState(page);
+          assert.deepEqual(proofBefore, before);
+          const proof = await openMarwynPreview(page, build, capture, name, 'layout-proof-preview');
+          await applyAndRestore(proof, build, proofBefore, 'layout-proof-');
+          report.undo_treatment_source = 'post-policy-private-proof';
         }
       } else {
         await applyAndRestore(preview, build, before);

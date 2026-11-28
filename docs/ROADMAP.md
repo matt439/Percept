@@ -26,7 +26,7 @@ For example, if the goal is to improve recovery without losing a path that alrea
 | [6. Support a second application](#6-support-a-second-application) | An adapter and authoring workflow proven outside DeckLab. |
 | [7. Track design regressions](#7-track-design-regressions) | A local history that can identify a newly broken workflow and verify the fix. |
 
-Milestones 1 and 2 deliver the first usable recommendation. The [offline Undo brief](VALIDATION.md#offline-undo-design-brief) completes milestone 1. Next, compare a new placement, then prioritize replay of the decisive evidence. Expand perception and navigation when doing so can explain a disputed outcome or show where a recommendation changes. The suite applies the method to several design choices, the second application tests whether it transfers, and regression tracking shows when an earlier choice deserves revisiting. The [v0.1 plan](PLAN.md) and [validation record](VALIDATION.md) cover the prototype already built.
+The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The enlarged-text runs stopped before Apply under the constrained profiles, so the perception benchmark starts with a controlled scene that exercises the observed status fragments. The suite applies the method to several design choices, the second application tests whether it transfers, and regression tracking shows when an earlier choice deserves revisiting. The [v0.1 plan](PLAN.md) and [validation record](VALIDATION.md) cover the prototype already built.
 
 ## 1. Explain the existing Undo comparison
 

@@ -2,7 +2,7 @@
 
 Percept is an experimental usability harness. It asks whether a layout change affects what a policy discovers when the policy must explicitly look around. The policy receives structured text and shape observations, not screenshots or unrestricted DOM/AX data. The task evaluator can see private state; the policy cannot.
 
-Percept's goal is to explain which design to choose and why. A developer should be able to compare layouts for a task in their own app, see which task outcomes support a choice, and open the exact steps that explain it. The first worked example will compare Undo placements at default and enlarged text. The [long-term roadmap](docs/ROADMAP.md) develops the replay, perception models, reusable tasks and regression checks that make this advice useful across applications.
+Percept's goal is to explain which design to choose and why. A developer should be able to compare layouts for a task in their own app, see which task outcomes support a choice, and open the exact steps that explain it. The first worked example compares Undo placements at default and enlarged text. The [long-term roadmap](docs/ROADMAP.md) develops the perception models, reusable tasks and regression checks that make this advice useful across applications.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ The profiles are engineering apertures in CSS pixels. This experiment does not p
 
 The [Validation notes](docs/VALIDATION.md) cover the screenshot-free DeckLab fixture, Commander discovery, paired Undo experiments with deterministic and local LLM policies, and the CSV guidance benchmark. Constrained profiles pay for a new look before reading newly exposed text.
 
-Generate the [offline Undo design brief](docs/VALIDATION.md#offline-undo-design-brief) to see the placement recommendation, the outcomes for each search strategy, and the trace steps behind them.
+Generate the [row-placement brief and offline replay](docs/VALIDATION.md#undo-beside-the-changed-marwyn-row) to see the outcome for each rendering and open the steps behind the placement recommendation.
 
 ## Project docs
 

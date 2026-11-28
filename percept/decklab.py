@@ -15,6 +15,7 @@ from .external_policy import add_llm_arguments, llm_settings
 PIN = "f2ec34ac8abacb2693c0648092ccda2ca86f4d6f"
 SUITE = "percept-qualification"
 SCAN_STRATEGIES = ("coverage", "top-to-bottom")
+RENDERINGS = ("default", "enlarged")
 WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 
@@ -30,13 +31,17 @@ def main():
                         help="select a disposable fixture workflow")
     parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
                         help="choose the scan order for a Marwyn policy run")
-    parser.add_argument("--layout", choices=("native", "raised-undo"), default="native",
+    parser.add_argument("--layout", choices=("native", "raised-undo", "row-undo"), default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
+    parser.add_argument("--rendering", choices=RENDERINGS, default="default",
+                        help="default text or 125%% root font size at the same viewport")
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
     if args.task != "marwyn" and args.layout != "native":
         parser.error("Undo layout treatment is only available for marwyn")
+    if args.task != "marwyn" and args.rendering != "default":
+        parser.error("Enlarged text is only available for marwyn")
     if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task == "commander-discovery" and not args.policy:
@@ -101,6 +106,7 @@ raise SystemExit(0 if report['completed'] and clean else 1)
         env["PERCEPT_ROOT"] = str(ROOT)
         env["PERCEPT_PYTHON"] = sys.executable
         env["PERCEPT_LAYOUT"] = args.layout
+        env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
         env.pop("PERCEPT_LLM_SETTINGS", None)

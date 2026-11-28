@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Percept · Undo evidence replay</title>
+<style>
+:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #14232d; background: #f4f6f5; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 86rem; margin: auto; padding: 2rem clamp(1rem, 3vw, 3rem) 3rem; }
+h1, h2, h3, p { margin: 0 0 .65rem; }
+h1 { font-size: clamp(1.85rem, 4vw, 2.6rem); line-height: 1.15; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.03rem; }
+button, select, textarea, input { font: inherit; }
+button, select, textarea { color: inherit; border: 1px solid #75868d; border-radius: .3rem; background: #fff; }
+button, select { padding: .4rem .65rem; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+summary:focus-visible { outline: 3px solid #126489; outline-offset: 2px; }
+a { color: #155673; }
+.muted { color: #455d67; }
+.controls, .card, .finding-panel { border: 1px solid #bdccce; border-radius: .55rem; background: white; padding: 1rem; }
+.controls { margin: 1.15rem 0; }
+.navigation { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.navigation + .navigation { margin-top: .65rem; }
+.navigation select { max-width: 100%; }
+#step-range { min-width: 7rem; flex: 1; accent-color: #155673; }
+#alignment { margin: .7rem 0 0; }
+#step-status { min-width: 7rem; }
+#comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.card { min-width: 0; }
+.card-head { margin-bottom: .85rem; }
+.milestones { display: flex; gap: .45rem; flex-wrap: wrap; margin: .8rem 0 0; }
+.milestones a { font-size: .9rem; }
+.projection { display: grid; grid-template-columns: minmax(8rem, .83fr) minmax(0, 1.17fr); gap: .8rem; align-items: start; }
+figure { margin: 0; }
+.scene { position: relative; border: 1px solid #8ea3a8; background: #eaf0f1; border-radius: .25rem; overflow: hidden; }
+.shape { position: absolute; border: 1px solid #386776; background: #c8dee3a8; color: #153a47; }
+.shape.peripheral { border-style: dashed; border-color: #798a91; background: #cbd7d76b; }
+.shape.readable { background: #abdad7aa; border-color: #13736c; }
+.shape.recovery { z-index: 1; border: 2px solid #0b7369; background: #79c9be88; }
+.shape.focused { outline: 2px solid #774600; }
+.marker { position: absolute; z-index: 2; transform: translate(-50%, -50%); width: .75rem; height: .75rem;
+          border: 2px solid #fff; box-shadow: 0 0 0 1px #13242c; border-radius: 50%; background: #13242c; }
+.marker.action { border-radius: 0; background: #992b0c; transform: translate(-50%, -50%) rotate(45deg); }
+figcaption, small { font-size: .82rem; }
+figcaption { margin: .35rem 0 .6rem; }
+.budgets { margin: .4rem 0 0; padding: 0; list-style: none; font-size: .84rem; }
+.budgets li { margin: 0; }
+.regions { list-style: none; padding: 0; margin: .45rem 0 0; max-height: 30rem; overflow: auto; }
+.regions li { padding: .38rem .2rem; border-top: 1px solid #d9e0e1; overflow-wrap: anywhere; }
+.regions li:first-child { border-top: 0; }
+.regions li small { display: block; color: #455d67; }
+.regions li.recovery { padding-left: .48rem; border-left: .23rem solid #13736c; }
+.action-box { padding: .7rem .8rem; margin-bottom: .65rem; border-radius: .3rem; background: #edf3f5; }
+.action-box p { margin: 0; overflow-wrap: anywhere; }
+.action-box[data-status="no_effect"], .action-box[data-status="stale"], .action-box[data-status="rejected"] {
+  background: #f9eddc; }
+details { margin: .65rem 0 0; }
+summary { cursor: pointer; }
+pre { max-height: 18rem; overflow: auto; padding: .55rem; background: #edf3f5; font-size: .8rem; }
+.finding-panel { margin-top: 1rem; }
+.finding-panel form { display: grid; gap: .55rem; margin-bottom: .75rem; }
+textarea { width: 100%; padding: .55rem; }
+.finding-panel form button { justify-self: start; }
+.findings { padding-left: 1.45rem; }
+.findings li { padding: .35rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.finding-links { display: flex; gap: 1rem; flex-wrap: wrap; }
+#findings-status { margin: .6rem 0 0; }
+@media (max-width: 57rem) {
+  #comparison { grid-template-columns: minmax(0, 1fr); }
+  .projection { grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr); }
+}
+@media (max-width: 29rem) {
+  .projection { grid-template-columns: minmax(0, 1fr); }
+  figure { max-width: 15rem; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Undo evidence replay</h1>
+<p class="muted">Compare the projected view before each action with its recorded receipt and the evaluator’s milestones.</p>
+<section class="controls" aria-label="Timeline">
+  <div class="navigation">
+    <label for="pair-select">Comparison</label><select id="pair-select"></select>
+    <button type="button" id="jump-apply">Jump to Apply</button>
+    <button type="button" id="jump-read">First Undo observation</button>
+  </div>
+  <div class="navigation">
+    <button type="button" id="previous">Previous step</button>
+    <input type="range" id="step-range" aria-label="Timeline step">
+    <button type="button" id="next">Next step</button>
+    <strong id="step-status" role="status"></strong>
+  </div>
+  <p id="alignment" class="muted"></p>
+  <p id="link-status" role="status" hidden></p>
+</section>
+<section id="comparison" aria-label="Compared runs"></section>
+<section class="finding-panel" aria-labelledby="finding-title">
+  <h2 id="finding-title">Findings</h2>
+  <form id="finding-form">
+    <label for="finding-note">Note for the steps shown</label>
+    <textarea id="finding-note" rows="2" required></textarea>
+    <button type="submit" id="add-finding">Add finding</button>
+  </form>
+  <ol class="findings" id="findings"></ol>
+  <div class="navigation">
+    <button type="button" id="save-findings">Export findings</button>
+    <label for="open-findings">Import findings</label>
+    <input type="file" id="open-findings" accept="application/json,.json">
+  </div>
+  <p id="findings-status" role="status"></p>
+</section>
+<noscript>This local viewer needs JavaScript to inspect the embedded evidence.</noscript>
+</main>
+<script type="application/json" id="replay-bundle">REPLAY_BUNDLE_JSON</script>
+<script type="application/json" id="replay-findings">REPLAY_FINDINGS_JSON</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const bundle = JSON.parse(byId("replay-bundle").textContent);
+const initialFindings = JSON.parse(byId("replay-findings").textContent);
+let findings = initialFindings.findings;
+const layoutNames = {native: "Native Undo", "raised-undo": "Raised Undo", "row-undo": "Undo beside Marwyn"};
+const profileNames = {full: "Full structured", reference: "Foveated reference", narrow: "Narrow field"};
+const strategyNames = {coverage: "Coverage search", "top-to-bottom": "Top-to-bottom search"};
+const renderingNames = {default: "Default text", enlarged: "Enlarged text"};
+const outcomeNames = {applied: "Applied", rejected: "Rejected", stale: "Stale", no_effect: "No effect", timeout: "Timed out"};
+const budgetNames = {looks_remaining: "Looks", read_words_remaining: "Read words",
+                     actions_remaining: "Actions", memory_items_remaining: "Memory items"};
+const milestoneNames = {apply: "Apply", first_read: "First Undo read", restore: "Restored", end: "Last step"};
+const ui = Object.fromEntries(["pair-select", "jump-apply", "jump-read", "previous", "next", "step-range", "step-status",
+  "alignment", "link-status", "comparison", "finding-form", "finding-note", "add-finding", "findings",
+  "save-findings", "open-findings", "findings-status"].map(id => [id, byId(id)]));
+const select = ui["pair-select"];
+let pairId;
+let offset = 0;
+
+function node(tag, text, className) {
+  const result = document.createElement(tag);
+  if (text !== undefined) result.textContent = text;
+  if (className) result.className = className;
+  return result;
+}
+
+function layoutName(layout) {
+  return Object.hasOwn(layoutNames, layout) ? layoutNames[layout] : layout.replaceAll("-", " ");
+}
+
+function pairLabel(pair) {
+  const search = pair.engine === "llm" ? "Local model" : strategyNames[pair.strategy];
+  const rendering = renderingNames[pair.rendering] + (pair.text_scale ? " (" + 100 * pair.text_scale + "%)" : "");
+  return [rendering, search, profileNames[pair.profile], layoutName(pair.candidate)].join(" · ");
+}
+
+const orderedPairs = Object.entries(bundle.pairs).sort((a, b) => {
+  const left = a[1], right = b[1];
+  return left.engine.localeCompare(right.engine) || left.rendering.localeCompare(right.rendering)
+    || left.strategy.localeCompare(right.strategy)
+    || Object.keys(profileNames).indexOf(left.profile) - Object.keys(profileNames).indexOf(right.profile)
+    || left.candidate.localeCompare(right.candidate);
+});
+for (const [id, pair] of orderedPairs) {
+  const option = node("option", pairLabel(pair));
+  option.value = id;
+  select.append(option);
+}
+
+function currentPair() {
+  return bundle.pairs[pairId];
+}
+
+function alignment(pair) {
+  const runs = pair.runs.map(id => bundle.runs[id]);
+  const hasApply = runs.every(run => run?.milestones.apply);
+  const starts = runs.map(run => hasApply ? run.milestones.apply.step : 1);
+  return {runs, hasApply, starts};
+}
+
+function stepHref(id, step, comparison = pairId) {
+  const params = new URLSearchParams({run: id, step: String(step), pair: comparison});
+  return "#" + params.toString();
+}
+
+function readAddress() {
+  const address = new URLSearchParams(location.hash.slice(1));
+  const id = address.get("run");
+  const step = Number(address.get("step"));
+  const comparison = address.get("pair");
+  const preferred = Object.hasOwn(bundle.pairs, comparison) && bundle.pairs[comparison].runs.includes(id)
+    ? comparison : orderedPairs.find(([, pair]) => pair.runs.includes(id))?.[0];
+  const validStep = preferred && Object.hasOwn(bundle.runs, id) && Number.isInteger(step)
+    && step >= 1 && step <= bundle.runs[id].steps.length;
+  pairId = validStep ? preferred : orderedPairs[0][0];
+  const pair = currentPair();
+  const {starts} = alignment(pair);
+  offset = validStep ? step - starts[pair.runs.indexOf(id)] : 0;
+  ui["link-status"].hidden = !location.hash || Boolean(validStep);
+  ui["link-status"].textContent = "The linked step is unavailable in this replay.";
+  renderComparison();
+}
+
+function displayPoint(point) {
+  return point ? "(" + [point.x, point.y].map(value => value.toFixed(1).replace(/\.0$/, "")).join(", ") + ")" : "unknown";
+}
+
+function geometry(el, box, viewport) {
+  el.style.left = 100 * box.x / viewport.width + "%";
+  el.style.top = 100 * box.y / viewport.height + "%";
+  if (box.width !== undefined) el.style.width = 100 * box.width / viewport.width + "%";
+  if (box.height !== undefined) el.style.height = 100 * box.height / viewport.height + "%";
+}
+
+function publicAction(step) {
+  const {action} = step;
+  if (action === null) return "Invalid proposal";
+  if (action.type === "pointer") {
+    return (action.operation === "click" ? "Click" : "Hover") + " at " + displayPoint(action.point_css_px)
+      + (action.perceived_ref ? " on " + action.perceived_ref : "");
+  }
+  if (action.type === "look") return "Look at " + displayPoint(action.point_css_px);
+  if (action.type === "scroll") return "Scroll at " + displayPoint(action.at_css_px);
+  if (action.type === "stop") return "Stop · " + action.report_status;
+  if (action.type === "key") return "Press " + action.chord;
+  if (action.type === "type_text") return "Type “" + action.text + "”";
+  if (action.type === "wait") return "Wait " + action.duration_ms + " ms";
+  return "Go back";
+}
+
+function projectedView(step, undoRef) {
+  const {view, action} = step;
+  const viewport = view.viewport_css_px;
+  const projection = node("div", undefined, "projection");
+  const figure = node("figure");
+  const scene = node("div", undefined, "scene");
+  scene.setAttribute("aria-hidden", "true");
+  scene.style.aspectRatio = viewport.width + " / " + viewport.height;
+  for (const cue of view.peripheral_cues) {
+    const shape = node("div", undefined, "shape peripheral");
+    geometry(shape, cue.bounds_css_px, viewport);
+    scene.append(shape);
+  }
+  for (const region of view.observed_regions) {
+    const shape = node("div", undefined, "shape");
+    if (region.observed_text_chunks) shape.classList.add("readable");
+    if (region.ref === undoRef) shape.classList.add("recovery");
+    if (region.ref === view.focus_ref) shape.classList.add("focused");
+    geometry(shape, region.bounds_css_px, viewport);
+    scene.append(shape);
+  }
+  const fixation = node("div", undefined, "marker");
+  geometry(fixation, view.fixation_css_px, viewport);
+  scene.append(fixation);
+  const point = action?.point_css_px || action?.at_css_px;
+  if (point) {
+    const marker = node("div", undefined, "marker action");
+    geometry(marker, point, viewport);
+    scene.append(marker);
+  }
+  const legend = node("figcaption", `${viewport.width} × ${viewport.height} CSS px. Fixation ${displayPoint(view.fixation_css_px)} (circle). Action point shown as a diamond when available.`);
+  const budgets = node("ul", undefined, "budgets");
+  for (const [key, label] of Object.entries(budgetNames)) {
+    budgets.append(node("li", label + " remaining " + view.budgets[key]));
+  }
+  figure.append(scene, legend, budgets);
+  const regionDetails = node("section");
+  regionDetails.append(node("h3", "Projected regions"));
+  if (view.allowed_key_chords.length) {
+    regionDetails.append(node("p", "Available keys " + view.allowed_key_chords.join(", "), "muted"));
+  }
+  const regions = node("ul", undefined, "regions");
+  for (const region of view.observed_regions) {
+    const item = node("li", undefined, region.ref === undoRef ? "recovery" : undefined);
+    const type = region.perceived_affordance.replaceAll("_", " ");
+    item.append(node("strong", region.observed_text_chunks
+      ? region.observed_text_chunks.join(" · ") : type + " · " + region.reading_availability.replaceAll("_", " ")));
+    const pointer = {click_and_hover: "click and hover", hover: "hover", none: "no pointer permission"};
+    const details = [region.ref, type, pointer[region.pointer_permission]];
+    if (view.focus_ref === region.ref) details.push("focused");
+    if (region.can_type_if_focused) details.push("typing allowed when focused");
+    item.append(node("small", details.join(" · ")));
+    regions.append(item);
+  }
+  regionDetails.append(view.observed_regions.length ? regions : node("p", "No observed regions."));
+  if (view.peripheral_cues.length) {
+    regionDetails.append(node("small", "Peripheral cues " + view.peripheral_cues.map(cue => cue.kind.replaceAll("_", " ")).join(", ")));
+  }
+  projection.append(figure, regionDetails);
+  return projection;
+}
+
+function lookBudgetSpent(run) {
+  const last = run.steps.at(-1);
+  const remaining = last?.view.budgets.looks_remaining;
+  const initial = run.steps[0]?.view.budgets.looks_remaining;
+  return initial > 0 && (remaining === 0
+    || (remaining === 1 && last.action?.type === "look" && last.receipt.status === "applied"));
+}
+
+function clickedRegion(step, ref) {
+  if (!ref || step.action?.type !== "pointer" || step.action.operation !== "click") return false;
+  if (step.action.perceived_ref && step.action.perceived_ref !== ref) return false;
+  const region = step.view.observed_regions.find(candidate => candidate.ref === ref);
+  const point = step.action.point_css_px;
+  const box = region?.bounds_css_px;
+  return box && point.x >= box.x && point.x < box.x + box.width
+    && point.y >= box.y && point.y < box.y + box.height;
+}
+
+function milestoneSummary(run, pair) {
+  const {evaluation, milestones} = run;
+  const spent = lookBudgetSpent(run);
+  if (evaluation.applied === false) {
+    return "Ended before Apply. The Undo placement was unreached." + (spent ? " Look budget exhausted." : "");
+  }
+  if (milestones.first_read) {
+    const first = milestones.first_read;
+    const step = run.steps[first.step - 1];
+    const pointsAtTarget = clickedRegion(step, first.ref);
+    let sequence = "First verified Undo read at step " + first.step + ".";
+    if (pointsAtTarget && step.receipt.status === "no_effect") sequence += " The Undo click had no effect.";
+    else if (first.ref && step.action && !pointsAtTarget) sequence += " The policy chose another action at that step.";
+    return sequence;
+  }
+  if (pair.qualified && evaluation.applied === true && milestones.end) {
+    return spent ? "Look budget exhausted with Undo unread." : "No verified Undo read before the episode ended.";
+  }
+  return "First Undo observation unknown.";
+}
+
+function renderRun(run, runId, stepNumber, layout, pair) {
+  const card = node("article", undefined, "card");
+  const heading = node("header", undefined, "card-head");
+  heading.append(node("h2", layoutName(layout)));
+  if (!run) {
+    card.append(heading, node("p", "Run unavailable."));
+    return card;
+  }
+  const verdict = run.evaluation.success === null ? "Unknown"
+    : run.evaluation.success ? "Passed" : "Missed";
+  heading.append(node("p", "Fixture " + (run.fixture_qualified ? "qualified" : "unverified")
+    + " · Independent policy verdict " + verdict));
+  heading.append(node("p", milestoneSummary(run, pair), "muted"));
+  const milestoneControls = node("nav", undefined, "milestones");
+  milestoneControls.setAttribute("aria-label", layoutName(layout) + " verified milestones");
+  for (const key of Object.keys(milestoneNames)) {
+    const milestone = run.milestones[key];
+    if (milestone) {
+      const link = node("a", milestoneNames[key] + " " + milestone.step);
+      link.href = stepHref(runId, milestone.step);
+      milestoneControls.append(link);
+    }
+  }
+  if (!run.milestones.apply) milestoneControls.append(node("small", "Apply step unknown"));
+  heading.append(milestoneControls);
+  card.append(heading);
+  const step = run.steps[stepNumber - 1];
+  if (!step) {
+    card.append(node("p", "Projected step unknown at this point in the paired timeline."));
+    return card;
+  }
+  const action = node("div", undefined, "action-box");
+  action.dataset.status = step.receipt.status;
+  const stepLink = node("a", "Link to this step");
+  stepLink.href = stepHref(runId, stepNumber);
+  action.append(node("h3", "Step " + stepNumber + " · " + outcomeNames[step.receipt.status]),
+                node("p", publicAction(step) + " · " + step.receipt.feedback_code.replaceAll("_", " ")),
+                stepLink);
+  const undoRef = run.milestones.first_read?.step === stepNumber ? run.milestones.first_read.ref : undefined;
+  card.append(action, projectedView(step, undoRef));
+  const details = node("details");
+  details.append(node("summary", "Exact view, action and receipt"), node("pre", JSON.stringify(step, null, 2)));
+  card.append(details);
+  return card;
+}
+
+function renderComparison() {
+  const pair = currentPair();
+  const {runs, starts, hasApply} = alignment(pair);
+  const available = runs.flatMap((run, index) => run?.steps.length ? [{start: starts[index], count: run.steps.length}] : []);
+  const minimum = Math.min(0, ...available.map(run => 1 - run.start));
+  const maximum = Math.max(0, ...available.map(run => run.count - run.start));
+  offset = Math.min(maximum, Math.max(minimum, offset));
+  const readOffsets = runs.flatMap((run, index) => run?.milestones.first_read
+    ? [run.milestones.first_read.step - starts[index]] : []);
+  select.value = pairId;
+  ui["jump-apply"].disabled = !hasApply;
+  ui["jump-read"].disabled = !readOffsets.length;
+  ui["jump-read"].dataset.offset = Math.min(...readOffsets);
+  ui.previous.disabled = offset <= minimum;
+  ui.next.disabled = offset >= maximum;
+  const range = ui["step-range"];
+  Object.assign(range, {min: minimum, max: maximum, value: offset, disabled: minimum === maximum});
+  const status = hasApply ? (offset === 0 ? "At Apply" : `${Math.abs(offset)} ${offset < 0 ? "before" : "after"} Apply`)
+                           : "Episode step " + (offset + 1);
+  range.setAttribute("aria-valuetext", status);
+  ui["step-status"].textContent = status;
+  ui.alignment.textContent = (pair.qualified ? "Qualified comparison. " : "Comparison inconclusive. ")
+    + (hasApply ? "Aligned at verified Apply." : "Aligned at episode start because a verified Apply step is unavailable.");
+  ui.comparison.replaceChildren(...runs.map((run, index) =>
+    renderRun(run, pair.runs[index], starts[index] + offset, index === 0 ? "native" : pair.candidate, pair)));
+  ui["add-finding"].disabled = !visibleSteps().length;
+}
+
+function setOffset(value) {
+  offset = value;
+  ui["link-status"].hidden = true;
+  renderComparison();
+  const step = visibleSteps()[0];
+  if (step) history.replaceState(null, "", stepHref(step.run, step.step));
+}
+
+function visibleSteps() {
+  const pair = currentPair();
+  const {runs, starts} = alignment(pair);
+  return runs.flatMap((run, index) => run?.steps[starts[index] + offset - 1]
+    ? [{run: pair.runs[index], step: starts[index] + offset}] : []);
+}
+
+function renderFindings() {
+  ui.findings.replaceChildren(...findings.map(finding => {
+    const row = node("li", finding.note);
+    const links = node("div", undefined, "finding-links");
+    for (const {run, step} of finding.steps) {
+      const link = node("a", layoutName(bundle.runs[run].condition.layout) + " · Step " + step);
+      link.href = stepHref(run, step, finding.pair);
+      links.append(link);
+    }
+    row.append(links);
+    return row;
+  }));
+  ui["save-findings"].disabled = !findings.length;
+}
+
+function isObject(value, fields) {
+  return value && typeof value === "object" && Object.keys(value).length === fields.length
+    && fields.every(key => Object.hasOwn(value, key));
+}
+
+function findingsMatch(data) {
+  return isObject(data, ["kind", "version", "findings"]) && data.kind === initialFindings.kind
+    && data.version === initialFindings.version && Array.isArray(data.findings)
+    && data.findings.every(finding => isObject(finding, ["note", "pair", "steps"]) && typeof finding.note === "string"
+      && finding.note.trim() && Object.hasOwn(bundle.pairs, finding.pair) && Array.isArray(finding.steps)
+      && finding.steps.length >= 1 && finding.steps.length <= 2
+      && finding.steps.every(step => isObject(step, ["run", "step"]) && typeof step.run === "string"
+        && bundle.pairs[finding.pair].runs.includes(step.run) && Number.isInteger(step.step)
+        && step.step >= 1 && step.step <= bundle.runs[step.run].steps.length)
+      && new Set(finding.steps.map(step => step.run)).size === finding.steps.length);
+}
+
+select.addEventListener("change", () => {
+  pairId = select.value;
+  setOffset(0);
+});
+ui.previous.addEventListener("click", () => setOffset(offset - 1));
+ui.next.addEventListener("click", () => setOffset(offset + 1));
+ui["step-range"].addEventListener("input", event => setOffset(Number(event.target.value)));
+ui["jump-apply"].addEventListener("click", () => setOffset(0));
+ui["jump-read"].addEventListener("click", event => setOffset(Number(event.target.dataset.offset)));
+window.addEventListener("hashchange", readAddress);
+ui["finding-form"].addEventListener("submit", event => {
+  event.preventDefault();
+  const note = ui["finding-note"].value.trim();
+  const steps = visibleSteps();
+  if (!note || !steps.length) return;
+  findings.push({note, pair: pairId, steps});
+  ui["finding-note"].value = "";
+  ui["findings-status"].textContent = "Finding added. Export findings to keep a copy.";
+  renderFindings();
+});
+ui["save-findings"].addEventListener("click", () => {
+  const data = JSON.stringify({...initialFindings, findings}, null, 2) + "\n";
+  const url = URL.createObjectURL(new Blob([data], {type: "application/json"}));
+  const link = node("a");
+  link.href = url;
+  link.download = "percept-findings.json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+ui["open-findings"].addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!findingsMatch(data)) throw new Error("Unsupported finding or unavailable steps");
+    for (const finding of data.findings) {
+      if (!findings.some(existing => JSON.stringify(existing) === JSON.stringify(finding))) findings.push(finding);
+    }
+    renderFindings();
+    ui["findings-status"].textContent = "Findings imported.";
+  } catch {
+    ui["findings-status"].textContent = "Could not import findings. Confirm the file refers to steps in this viewer.";
+  } finally {
+    event.target.value = "";
+  }
+});
+readAddress();
+renderFindings();
+</script>
+</body>
+</html>

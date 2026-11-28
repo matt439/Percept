@@ -9,7 +9,8 @@ import re
 from .core import Box, validator
 from .decklab import PIN, SCAN_STRATEGIES, SUITE
 from .demo import BASELINE, NARROW
-from .matrix import POLICY_PROTOCOL_FIELDS, PROFILES
+from .matrix import (CANDIDATES, POLICY_PROTOCOL_FIELDS, PROFILES, RENDERINGS, measured_box as _box,
+                     rendering_verified, row_placement_verified, shifted as _shifted)
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,8 @@ class UndoRun:
     repeated_start_looks: bool = False
     rejected_looks: int = 0
     issues: tuple[str, ...] = ()
+    rendering: str = "default"
+    trace_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -50,12 +53,19 @@ class UndoPair:
     strategy: str
     profile: str
     native: UndoRun
-    raised: UndoRun
+    candidate: UndoRun
     issues: tuple[str, ...]
     displacement: float | None
-    expected_displacement: int
+    expected_displacement: int | None
     look_delta: int | None
     comparison_key: str | None
+    rendering: str = "default"
+    rendering_evidence: dict | None = None
+    horizontal_displacement: float | None = None
+
+    @property
+    def raised(self):
+        return self.candidate
 
     @property
     def qualified(self):
@@ -68,6 +78,8 @@ class _RunEvidence:
     start: dict | None = None
     undo_before: Box | None = None
     undo_after: Box | None = None
+    treatment: dict | None = None
+    rendering_evidence: dict | None = None
 
 
 def _load(path):
@@ -89,25 +101,10 @@ def _is_sha256(value):
     return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{64}", value))
 
 
-def _box(value):
-    fields = ("x", "y", "width", "height")
-    if isinstance(value, dict) and all(_number(value.get(k)) for k in fields):
-        if value["width"] > 0 and value["height"] > 0:
-            return Box(*(value[k] for k in fields))
-    return None
-
-
 def _point(value):
     if isinstance(value, dict) and all(_number(value.get(k)) for k in ("x", "y")):
         return value["x"], value["y"]
     return None
-
-
-def _shifted(before, after, dy):
-    return bool(before and after and all(abs(offset) < 1 for offset in (
-        after.x - before.x, after.y - before.y - dy,
-        after.width - before.width, after.height - before.height,
-    )))
 
 
 def _captured_control(capture, label, expected=None):
@@ -123,6 +120,17 @@ def _undo_target(capture, expected):
              if word["text"] == "Undo"]
     words = [word for word in words if button and word and button.fits(word)]
     return (button, words[0]) if len(words) == 1 else (None, None)
+
+
+def _marwyn_in_anchor(capture, anchor):
+    words = []
+    for line in capture["text"]:
+        for word in line["words"]:
+            bounds = _box(word["box"])
+            if bounds and anchor.fits(bounds):
+                words.append(word["text"])
+    name = ["Marwyn,", "the", "Nurturer"]
+    return any(words[index:index + len(name)] == name for index in range(len(words)))
 
 
 def _region(view, control, *, ref=None, word=None):
@@ -261,12 +269,12 @@ def _configuration(report, engine, strategy, profile, summary, trace):
     return config
 
 
-def _read_run(root, report, row, engine, strategy, profile, layout, expected):
+def _read_run(root, report, row, engine, strategy, profile, layout, expected, rendering):
     if row is None:
-        return _RunEvidence(UndoRun(layout, issues=("Missing matrix run",)))
+        return _RunEvidence(UndoRun(layout, issues=("Missing matrix run",), rendering=rendering))
     issues = []
-    fields = {}
-    start = before = after = None
+    fields = dict(rendering=rendering)
+    start = before = after = treatment = rendering_evidence = None
     try:
         run_root = root / f"{layout}-{profile}"
         suite = run_root / SUITE
@@ -274,12 +282,14 @@ def _read_run(root, report, row, engine, strategy, profile, layout, expected):
         summary = _load(suite / "summary.json")
         fields["fixture_qualified"] = _fixture_ok(run_root, row, envelope, summary, layout)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return _RunEvidence(UndoRun(layout, issues=("Missing or invalid fixture proof",)))
+        return _RunEvidence(UndoRun(layout, issues=("Missing or invalid fixture proof",), **fields))
     if not fields["fixture_qualified"]:
         issues.append("Fixture isolation, source or cleanup could not be verified")
 
     try:
-        trace = _load(suite / "policy-trace.json")
+        trace_path = suite / "policy-trace.json"
+        trace = _load(trace_path)
+        fields["trace_path"] = trace_path.resolve()
         steps = trace["trace"]
         evaluation = trace["evaluation"]
         result_keys = ("applied", "restored", "verified_success", "answer_correct", "observed_answer_supported")
@@ -315,30 +325,49 @@ def _read_run(root, report, row, engine, strategy, profile, layout, expected):
         issues.append("Starting conditions, policy or independent evaluation could not be verified")
         return _RunEvidence(UndoRun(layout, issues=tuple(issues), **fields))
 
+    if "rendering" in report:
+        rendering_evidence = summary.get("rendering")
+        try:
+            actual = rendering_evidence["actual"]["viewport"]
+            if (not rendering_verified(rendering_evidence, rendering)
+                    or row["rendering"] != rendering or rendering_evidence != row["rendering_evidence"]
+                    or actual != {key: preview[key] for key in ("width", "height", "dpr")}):
+                raise ValueError("Unverified text rendering")
+            start["rendering"] = rendering_evidence
+        except (ValueError, KeyError, TypeError):
+            issues.append("Measured text rendering could not be verified against the saved preview")
+            rendering_evidence = None
+
     undo = word = None
     try:
         treatment = summary["undo_treatment"]
         before, after = _box(treatment["before"]), _box(treatment["after"])
         proof_is_private = summary.get("undo_treatment_source") == "post-policy-private-proof"
         prefix = "layout-proof-" if proof_is_private else ""
-        if not (_shifted(before, after, expected)
+        geometry_matches = (row_placement_verified(treatment) if layout == "row-undo"
+                            else _shifted(before, after, expected))
+        if not (geometry_matches and ("undo_treatment" not in row or row["undo_treatment"] == treatment)
                 and _shifted(after, _box(summary["undo_box"]), 0)
                 and _shifted(after, _box(row["undo_box"]), 0)
                 and proof_is_private is (not evaluation["applied"])):
-            raise ValueError("Measured treatment does not match the intended translation")
+            raise ValueError("Measured treatment does not match the intended layout")
         if proof_is_private and (suite / f"{prefix}preview.json").read_bytes() != preview_bytes:
             raise ValueError("Private layout proof used a different preview")
         capture = _load(suite / f"{prefix}applied.json")
         undo, word = _undo_target(capture, after)
         if undo is None or (capture["width"], capture["height"]) != fields["viewport"]:
             raise ValueError("Trusted Undo control or label could not be located")
+        if layout == "row-undo":
+            anchor = _box(treatment["anchor"])
+            if not _marwyn_in_anchor(capture, anchor):
+                raise ValueError("Trusted capture does not place visible Undo beside Marwyn")
         if evaluation["restored"] or proof_is_private:
             if _captured_control(_load(suite / f"{prefix}restored.json"), "Undo") is not None:
                 raise ValueError("Restored capture still has an enabled Undo control")
         fields["undo_top"] = after.y
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         issues.append("Undo placement or trusted layout proof could not be verified")
-        before = after = undo = word = None
+        before = after = undo = word = treatment = None
 
     try:
         events = _trace_events(steps, evaluation, apply_control, undo, word)
@@ -352,7 +381,8 @@ def _read_run(root, report, row, engine, strategy, profile, layout, expected):
             issues.append("An independent outcome could not be linked to a matching trace click")
     except (ValueError, TypeError, KeyError, AttributeError, ZeroDivisionError):
         issues.append("Projected trace could not be verified")
-    return _RunEvidence(UndoRun(layout, issues=tuple(issues), **fields), start, before, after)
+    return _RunEvidence(UndoRun(layout, issues=tuple(issues), **fields), start, before, after, treatment,
+                        rendering_evidence)
 
 
 def load_matrix(path):
@@ -361,9 +391,13 @@ def load_matrix(path):
     report = _load(path)
     engine = report.get("policy_engine", "deterministic")
     strategy = report.get("scan_strategy")
-    expected = report.get("expected_undo_displacement_y", -300)
+    candidate_layout = report.get("candidate", "raised-undo")
+    rendering = report.get("rendering", "default")
+    expected = report.get("expected_undo_displacement_y", -300) if candidate_layout == "raised-undo" else None
     if (report.get("task") != "marwyn" or engine not in ("deterministic", "llm")
-            or strategy not in SCAN_STRATEGIES or type(expected) is not int or expected not in (0, -300)):
+            or strategy not in SCAN_STRATEGIES or candidate_layout not in CANDIDATES or rendering not in RENDERINGS
+            or (candidate_layout == "row-undo" and "rendering" not in report)
+            or (candidate_layout == "raised-undo" and (type(expected) is not int or expected not in (0, -300)))):
         raise ValueError("Unsupported Undo matrix task, policy or treatment")
 
     rows = {}
@@ -374,7 +408,7 @@ def load_matrix(path):
         if not isinstance(row, dict):
             raise ValueError("Expected a saved matrix run")
         layout, profile = row.get("layout"), row.get("profile")
-        if layout not in ("native", "raised-undo") or profile not in PROFILES or (layout, profile) in rows:
+        if layout not in ("native", candidate_layout) or profile not in PROFILES or (layout, profile) in rows:
             raise ValueError("Unknown or duplicate layout/profile run")
         rows[layout, profile] = row
     profiles = sorted({profile for _, profile in rows} | set(pair_rows))
@@ -388,27 +422,31 @@ def load_matrix(path):
     pairs = []
     for profile in profiles:
         native = _read_run(path.parent, report, rows.get(("native", profile)),
-                           engine, strategy, profile, "native", 0)
-        raised = _read_run(path.parent, report, rows.get(("raised-undo", profile)),
-                           engine, strategy, profile, "raised-undo", expected)
-        issues = [f"{run.layout}: {issue}" for run in (native.run, raised.run) for issue in run.issues]
+                           engine, strategy, profile, "native", 0, rendering)
+        candidate = _read_run(path.parent, report, rows.get((candidate_layout, profile)),
+                              engine, strategy, profile, candidate_layout, expected, rendering)
+        issues = [f"{run.layout}: {issue}" for run in (native.run, candidate.run) for issue in run.issues]
         if not inputs_stable:
             issues.append("Pinned capture inputs were missing or changed during the matrix")
-        if native.start is None or native.start != raised.start:
+        if native.start is None or native.start != candidate.start:
             issues.append("Starting conditions, policy settings or budgets did not match")
-        displacement = None
-        if native.undo_after and raised.undo_after:
-            displacement = raised.undo_after.y - native.undo_after.y
-        if (not _shifted(native.undo_before, raised.undo_before, 0)
-                or not _shifted(native.undo_after, raised.undo_after, expected)):
+        displacement = horizontal = None
+        if native.undo_after and candidate.undo_after:
+            displacement = candidate.undo_after.y - native.undo_after.y
+            horizontal = candidate.undo_after.x - native.undo_after.x
+        if (not _shifted(native.undo_before, candidate.undo_before, 0)
+                or (expected is not None and not _shifted(native.undo_after, candidate.undo_after, expected))):
             issues.append("Matched Undo geometry was unavailable or differed from the declared treatment")
-        n, r = native.run, raised.run
+        n, r = native.run, candidate.run
         if expected == 0 and engine == "deterministic" and (
                 (n.applied, n.restored, n.success, n.looks, n.first_read) !=
                 (r.applied, r.restored, r.success, r.looks, r.first_read)):
             issues.append("The unchanged control produced different deterministic outcomes")
         delta = r.first_read.looks - n.first_read.looks if not issues and n.first_read and r.first_read else None
         key = _digest(dict(start=native.start, hashes=hashes, engine=engine, profile=profile,
-                           undo_before=vars(native.undo_before), undo_after=vars(raised.undo_after))) if not issues else None
-        pairs.append(UndoPair(engine, strategy, profile, n, r, tuple(issues), displacement, expected, delta, key))
+                           candidate=candidate_layout, treatment=candidate.treatment)) if not issues else None
+        pair_rendering = (native.rendering_evidence if native.rendering_evidence == candidate.rendering_evidence
+                          else None)
+        pairs.append(UndoPair(engine, strategy, profile, n, r, tuple(issues), displacement, expected, delta, key,
+                              rendering, pair_rendering, horizontal))
     return tuple(pairs)

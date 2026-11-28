@@ -1,3 +1,4 @@
+from dataclasses import replace
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -293,6 +294,31 @@ class UndoReportTest(unittest.TestCase):
         self.assertIn("40 admitted looks", html)
         self.assertIn("placement evidence", html)
         self.assertNotIn(MODEL_SETTINGS["endpoint"], html)
+
+    def test_row_placement_decision_is_separate_for_each_rendering(self):
+        raised = (*load_matrix(self.matrix()), *load_matrix(self.matrix("top-to-bottom")))
+        default = []
+        for pair in raised:
+            recovery = pair.native if pair.strategy == "coverage" else pair.candidate
+            default.append(replace(pair, candidate=replace(recovery, layout="row-undo"),
+                                   horizontal_displacement=64))
+        enlarged = [replace(pair, rendering="enlarged", native=replace(
+                        pair.native, applied=False, restored=False, success=False, apply=None, restore=None,
+                        first_read=None))
+                    if pair.strategy == "coverage" and pair.profile == "reference"
+                    else replace(pair, rendering="enlarged") for pair in default]
+
+        html = render_report(enlarged + default)
+        report = ReportAnchors()
+        report.feed(html)
+        self.assertIn("Place Undo beside the changed Marwyn row.", html)
+        self.assertIn("The placement decision is inconclusive.", html)
+        self.assertIn("Native Undo ended before Apply in Search outward from Apply · Foveated reference.", html)
+        self.assertIn("comparison-row-undo-default", report.targets)
+        self.assertIn("comparison-row-undo-enlarged", report.targets)
+        self.assertEqual(len(report.targets), len(set(report.targets)))
+        self.assertLessEqual(set(report.links), set(report.targets))
+        self.assertIn("Enlarged text is untested", render_report(default))
 
 
 class ReportAnchors(HTMLParser):
