@@ -4,11 +4,7 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- **Explain the existing Undo comparison.** Build an offline report that generates the first design brief from the saved runs. Lead with what to do about Undo, explain which search gains and which loses recovery, and show why the LLM runs provide no placement evidence. [Recommendation requirements](docs/ROADMAP.md#what-a-design-recommendation-must-explain) · [Acceptance checks](docs/ROADMAP.md#1-explain-the-existing-undo-comparison)
-
-## Next
-
-- **Compare one new Undo placement.** Use the report to compare a candidate with native Undo at the default rendering and with enlarged text. Record which design to try or why the current placement is worth keeping. [First release acceptance](docs/ROADMAP.md#2-use-it-for-one-new-design-decision)
+- **Compare one new Undo placement.** Use the offline brief to compare Undo beside the changed Marwyn row with native Undo at the default rendering and with enlarged text. Record which design the qualified outcomes support in each rendering. [First release acceptance](docs/ROADMAP.md#2-use-it-for-one-new-design-decision)
 
 ## Long-term milestones
 
@@ -20,6 +16,7 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## Completed
 
+- **Explain the existing Undo comparison.** The offline brief recommends keeping native Undo under the priority of preserving verified recovery. It links the recovery trade-off, full control and pre-Apply model results to the saved steps. [Generate the brief](docs/VALIDATION.md#offline-undo-design-brief) · [Acceptance checks](docs/ROADMAP.md#1-explain-the-existing-undo-comparison)
 - **Commander discovery and search.** Both fixtures qualified, and the deterministic policy passed from an empty editor through search, draft application and Undo in the full structured and foveated reference conditions. [Validation evidence](docs/VALIDATION.md#commander-discovery-from-an-empty-editor)
 - **LLM policy.** Both Undo fixtures qualified. The local model exhausted the look budget on both layouts before applying the draft. [Validation evidence](docs/VALIDATION.md#observation-only-llm-undo-experiment)
 

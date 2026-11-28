@@ -138,6 +138,18 @@ Both runs started from byte-identical previews at fixation `(196.5, 426)` in the
 
 The verified results are in `artifacts/undo-llm-qwen35-reference-001/matrix-reviewed.json`. The original `matrix.json` rejected the settings comparison because DeckLab redacted the loopback URL in its summary. The corrected reporter verifies the requested endpoint against the saved trusted policy traces. The reviewed report preserves the original run fingerprints and records the reporting code hash separately.
 
+## Offline Undo design brief
+
+Generate a standalone HTML brief from the saved matrices and their run directories. Open the result locally and follow the step links to inspect the projected observations and action receipts behind the recommendation. The command uses the existing files on disk and starts no browser or model. Keep each matrix beside its run directories so the report can verify the evidence for each pair.
+
+```powershell
+python -m percept.report artifacts/undo-scan-coverage/matrix.json artifacts/undo-scan-top-to-bottom/matrix.json artifacts/undo-llm-qwen35-reference-001/matrix-reviewed.json --output artifacts/undo-design-brief.html
+```
+
+On a clean checkout, use the pinned fixture prerequisites and the [two deterministic matrix commands](#undo-scan-strategy-comparison) to recreate the first two inputs. These suffice for the deterministic recommendation. To generate the optional model section with fresh evidence, use the [local LLM instructions](#observation-only-llm-undo-experiment) and supply the resulting `artifacts/undo-llm-reference/matrix.json` as the third input. Use a fresh filename when regenerating the brief.
+
+The saved inputs qualified as seven pairs. The four constrained deterministic pairs had one unread layout each, so the brief left those first-reading differences unset. Both full structured pairs had zero differences. The model pair qualified for its fixture and placement checks, and its recorded steps show that both episodes ended before Apply. Offline regression tests also cover zero displacement, omitted treatment evidence in a constrained pair, and a separate control labelled Undo.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

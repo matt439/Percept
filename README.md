@@ -21,6 +21,8 @@ The profiles are engineering apertures in CSS pixels. This experiment does not p
 
 The [Validation notes](docs/VALIDATION.md) cover the screenshot-free DeckLab fixture, Commander discovery, paired Undo experiments with deterministic and local LLM policies, and the CSV guidance benchmark. Constrained profiles pay for a new look before reading newly exposed text.
 
+Generate the [offline Undo design brief](docs/VALIDATION.md#offline-undo-design-brief) to see the placement recommendation, the outcomes for each search strategy, and the trace steps behind them.
+
 ## Project docs
 
 - [Documentation](docs/README.md) links the original plan, design contracts and exploratory ideas.
