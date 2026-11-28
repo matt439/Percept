@@ -4,11 +4,12 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- **Commander discovery and search.** Start with one synthetic inventory for search, availability and draft responses. Then let a deterministic policy find the draft, apply it and restore the editor through the observation boundary. [Scope and acceptance checks](docs/PLAN.md#4-add-commander-discovery-and-search)
+No open engineering milestones.
 
-## After Commander discovery
+## Completed
 
-- **LLM policy.** Run an observation-only policy on the existing Undo layout pair using the same action boundary and independent evaluator as the deterministic runs. [Scope and acceptance checks](docs/PLAN.md#5-evaluate-an-observation-only-llm-policy)
+- **Commander discovery and search.** Both fixtures qualified, and the deterministic policy passed from an empty editor through search, draft application and Undo in the full structured and foveated reference conditions. [Validation evidence](docs/VALIDATION.md#commander-discovery-from-an-empty-editor)
+- **LLM policy.** Both Undo fixtures qualified. The local model exhausted the look budget on both layouts before applying the draft. [Validation evidence](docs/VALIDATION.md#observation-only-llm-undo-experiment)
 
 ## Deferred
 

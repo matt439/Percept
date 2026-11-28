@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 from .core import ROOT
+from .external_policy import add_llm_arguments, llm_settings
 
 PIN = "f2ec34ac8abacb2693c0648092ccda2ca86f4d6f"
 SUITE = "percept-qualification"
@@ -25,17 +26,23 @@ def main():
     parser.add_argument("--fixture-python", default=sys.executable, help="Python with pinned DeckLab fixture prerequisites")
     parser.add_argument("--browser", default=None, help="optional installed Chrome/Chromium/Edge executable")
     parser.add_argument("--policy", choices=("full", "reference", "narrow"), help="run observation-only policy rather than scripted baseline")
-    parser.add_argument("--task", choices=("marwyn", "csv-guidance"), default="marwyn",
+    parser.add_argument("--task", choices=("marwyn", "csv-guidance", "commander-discovery"), default="marwyn",
                         help="select a disposable fixture workflow")
     parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
                         help="choose the scan order for a Marwyn policy run")
     parser.add_argument("--layout", choices=("native", "raised-undo"), default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
+    add_llm_arguments(parser)
     args = parser.parse_args()
-    if args.task == "csv-guidance" and args.layout != "native":
+    settings = llm_settings(parser, args)
+    if args.task != "marwyn" and args.layout != "native":
         parser.error("Undo layout treatment is only available for marwyn")
     if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
+    if args.task == "commander-discovery" and not args.policy:
+        parser.error("Commander discovery requires a --policy profile")
+    if settings and (args.task != "marwyn" or not args.policy or args.scan_strategy != "coverage"):
+        parser.error("The LLM policy uses the marwyn Undo task with a --policy profile")
     source, output = args.decklab.resolve(), args.output.absolute()
     if source == output or source in output.parents:
         parser.error("Place evidence outside the DeckLab checkout")
@@ -74,7 +81,7 @@ from decklab.ui_review import runner
 runner.SUITES += ('percept-qualification',)
 browser, node = runner._requirements(sys.argv[2] or None)['browser'], runner.shutil.which('node')
 out = runner.prepare_output(Path(sys.argv[1]))
-report = runner.run_review(out, browser, node, 'percept-qualification', timeout=120)
+report = runner.run_review(out, browser, node, 'percept-qualification', timeout=int(sys.argv[4]))
 report['source']['pinned_archive_commit'] = sys.argv[3]
 (out / 'run.json').write_text(json.dumps(report, indent=2)+'\\n', encoding='utf-8')
 if report.get('error'):
@@ -96,6 +103,17 @@ raise SystemExit(0 if report['completed'] and clean else 1)
         env["PERCEPT_LAYOUT"] = args.layout
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
+        env.pop("PERCEPT_LLM_SETTINGS", None)
+        env.pop("PERCEPT_POLICY_TIMEOUT_MS", None)
+        fixture_timeout = 120
+        if settings:
+            # Budget time for every permitted model turn plus browser and cleanup overhead.
+            policy_timeout = 60 * (settings["timeout"] + 3) + 30
+            env["PERCEPT_LLM_SETTINGS"] = json.dumps(settings)
+            env["PERCEPT_POLICY_TIMEOUT_MS"] = str(policy_timeout * 1000)
+            fixture_timeout = policy_timeout + 70
+        else:
+            env.pop("PERCEPT_LLM_API_KEY", None)
         if args.policy:
             env["PERCEPT_POLICY"] = args.policy
         else:
@@ -106,7 +124,7 @@ raise SystemExit(0 if report['completed'] and clean else 1)
                 [args.fixture_python, "-c", probe], cwd=snapshot, env=env, timeout=15, text=True))
             if is_venv:
                 env["PYTHONPATH"] = purelib
-        result = subprocess.run([interpreter, "-c", bridge, str(output), args.browser or "", PIN],
+        result = subprocess.run([interpreter, "-c", bridge, str(output), args.browser or "", PIN, str(fixture_timeout)],
                                 cwd=snapshot, env=env, check=False)
     return result.returncode
 

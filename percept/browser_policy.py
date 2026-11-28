@@ -1,14 +1,19 @@
-"""Internal trusted broker process for a coordinate-only DeckLab policy run."""
+"""Internal trusted broker process for a DeckLab observation policy run."""
 import json
+import os
 import re
 import sys
 
 from .core import Box, Region
 from .demo import BASELINE, NARROW, ScanPolicy, run
+from .external_policy import ExternalPolicy
 
 
 SCAN_ROWS = (.06, .19, .32, .45, .58, .71, .84, .94)
 SCAN_COLUMNS = (.125, .31, .50, .69, .875)
+UNDO_TASK = ("Inspect the temporary Commander starter draft preview and report the number of open slots "
+             "as the integer answer `slots` with observed evidence. Apply the draft temporarily, find Undo, "
+             "and use it to restore the original editor. Do not activate Create or save anything.")
 
 
 def exchange(operation, **data):
@@ -38,7 +43,7 @@ class LiveBrowser:
         self.viewport = Box(0, 0, self.scene["width"], self.scene["height"])
 
     def capture(self):
-        buttons = [(Box(**r["bounds"]), []) for r in self.scene["controls"] if not r["disabled"]]
+        controls = [(r, Box(**r["bounds"]), []) for r in self.scene["controls"] if not r["disabled"]]
         regions = []
         # The raw capture's text and styles are private. Reconstruct text only from admitted
         # measured word boxes, never from controls' private composed labels or AX.
@@ -46,16 +51,20 @@ class LiveBrowser:
             words = [(w["text"], Box(**w["box"])) for w in row["words"]]
             if not words:
                 continue
-            match = next((pending for box, pending in buttons if all(box.fits(b) for _, b in words)), None)
+            match = next((pending for _, box, pending in controls if all(box.fits(b) for _, b in words)), None)
             if match is not None:
                 match.extend((w, b, row["font_css_px"]) for w, b in words)
             else:
                 regions.append(Region(f"row-{len(regions)}", union([b for _, b in words]),
                                       tuple(words), font_css_px=row["font_css_px"], contrast=None))
-        controls = [Region(f"control-{i}", box, tuple((w,b) for w,b,_ in words), button=True,
-                           font_css_px=min((f for _,_,f in words), default=16), contrast=None)
-                    for i, (box, words) in enumerate(buttons)]
-        return self.revision, tuple(controls + regions)
+        visual_controls = [
+            Region(f"control-{i}", box, tuple((w, b) for w, b, _ in words),
+                   button=not control.get("text_entry", False),
+                   font_css_px=min((f for _, _, f in words), default=16), contrast=None,
+                   text_entry=control.get("text_entry", False), focused=control.get("focused", False))
+            for i, (control, box, words) in enumerate(controls)
+        ]
+        return self.revision, tuple(visual_controls + regions)
 
     def click(self, x, y):
         reply = exchange("click", x=x, y=y)
@@ -70,6 +79,15 @@ class LiveBrowser:
             self.scene = reply["scene"]
             self.revision += 1
         return reply["moved"]
+
+    def type_text(self, text):
+        reply = exchange("type_text", text=text)
+        if reply["changed"] or reply["scene"] != self.scene:
+            self.scene = reply["scene"]
+            self.revision += 1
+        if not reply["accepted"]:
+            return "stale"
+        return "applied" if reply["changed"] else "no_effect"
 
     def matches_target(self, chunk):
         if self.task == "csv-guidance":
@@ -96,7 +114,7 @@ class CoverageScan(ScanPolicy):
     def begin_stage(self, reason):
         # Reading a newly discovered value is not a layout change. Don't walk the same
         # non-target text again. A coordinate click that changed the view is a fresh scene.
-        if reason in ('pointer', 'scroll'):
+        if reason in ('pointer', 'scroll', 'type_text'):
             self.visited.clear()
             self.scene_anchor = None
         self.scan_steps = 0
@@ -205,6 +223,104 @@ class DraftPolicy(CoverageScan):
         if self.answer:
             return self.answer_evidence()
         return [piece[-1] for piece in (self.count, self.qualifier) if piece]
+
+
+class CommanderPolicy(DraftPolicy):
+    """Find and query the Commander search before following the temporary draft."""
+
+    SEARCH_FIELD = "Find a commander by name"
+
+    def __init__(self):
+        super().__init__(["Build from my cards", "Find commanders", self.SEARCH_FIELD,
+                          "Marwyn, the Nurturer", "Build from cards free tonight", "read",
+                          "Use this draft", "Undo"], "slots", "")
+        self.field_click = None
+        self.query_no_effect = False
+
+    def matches_button(self, label, goal):
+        if goal == "Marwyn, the Nurturer":
+            return label == goal or label.startswith("Marwyn,")
+        partials = {
+            "Build from my cards": ("Build from my", "from my cards"),
+            "Find commanders": ("commanders",),
+            "Build from cards free tonight": ("Build from cards", "from cards free", "free tonight"),
+        }
+        return label in partials.get(goal, ()) or super().matches_button(label, goal)
+
+    def preferred_looks(self, view, goal):
+        width, height = (view["viewport_css_px"][key] for key in ("width", "height"))
+        x, y = (view["fixation_css_px"][key] for key in ("x", "y"))
+        inherited = super().preferred_looks(view, goal) if goal == "read" or self.scan_steps <= 3 else []
+        if goal == "read":
+            return inherited + [(width * column, height * row) for row in (.50, .35, .65)
+                                for column in (.85, .15, .50)]
+        if goal in ("Use this draft", "Undo"):
+            return inherited + [(width * column, height * row) for row in (.92, .80)
+                                for column in (.50, .18, .82)]
+        if goal == "Build from my cards":
+            return inherited + [(width * column, height * row) for row in (.70, .55, .85)
+                                for column in (.50, .18, .82)]
+        if goal == "Find commanders":
+            buttons = [Box(**cue["bounds_css_px"]).centre() for cue in view["peripheral_cues"]
+                       if cue["kind"] == "block"]
+            buttons.sort(key=lambda point: abs(point[0] - width / 2))
+            prefix_seen = any("Find" in (region["observed_text_chunks"] or ())
+                              and region["pointer_permission"] == "click_and_hover"
+                              for region in view["observed_regions"])
+            if prefix_seen and self.scan_steps <= 5:
+                return [(x + shift, y) for shift in (36, 20, 48)] + buttons
+            return buttons + [(x + shift, y) for shift in (24, -24, 44, -44)]
+        # Read the leading edge of form fields and their results. Start near
+        # the previous fixation, then cover the body in both directions.
+        lane = width * .18
+        _, anchor_y = self.scene_anchor or (x, y)
+        lead = [(lane, anchor_y + height * offset) for offset in (0, -.14, .14, -.28, .28, -.42)]
+        if goal == self.SEARCH_FIELD:
+            prefix_seen = any(region["perceived_affordance"] == "text_field_like"
+                              and any(chunk.startswith("Find") for chunk in region["observed_text_chunks"] or ())
+                              for region in view["observed_regions"])
+            return ([(x + shift, y) for shift in (40, 24, 56)] if prefix_seen else []) + lead
+        return inherited + lead
+
+    def next(self, view):
+        if self.stage == len(self.stages) or self.stages[self.stage] != self.SEARCH_FIELD:
+            return super().next(view)
+        if self.query_no_effect:
+            return self._action(view, "stop", report_status="confused", summary="Search text had no visible effect.",
+                                answer_items=self.answer_items(), evidence=[])
+        for field in view["observed_regions"]:
+            if field["perceived_affordance"] != "text_field_like" or not field["can_type_if_focused"]:
+                continue
+            bounds = Box(**field["bounds_css_px"])
+            label_seen = any("commander" in chunk.casefold().split() and chunk.casefold() in self.SEARCH_FIELD.casefold()
+                             for chunk in field["observed_text_chunks"] or ())
+            clicked_at_current_field = self.field_click is not None and bounds.contains(*self.field_click)
+            if (field["ref"] == view["focus_ref"] and "focus_ring" in field["visible_cues"]
+                    and (label_seen or clicked_at_current_field)):
+                return self._action(view, "type_text", text="Marwyn")
+            if label_seen and not clicked_at_current_field and field["pointer_permission"] == "click_and_hover":
+                x, y = bounds.centre()
+                return self._action(view, "pointer", operation="click", perceived_ref=field["ref"],
+                                    point_css_px=dict(x=x, y=y))
+        return self.search(view, self.SEARCH_FIELD)
+
+    def accept(self, action, receipt):
+        if self.stage == len(self.stages) or self.stages[self.stage] != self.SEARCH_FIELD:
+            super().accept(action, receipt)
+            return
+        status = receipt["status"]
+        if action["type"] == "pointer" and status in ("applied", "no_effect"):
+            point = action["point_css_px"]
+            self.field_click = (point["x"], point["y"])
+        elif action["type"] == "type_text":
+            if status == "applied":
+                self.stage += 1
+                self.begin_stage("type_text")
+            elif status == "no_effect":
+                self.query_no_effect = True
+            else:
+                self.field_click = None
+
 
 class CsvPolicy(CoverageScan):
     """Find CSV instructions; never activate the template or the file picker."""
@@ -330,10 +446,20 @@ class CsvPolicy(CoverageScan):
 def main():
     mode, task = sys.argv[1:3]
     scan_strategy = sys.argv[3] if len(sys.argv) > 3 else "coverage"
-    policy = CsvPolicy() if task == "csv-guidance" else DraftPolicy(
-        ["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
-    result = run(LiveBrowser(task), NARROW if mode == "narrow" else BASELINE, full_view=mode == "full",
-                 policy=policy)
+    profile = NARROW if mode == "narrow" else BASELINE
+    settings = os.environ.get("PERCEPT_LLM_SETTINGS")
+    if settings:
+        with ExternalPolicy(UNDO_TASK, json.loads(settings)) as policy:
+            result = run(LiveBrowser(task), profile, full_view=mode == "full", policy=policy)
+        print(json.dumps(dict(operation="finish", scan_strategy=scan_strategy, result=result)), flush=True)
+        return
+    if task == "csv-guidance":
+        policy = CsvPolicy()
+    elif task == "commander-discovery":
+        policy = CommanderPolicy()
+    else:
+        policy = DraftPolicy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
+    result = run(LiveBrowser(task), profile, full_view=mode == "full", policy=policy)
     print(json.dumps(dict(operation="finish", scan_strategy=policy.scan_strategy, result=result)), flush=True)
 
 

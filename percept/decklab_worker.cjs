@@ -7,9 +7,12 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { run } = require('./common.js');
 
-async function snapshot(page) {
+const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
+const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
+
+async function snapshot(page, {entry = false, retainFocus = false} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
-  return page.evaluate(() => {
+  const sample = ({entry, retainFocus, fieldSelector}) => {
     const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
     const tree = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const text = [];
@@ -48,9 +51,57 @@ async function snapshot(page) {
       if (!inside(r)) return false;
       return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
     }).map(b => ({bounds:rect(b.getBoundingClientRect()), label:b.innerText.trim(), disabled:!!b.disabled}));
-    return {width:innerWidth, height:innerHeight, dpr:devicePixelRatio,
+    let focus = null;
+    const field = entry && root.querySelector(fieldSelector);
+    if (field) {
+      const bounds = field.getBoundingClientRect();
+      const style = getComputedStyle(field);
+      const hit = (x,y) => document.elementFromPoint(x,y) === field;
+      if (inside(bounds) && hit(bounds.x + bounds.width/2, bounds.y + bounds.height/2)) {
+        const focused = document.activeElement === field && field.matches(':focus-visible') && style.boxShadow !== 'none';
+        controls.push({bounds:rect(bounds), label:'', disabled:field.disabled, text_entry:true, focused});
+        if (focused && !field.disabled) focus = field;
+        // Input placeholders have no text nodes. Estimate the visible, single-line
+        // placeholder's CSS bounds from its font, field padding and canvas metrics.
+        const placeholder = getComputedStyle(field, '::placeholder');
+        if (field.matches(':placeholder-shown') && placeholder.visibility === 'visible' && +placeholder.opacity > 0) {
+          const paint = document.createElement('canvas').getContext('2d');
+          paint.font = `${placeholder.fontWeight} ${placeholder.fontSize} ${placeholder.fontFamily}`;
+          const row = paint.measureText(field.placeholder);
+          const start = bounds.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+          const end = bounds.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+          const height = row.fontBoundingBoxAscent + row.fontBoundingBoxDescent;
+          const y = bounds.top + (bounds.height-height)/2;
+          const words = [];
+          for (const word of field.placeholder.matchAll(/\S+/gu)) {
+            const x = start + paint.measureText(field.placeholder.slice(0, word.index)).width;
+            const width = paint.measureText(word[0]).width;
+            if (x + width <= end && hit(x + width/2, y + height/2)) words.push({text:word[0], box:{x,y,width,height}});
+          }
+          if (words.length) text.push({font_css_px:parseFloat(placeholder.fontSize), fg:placeholder.color,
+            own_bg:style.backgroundColor, resolved_contrast:null, words});
+        }
+      }
+    }
+    const scene = {width:innerWidth, height:innerHeight, dpr:devicePixelRatio,
       scope:root.tagName === 'DIALOG' ? 'open dialog' : 'main', text, controls};
-  });
+    return retainFocus ? {scene, focus} : scene;
+  };
+  const options = {entry, retainFocus, fieldSelector:SEARCH_FIELD};
+  if (!retainFocus) return page.evaluate(sample, options);
+  const observed = await page.evaluateHandle(sample, options);
+  let sceneHandle;
+  try {
+    sceneHandle = await observed.getProperty('scene');
+    const scene = await sceneHandle.jsonValue();
+    const focusHandle = await observed.getProperty('focus');
+    const field = focusHandle.asElement();
+    if (!field) await focusHandle.dispose();
+    return {scene, field};
+  } finally {
+    await sceneHandle?.dispose();
+    await observed.dispose();
+  }
 }
 
 function editorState(page) {
@@ -123,23 +174,51 @@ async function policyRun(review, page, mode, hooks) {
   child.stderr.on('data', d => { childError = (childError+d).slice(-1600); });
   child.stdin.on('error', () => {});
   const rl = createInterface(child.stdout);
-  const timer = setTimeout(() => child.kill(), 50000);
-  let result = null, current = null;
+  const timeout = Number(process.env.PERCEPT_POLICY_TIMEOUT_MS || 50000);
+  const timer = setTimeout(() => child.kill(), timeout);
+  let result = null, current = null, field = null;
   let n = 0;
   const reply = (v) => child.stdin.write(JSON.stringify({ok:true,value:v})+'\n');
+  const capture = async () => {
+    if (!hooks.typed) return snapshot(page);
+    await field?.dispose();
+    field = null;
+    const observed = await snapshot(page, {entry:true, retainFocus:true});
+    field = observed.field;
+    return observed.scene;
+  };
   try {
     for await (const line of rl) {
       review.checkCancelled();
       assert(++n <= 125 && line.length < 1_500_000, 'Policy protocol limit');
       const req = JSON.parse(line);
       if (req.operation === 'capture') {
-        current = await snapshot(page);
+        current = await capture();
         reply(current);
+      } else if (req.operation === 'type_text') {
+        const text = req.text;
+        const before = hooks.typed && field && typeof text === 'string' && text.length > 0
+          && [...text].length <= 64 && !/[\p{C}\p{Z}]/u.test(text.replaceAll(' ', ''))
+          ? await field.evaluate(el => el && document.activeElement === el && el.matches(':focus-visible')
+              && !el.disabled && !el.readOnly && el.closest('dialog') === [...document.querySelectorAll('dialog[open]')].at(-1)
+              ? el.value : null)
+          : null;
+        const accepted = before !== null;
+        let changed = false;
+        if (accepted) {
+          await page.keyboard.insertText(text);
+          const after = await field.evaluate(el => el.value);
+          changed = after !== before;
+          if (changed) await hooks.typed(after);
+        }
+        current = await capture();
+        reply({accepted, changed, scene:current});
       } else if (req.operation === 'click' || req.operation === 'scroll') {
         assert(Number.isFinite(req.x) && Number.isFinite(req.y) && current
           && req.x >= 0 && req.y >= 0 && req.x < current.width && req.y < current.height);
         let moved = false;
         if (req.operation === 'click') {
+          await hooks.beforeClick?.(req);
           await page.mouse.click(req.x,req.y);
           await hooks.clicked?.(current);
         } else {
@@ -147,7 +226,7 @@ async function policyRun(review, page, mode, hooks) {
             && (req.dx || req.dy), 'Unsupported wheel command');
           moved = await wheel(page, req);
         }
-        const next = await snapshot(page);
+        const next = await capture();
         const changed = JSON.stringify(next) !== JSON.stringify(current);
         current = next;
         reply({changed, moved, scene:next});
@@ -163,22 +242,128 @@ async function policyRun(review, page, mode, hooks) {
     assert.equal(await exited, 0, 'Policy runner exited without success: '+childError);
     assert(result, 'Policy trace was not returned');
     fs.writeFileSync(path.join(review.out,'policy-trace.json'), JSON.stringify(result,null,2)+'\n', {flag:'wx'});
-    return {profile:mode, scan_strategy:strategy, evaluation:result.evaluation, metrics:result.metrics};
+    return {...result.external, profile:mode, scan_strategy:strategy, evaluation:result.evaluation, metrics:result.metrics};
   } finally {
     clearTimeout(timer);
     rl.close();
     if (child.exitCode === null) child.kill();
     await exited;
+    await field?.dispose();
   }
 }
 
-function marwynHooks(review, page, before, capture) {
+const DISCOVERY_INVENTORY = [
+  {name:'Marwyn, the Nurturer', free:1, incoming:0, canLead:true, colours:['G'], role:'Ramp'},
+  {name:'Llanowar Elves', free:1, incoming:0, canLead:false, colours:['G'], role:'Ramp'},
+];
+const DRAFT_ROLE_TARGETS = [['Ramp',10], ['Card advantage',12], ['Targeted disruption',12], ['Mass disruption',6]];
+const normalizedName = name => name.trim().replace(/\s+/gu, ' ').toLowerCase();
+const inventoryFace = ({name, free, incoming}) => ({name, free, incoming, card:null});
+
+function discoveryInventory() {
+  const leaders = DISCOVERY_INVENTORY.filter(card => card.canLead && card.free > 0);
+  const eligible = leader => DISCOVERY_INVENTORY.filter(card => card !== leader && card.free > 0
+    && card.colours.every(colour => leader.colours.includes(colour)));
+  const categoriesFor = cards => DRAFT_ROLE_TARGETS.map(([label,target]) => {
+    const available = cards.filter(card => card.role === label).map(inventoryFace);
+    const count = available.length;
+    return {label, target, count, in_coverage:true, short: count < target, cards:available};
+  });
+  const search = query => leaders.filter(card => normalizedName(card.name).includes(normalizedName(query)))
+    .map(leader => {
+      const cards = eligible(leader);
+      const categories = categoriesFor(cards);
+      const covered = categories.reduce((sum, row) => sum + Math.min(row.count,row.target), 0);
+      const of = categories.reduce((sum, row) => sum + row.target, 0);
+      return {name:leader.name, names:[leader.name], faces:[inventoryFace(leader)], colours:leader.colours,
+        kind:'single', cards:cards.length, lands:0, categories, covered, of, share:covered/of,
+        short:categories.filter(row => row.short).map(row => row.label)};
+    });
+  const detail = name => {
+    const leader = leaders.find(card => normalizedName(card.name) === normalizedName(name));
+    if (leader) return {names:[leader.name], faces:[inventoryFace(leader)], categories:categoriesFor(eligible(leader))};
+    return null;
+  };
+  const draft = request => {
+    const leader = leaders.find(card => normalizedName(card.name) === normalizedName(request.name || ''));
+    if (!leader || request.partner) return null;
+    const cards = eligible(leader);
+    const picks = cards.map(card => ({name:card.name, quantity:card.free, reason:'Provides ramp'}));
+    const picked = picks.reduce((sum,row) => sum + row.quantity, 0);
+    const target = 99, open_lands = 38;
+    return {commanders:[inventoryFace(leader)], picks, picked, target, open_slots:target-picked,
+      open_lands, open_spells:target-picked-open_lands, roles:categoriesFor([leader,...cards]),
+      mana_sources:leader.colours.map(colour => ({colour, count:0})), incoming:[]};
+  };
+  return {search,detail,draft};
+}
+
+async function installDiscoveryFixture(page, report) {
+  const inventory = discoveryInventory();
+  const [leader, pick] = DISCOVERY_INVENTORY;
+  const candidates = ['',' mArWyN  ','wyn','the   Nur'].map(query => inventory.search(query));
+  assert(candidates.every(rows => rows.length === 1 && rows[0].name === leader.name));
+  assert.deepEqual(inventory.search('Llanowar'), []);
+  assert.deepEqual(inventory.search('unmatched commander'), []);
+  const [available] = inventory.detail(leader.name).categories[0].cards;
+  assert.deepEqual(available, inventoryFace(pick));
+  const draft = inventory.draft({name:leader.name});
+  assert.deepEqual(draft.commanders, candidates[0][0].faces);
+  assert.deepEqual(draft.picks.map(row => ({name:row.name, quantity:row.quantity})),
+    [{name:available.name, quantity:available.free}]);
+  assert.equal(draft.open_slots, 98);
+  assert.equal(draft.open_lands + draft.open_spells, draft.open_slots);
+  report.fixture = {inventory:DISCOVERY_INVENTORY, search:'case-insensitive normalized-name substring',
+    commander:leader.name, pick:pick.name, expected_open_slots:draft.open_slots};
+  report.milestones.inventory_responses_verified = true;
+  const requests = report.commander_discovery_requests = [];
+  await page.route(/\/api\/commanders\/candidates(?:\?.*)?$/, route => {
+    assert.equal(route.request().method(), 'GET');
+    const query = new URL(route.request().url()).searchParams.get('q') || '';
+    const rows = inventory.search(query);
+    requests.push({operation:'search', query, matches:rows.map(row => row.name)});
+    return route.fulfill({json:{total:rows.length, candidates:rows}});
+  });
+  await page.route(/\/api\/commanders\/candidate(?:\?.*)?$/, route => {
+    assert.equal(route.request().method(), 'GET');
+    const params = new URL(route.request().url()).searchParams;
+    const candidate = params.has('partner') ? null : inventory.detail(params.get('name') || '');
+    requests.push({operation:'detail', candidate:candidate?.names[0] || null});
+    return candidate ? route.fulfill({json:candidate}) : route.fulfill({status:404,json:{error:'Unknown commander'}});
+  });
+  await page.route('**/api/commanders/draft', route => {
+    assert.equal(route.request().method(), 'POST');
+    const draft = inventory.draft(route.request().postDataJSON());
+    requests.push({operation:'draft', candidate:draft?.commanders[0].name || null});
+    return draft ? route.fulfill({json:draft}) : route.fulfill({status:404,json:{error:'Unknown commander'}});
+  });
+  return {leader,pick,requests};
+}
+
+async function settleCommanderDialog(page) {
+  await page.waitForFunction(titles => ![...document.querySelectorAll('dialog[open] [role=status]')]
+    .some(el => titles.includes(el.textContent.trim())), COMMANDER_DRAFT_TITLES, {timeout:2500});
+}
+
+function marwynHooks(review, page, before, capture, discovery = null) {
   let applied = false;
-  return {
+  let preview = false, undoActivated = false, createActivated = false;
+  const hooks = {
     async clicked() {
+      if (discovery) {
+        await settleCommanderDialog(page);
+        if (!preview && discovery.requests.some(row => row.operation === 'draft' && row.candidate)) {
+          const shot = await capture('preview');
+          preview = true;
+          const text = shot.text.flatMap(line => line.words.map(w => w.text)).join(' ');
+          if (/\b98 open slots\b/.test(text)) review.report.milestones.open_slots_observed = 98;
+        }
+      }
       const state = await editorState(page);
       if (!applied && state.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
-        && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open) {
+        && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open
+        && (!discovery || (state.lists.Commander[0].qty === 1 && state.lists.Deck[0].qty === 1
+          && Object.values(state.lists).flat().length === 2 && !state.saving))) {
         applied = true;
         review.report.undo_treatment = await positionUndo(page, review.report.layout);
         await capture('applied');
@@ -186,7 +371,7 @@ function marwynHooks(review, page, before, capture) {
     },
     async evaluate(req) {
       const after = await editorState(page);
-      const restored = applied && JSON.stringify(before) === JSON.stringify(after);
+      const restored = applied && JSON.stringify(before) === JSON.stringify(after) && (!discovery || undoActivated);
       const fragments = req.proof.slots || [];
       const direct = fragments.some(fragment => /\b98 open slots\b/.test(fragment));
       const wrapped = fragments.some(fragment => /\b98 open$/.test(fragment))
@@ -194,10 +379,44 @@ function marwynHooks(review, page, before, capture) {
       const answerCorrect = req.answers.slots === 98;
       const evidenceBacked = direct || wrapped;
       if (restored) await capture('restored');
+      const discoveryChecks = discovery ? evaluateDiscovery(discovery,createActivated) : {};
       return {applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
-        verified_success:applied && restored && answerCorrect && evidenceBacked && req.claimed_complete === true};
+        ...discoveryChecks, verified_success:applied && restored && answerCorrect && evidenceBacked
+          && Object.values(discoveryChecks).every(Boolean) && req.claimed_complete === true};
     }
   };
+  if (discovery) {
+    hooks.allowScroll = true;
+    hooks.beforeClick = async ({x,y}) => {
+      const target = await page.evaluate(({x,y}) => {
+        const button = document.elementFromPoint(x,y)?.closest('button');
+        if (button?.matches('.bar-save')) return 'create';
+        if (button?.matches('.bar-undo')) return 'undo';
+        return null;
+      }, {x,y});
+      createActivated ||= target === 'create';
+      undoActivated ||= applied && target === 'undo';
+    };
+    hooks.typed = async query => {
+      discovery.requests.push({operation:'typed', query});
+      await page.locator('dialog[open] .ccand-area > *').first().waitFor({state:'attached',timeout:2500});
+    };
+  }
+  return hooks;
+}
+
+function evaluateDiscovery({leader, requests}, createActivated) {
+  const typed = new Set();
+  let searched = false, selected = false, requestedDraft = false;
+  for (const row of requests) {
+    if (row.operation === 'typed') typed.add(normalizedName(row.query));
+    if (row.operation === 'search' && row.query && typed.has(normalizedName(row.query))
+        && row.matches.includes(leader.name)) searched = true;
+    if (row.operation === 'detail' && searched && row.candidate === leader.name) selected = true;
+    if (row.operation === 'draft' && selected && row.candidate === leader.name) requestedDraft = true;
+  }
+  return {submitted_matching_search:searched, selected_commander:selected,
+    requested_draft_for_selection:requestedDraft, create_not_activated:!createActivated};
 }
 
 function csvHooks(review, page) {
@@ -309,9 +528,24 @@ async function qualifyCsv(review) {
     download_requested:false,file_picker_opened:false,no_persistent_write_requested:true};
 }
 
+async function openMarwynPreview(page, build, capture, name, phase) {
+  await build.click();
+  await page.getByRole('button', {name:'Find commanders', exact:true}).click();
+  await page.getByRole('searchbox', {name:'Find a commander by name'}).fill('Marwyn');
+  await page.locator('.pcov-pick').filter({hasText:name}).click();
+  await page.getByRole('button', {name:'Build from cards free tonight', exact:true}).click();
+  await page.getByText(/98 open slots/).waitFor();
+  await page.getByText(/Provides ramp/).waitFor();
+  const preview = await capture(phase);
+  const lines = preview.text.map(line => line.words.map(w => w.text).join(' '));
+  assert.match(lines.join(' '), /98 open slots/);
+  return preview;
+}
+
 run('percept-qualification', async review => {
   if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
-  review.report.task = 'marwyn';
+  const discovering = process.env.PERCEPT_TASK === 'commander-discovery';
+  review.report.task = discovering ? 'commander-discovery' : 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
   report.page_errors = [];
@@ -333,7 +567,6 @@ run('percept-qualification', async review => {
 
   const face = {name, free:1, incoming:0, card:null};
   const pick = {name:'Llanowar Elves', quantity:1, reason:'Provides ramp'};
-  report.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
   const unexpectedWrites = [];
   const attemptedTelemetry = [];
   page.on('request', req => {
@@ -347,23 +580,27 @@ run('percept-qualification', async review => {
         '/api/deck/cuts','/api/deck/bracket-replacements','/api/goldfish/what-if'].includes(endpoint));
     if (!approved) unexpectedWrites.push({method:req.method(), endpoint});
   });
-  await page.route('**/api/commanders/candidates?*', route => {
-    const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
-    return route.fulfill({json:{total:found ? 1 : 0, candidates:found ? [{
-      name, names:[name], faces:[face], kind:'single', cards:1, lands:0,
-      categories:[], covered:1, of:40,
-    }] : []}});
-  });
-  await page.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[]}}));
-  await page.route('**/api/commanders/draft', route => {
-    assert.equal(route.request().method(), 'POST');
-    assert.equal(route.request().postDataJSON().name, name);
-    return route.fulfill({json:{commanders:[face], picks:[pick], picked:1,
-      target:99, open_slots:98, open_lands:38, open_spells:60, roles:[], mana_sources:[], incoming:[]}});
-  });
+  const discovery = discovering ? await installDiscoveryFixture(page,report) : null;
+  if (!discovery) {
+    report.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
+    await page.route('**/api/commanders/candidates?*', route => {
+      const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
+      return route.fulfill({json:{total:found ? 1 : 0, candidates:found ? [{
+        name, names:[name], faces:[face], kind:'single', cards:1, lands:0,
+        categories:[], covered:1, of:40,
+      }] : []}});
+    });
+    await page.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[]}}));
+    await page.route('**/api/commanders/draft', route => {
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(route.request().postDataJSON().name, name);
+      return route.fulfill({json:{commanders:[face], picks:[pick], picked:1,
+        target:99, open_slots:98, open_lands:38, open_spells:60, roles:[], mana_sources:[], incoming:[]}});
+    });
+  }
   const capture = async phase => {
-    const data = await snapshot(page);
-    if (phase === 'applied') {
+    const data = await snapshot(page, {entry:discovering});
+    if (phase === 'applied' || phase === 'layout-proof-applied') {
       const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
       report.undo_box = control?.bounds || null;
       assert(control, 'Undo must remain visible after the layout treatment');
@@ -377,40 +614,60 @@ run('percept-qualification', async review => {
     const b = matching[0].bounds;
     await page.mouse.click(b.x + b.width/2, b.y + b.height/2);
   };
+  const applyAndRestore = async (preview, build, before, phasePrefix = '') => {
+    await clickCoordinate(preview, 'Use this draft');
+    await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
+      && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
+    report.undo_treatment = await positionUndo(page, layout);
+    const applied = await capture(`${phasePrefix}applied`);
+    await clickCoordinate(applied, 'Undo');
+    await build.waitFor();
+    assert.deepEqual(await editorState(page), before);
+    await capture(`${phasePrefix}restored`);
+  };
   try {
     await page.goto(review.pageUrl('#/new?kind=commander'));
     await page.evaluate(() => document.fonts.ready);
     const build = page.getByRole('button', {name:'Build from my cards', exact:true});
     await build.waitFor();
     const before = await editorState(page);
-    await build.click();
-    await page.getByRole('button', {name:'Find commanders', exact:true}).click();
-    await page.getByRole('searchbox', {name:'Find a commander by name'}).fill('Marwyn');
-    await page.locator('.pcov-pick').filter({hasText:name}).click();
-    await page.getByRole('button', {name:'Build from cards free tonight', exact:true}).click();
-    await page.getByText(/98 open slots/).waitFor();
-    await page.getByText(/Provides ramp/).waitFor();
-    const preview = await capture('preview');
-    const lines = preview.text.map(line => line.words.map(w => w.text).join(' '));
-    assert.match(lines.join(' '), /98 open slots/);
-    report.milestones.open_slots_observed = 98;
     const mode = process.env.PERCEPT_POLICY;
-    if (mode) {
-      report.mode = 'live coordinate-only observation-policy trial';
-      report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture));
+    if (discovery) {
+      assert(mode, 'Commander discovery requires a policy');
+      assert(layout === 'native', 'Commander discovery uses the native layout');
+      assert(!before.saving && !before.dialog_open && Object.values(before.lists).every(list => list.length === 0));
+      await capture('empty-editor');
+      report.milestones.empty_editor_verified = true;
+      report.mode = 'live observation-policy trial with point and focused text input';
+      report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,discovery));
     } else {
-    await clickCoordinate(preview, 'Use this draft');
-    await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
-      && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
-    report.milestones.applied_privately_verified = true;
-    report.undo_treatment = await positionUndo(page, layout);
-    const applied = await capture('applied');
-    await clickCoordinate(applied, 'Undo');
-    await build.waitFor();
-    const after = await editorState(page);
-    assert.deepEqual(after, before);
-    report.milestones.original_editor_restored = true;
-    await capture('restored');
+      const preview = await openMarwynPreview(page, build, capture, name, 'preview');
+      report.milestones.open_slots_observed = 98;
+      if (mode) {
+        report.mode = 'live coordinate-only observation-policy trial';
+        report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture));
+        if (process.env.PERCEPT_LLM_SETTINGS) {
+          if (report.undo_treatment) {
+            report.undo_treatment_source = 'policy-run';
+          } else {
+            // A policy can stop before applying. Verify the layout independently after
+            // the recorded episode, starting from a reloaded empty editor.
+            await page.goto(review.pageUrl('#/new?kind=commander'));
+            await page.reload();
+            await page.evaluate(() => document.fonts.ready);
+            await build.waitFor();
+            const proofBefore = await editorState(page);
+            assert.deepEqual(proofBefore, before);
+            const proof = await openMarwynPreview(page, build, capture, name, 'layout-proof-preview');
+            await applyAndRestore(proof, build, proofBefore, 'layout-proof-');
+            report.undo_treatment_source = 'post-policy-private-proof';
+          }
+        }
+      } else {
+        await applyAndRestore(preview, build, before);
+        report.milestones.applied_privately_verified = true;
+        report.milestones.original_editor_restored = true;
+      }
     }
     assert.deepEqual(unexpectedWrites, []);
     const suppressed = report.network.blocked.filter(row => row.category === 'expected_fixture_telemetry')

@@ -103,6 +103,8 @@ The expected proposed draft contains Marwyn as commander and one Llanowar Elves,
 
 The manifest's expected fixture values are privileged test data. Do not feed the agent `98`, a click sequence, the route implementation or the oracle predicates in addition to its goal-oriented task prompt.
 
+The `commander-discovery` browser task implements this inventory experiment. It accepts 1–64 printable characters in `type_text` and checks the current projected focus and the live search field. See the [runtime qualification](../docs/VALIDATION.md#commander-discovery-from-an-empty-editor).
+
 ## Run the validation
 
 Validated with Python 3.12.14 and jsonschema 4.26.0. In an isolated development environment, install the pinned requirement if needed, then run:

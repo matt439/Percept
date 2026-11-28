@@ -96,6 +96,48 @@ In `artifacts/csv-matrix-verified/matrix.json`, all three profiles passed in ind
 | Foveated reference | 21 | 1 / 1 |
 | Narrow field | 35 | 2 / 1 |
 
+## Commander discovery from an empty editor
+
+```powershell
+python -m percept.decklab --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --task commander-discovery --policy reference --output artifacts\commander-reference
+```
+
+Use `--policy full` with a fresh output directory for the full structured control. The fixture starts at an empty Commander editor. Its synthetic inventory has one available Marwyn and one available Llanowar Elves. Case-insensitive substring search collapses whitespace and returns only eligible commanders. Qualification checks mixed case, extra whitespace, partial names, an unmatched query, and agreement between candidate availability and the one-card draft. The original preview smoke has its own routes and starts at the prepared draft.
+
+The policy finds the Commander search field in the visual projection and issues `type_text` for the current observed focus. This workflow admits 1–64 printable characters for the focused search input. The broker rejects unfocused or stale attempts and the browser checks that the same observed field still holds focus immediately before typing. In the reference trace, the passive refresh after typing exposed no candidate text. The first reading of the result followed a charged look.
+
+| Profile | Fixture qualified and cleaned up | Independent policy verdict | Looks | Actions |
+| --- | --- | --- | ---: | ---: |
+| Full structured control | Yes | Passed | 0 | 9 |
+| Foveated reference | Yes | Passed | 27 | 36 |
+
+The evaluator verified the matching query and Marwyn selection, the evidence-backed answer of **98 open slots**, temporary draft application with the two expected cards, and restoration of the original editor by Undo. Both runs recorded zero action errors, no Create activation, no persistent writes, and no screenshots. The evidence is in `artifacts/commander-full-scan-final` and `artifacts/commander-reference-scan-04`.
+
+## Observation-only LLM Undo experiment
+
+Supply a local `llama-server` with the model exposed on an explicit IPv4 loopback port. Pass the same alias to `--model`. If the server uses bearer authentication, provide the key to the launcher as `PERCEPT_LLM_API_KEY`.
+
+The reference run uses llama.cpp build 11206 (`2b129ccfa`) and `Qwen3.5-4B-Q8_0.gguf` (SHA-256 `1b19cef95f45262988c3a82319cc0018022ef4a930ee11182425023587cd2ca5`). The CPU server used one slot, an 8,192-token context, eight generation threads, 12 prompt processing threads, and no GPU offloading. Every model turn used seed 0 with thinking disabled. With `$serverPath` and `$modelPath` set to the local executable and GGUF file, the equivalent server command is:
+
+```powershell
+& $serverPath -m $modelPath --alias qwen3.5-4b-q8_0 --host 127.0.0.1 --port 8080 --no-ui --offline -c 8192 -np 1 --jinja --device none --gpu-layers 0 --no-kv-offload --fit off --reasoning off --reasoning-budget 0 --threads 8 --threads-batch 12
+```
+
+```powershell
+python -m percept.matrix --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --policy-engine llm --profile reference --model qwen3.5-4b-q8_0 --endpoint http://127.0.0.1:8080 --temperature 0 --timeout 60 --max-output-tokens 512 --output artifacts\undo-llm-reference
+```
+
+Each model turn receives the same task, its current projected view, the last sanitized receipt, up to eight retained text observations, and the last three actions and receipts. The subprocess uses fresh messages for every turn. The trusted broker validates each submission and the private DeckLab evaluator checks the answer, application and restoration. The matrix verifies independent fixture disposal, matched starting previews and protocol, stable input hashes, and the 300 CSS-pixel Undo displacement. If an episode never applies the draft, the worker can measure the displacement after the policy stops by replaying the scripted path privately. The policy verdict and metrics are recorded before that proof.
+
+| Undo layout | Fixture qualified and cleaned up | Total looks | First reading of Undo | Independent policy verdict |
+| --- | --- | ---: | --- | --- |
+| Native | Yes | 40 | Unread | Missed before applying the draft |
+| Raised | Yes | 40 | Unread | Missed before applying the draft |
+
+Both runs started from byte-identical previews at fixation `(196.5, 426)` in the 393 × 852 CSS-pixel viewport. The model proposed all 60 actions as looks at that same point. The broker admitted 40 looks and rejected the last 20 after the look budget ran out. The private replay verified Undo at y=744 in the native layout and y=444 in the raised layout. Both runs ended before the model encountered Undo, so the paired difference in looks to first reading is unset. Both fixtures recorded clean disposal, no persistent writes, and no screenshots.
+
+The verified results are in `artifacts/undo-llm-qwen35-reference-001/matrix-reviewed.json`. The original `matrix.json` rejected the settings comparison because DeckLab redacted the loopback URL in its summary. The corrected reporter verifies the requested endpoint against the saved trusted policy traces. The reviewed report preserves the original run fingerprints and records the reporting code hash separately.
+
 ## Deferred human validation pilot
 
 Participant sessions are deferred until time and willing participants are available. See the [active engineering work](../TODO.md#now).

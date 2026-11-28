@@ -169,16 +169,24 @@ def run(adapter, profile, seed=0, *, full_view=False, policy=None):
     ep = Episode(adapter, load_persona(profile), seed, full_view=full_view)
     policy = policy or ScanPolicy(["Apply", "read", "Undo"], "mode", "Mode:")
     trace = []
+    contextual = getattr(policy, "next_with_context", None)
+    initial_view = ep.view
     while ep.reports is None and ep.actions_left:
         view = deepcopy(ep.view)
-        action = policy.next(view)
+        action = contextual(view, ep.retained_context()) if contextual else policy.next(view)
+        if action is None:
+            break
         for proof in policy.remember():
             ep.retain(proof)
         result = ep.apply(action)
         policy.accept(action, result)
         trace.append(dict(view=view, action=action, receipt=result))
-    return dict(metrics={**ep.private_metrics, "actions": len(trace)}, evaluation=adapter.evaluate(ep.reports, ep.answer_proof),
-                trace=trace, profile=profile, full_view=full_view, seed=seed)
+    result = dict(metrics={**ep.private_metrics, "actions": len(trace)},
+                  evaluation=adapter.evaluate(ep.reports, ep.answer_proof), trace=trace, profile=profile,
+                  full_view=full_view, seed=seed)
+    if contextual:
+        result["external"] = policy.report(initial_view, seed)
+    return result
 
 
 def main():

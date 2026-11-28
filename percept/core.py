@@ -61,6 +61,8 @@ class Region:
     font_css_px: float = 16
     contrast: float | None = 7
     private_ax_name: str = ""   # never projected
+    text_entry: bool = False
+    focused: bool = False
 
 
 def word_boxes(label, x, y, font=16):
@@ -74,7 +76,7 @@ def word_boxes(label, x, y, font=16):
 
 
 class Episode:
-    """Adapter contract: viewport, capture(), click(x,y), optional scroll(), and private evaluate()."""
+    """Adapter contract: viewport, capture(), click(x,y), optional scroll and type_text, and private evaluate()."""
     def __init__(self, adapter, persona, seed=0, *, full_view=False):
         validator("persona").validate(persona)
         self.adapter = adapter
@@ -135,6 +137,7 @@ class Episode:
         masks = [] if self.full_view else [self._field_box(s) for s in field["occlusion_masks"]]
         visible = lambda b: self.viewport.fits(b) and not any(m.overlaps(b) for m in masks)
         shapes, cues, permissions = [], [], {}
+        focus_ref = None
         available = reading["max_words_per_look"] if acquire else self._read_left
         for region in self._regions:
             box = region.box
@@ -146,7 +149,7 @@ class Episode:
                 if (field["peripheral_policy"] == "unlabelled_coarse_regions" and
                         len(cues) < field["max_peripheral_regions"]):
                     cues.append(dict(bounds_css_px=vars(Box(**box.rounded(max(16, grid), self.viewport)).intersection(aperture)),
-                                     kind="block" if region.button else "text_mass",
+                                     kind="block" if region.button or region.text_entry else "text_mass",
                                      appearance=dict(APPEARANCE), pointer_permission="none"))
                 continue
             if len(shapes) >= (32 if self.full_view else field["max_observed_regions"]):
@@ -185,16 +188,26 @@ class Episode:
             ref = self._id("ref", len(shapes))
             bounds = vars(Box(**box.rounded(grid, self.viewport)).intersection(fovea))
             hit_area = Box(**bounds)
-            if region.button:
+            clickable = region.button or region.text_entry
+            if clickable:
                 permissions[ref] = hit_area
+            # The captured halo surrounds the field; clipping away all of its
+            # edges leaves field content without a visible focus cue.
+            edge_visible = (fovea.x <= box.x or fovea.y <= box.y
+                            or fovea.x + fovea.width >= box.x + box.width
+                            or fovea.y + fovea.height >= box.y + box.height)
+            focused = region.text_entry and region.focused and edge_visible
+            if focused:
+                focus_ref = ref
+            affordance = "text_field_like" if region.text_entry else "button_like" if region.button else "text_block"
             shapes.append(dict(ref=ref, bounds_css_px=bounds, geometry_quality="rounded",
-                               perceived_affordance="button_like" if region.button else "text_block",
+                               perceived_affordance=affordance,
                                observed_text_chunks=chunks or None,
                                reading_availability="readable_now" if chunks and len(old.intersection(eligible)) == len(region.words) else
                                ("look_again" if legible else "unavailable"),
-                               appearance=dict(APPEARANCE), visible_cues=[],
-                               pointer_permission="click_and_hover" if region.button else "none",
-                               can_type_if_focused=False))
+                               appearance=dict(APPEARANCE), visible_cues=["focus_ring"] if focused else [],
+                               pointer_permission="click_and_hover" if clickable else "none",
+                               can_type_if_focused=region.text_entry))
             if any(self.adapter.matches_target(chunk) for chunk in chunks) and self.private_metrics["looks_before_target_read"] is None:
                 self.private_metrics["looks_before_target_read"] = self.private_metrics["looks"]
         self._admitted = permissions
@@ -202,7 +215,7 @@ class Episode:
         result = dict(schema_version="0.1", kind="view", channel="visual", view_id=self._id("view"),
                       viewport_css_px=dict(width=self.viewport.width, height=self.viewport.height),
                       geometry_grid_css_px=grid, fixation_css_px=dict(zip(("x", "y"), self.fixation)),
-                      observed_regions=shapes, peripheral_cues=cues, focus_ref=None, allowed_key_chords=[],
+                      observed_regions=shapes, peripheral_cues=cues, focus_ref=focus_ref, allowed_key_chords=[],
                       budgets=dict(actions_remaining=self.actions_left, looks_remaining=self.looks_left,
                                    read_words_remaining=available, memory_items_remaining=self.memory_limit))
         validator("view").validate(result)
@@ -219,6 +232,10 @@ class Episode:
                 while len(self._retained) > self.memory_limit:
                     del self._retained[next(iter(self._retained))]
                 break
+
+    def retained_context(self):
+        return [dict(view_id=view_id, ref=ref, text=list(chunks))
+                for (view_id, ref), chunks in self._retained.items()]
 
     def apply(self, action):
         """Receipts contain no trusted target labels or exceptions."""
@@ -309,6 +326,21 @@ class Episode:
                     else:
                         status, feedback = "no_effect", "no_visible_change"
                     # Even a non-scrolling wheel can move the pointer and change the scene.
+                    self._sync()
+            elif t == "type_text":
+                focus = self.view["focus_ref"]
+                field = next((r for r in self.view["observed_regions"] if r["ref"] == focus), None)
+                text = action["text"]
+                if not 1 <= len(text) <= 64 or not text.isprintable():
+                    feedback = "invalid_action"
+                elif (field and field["can_type_if_focused"] and "focus_ring" in field["visible_cues"]
+                      and (type_text := getattr(self.adapter, "type_text", None)) is not None):
+                    outcome = type_text(text)
+                    status, feedback = {
+                        "applied": ("applied", "accepted"),
+                        "no_effect": ("no_effect", "no_visible_change"),
+                        "stale": ("stale", "stale_view"),
+                    }[outcome]
                     self._sync()
             elif t == "wait":
                 # This prototype treats a wait as a passive refresh, without real-time sleep.
