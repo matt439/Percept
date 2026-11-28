@@ -96,6 +96,8 @@ In `artifacts/csv-matrix-verified/matrix.json`, all three profiles passed in ind
 | Foveated reference | 21 | 1 / 1 |
 | Narrow field | 35 | 2 / 1 |
 
-## Next validation step: compare with people
+## Deferred human validation pilot
+
+Participant sessions are deferred until time and willing participants are available. See the [active engineering work](../TODO.md#now).
 
 Freeze the layouts, tasks, stop criteria, and two different deterministic scan strategies before a small human pilot. For Undo, give participants only the task, not the button label's position; use two matched fictional drafts and counterbalance layout order and which draft goes with each layout. For Collection, ask participants to explain which two printing fields they need and point to the blank template without downloading it. Record correct answers, verified recovery, wrong turns and timeouts separately. Only count human fixations if actually measured; policy looks are not human seconds. Treat discrepancies as results: a placement could be hard for this scanner and easy for participants. Use early sessions to fix protocol ambiguities, not to tune the scanner and then score it on the same data. No human validation has been run. The presets are uncalibrated engineering conditions, not simulations of a diagnosis.

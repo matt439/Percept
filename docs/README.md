@@ -1,7 +1,7 @@
 # Percept documentation
 
-- [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and human pilot protocol.
-- [v0.1 plan](PLAN.md) records the original implementation sequence and acceptance checks. For run outcomes, see [Validation notes](VALIDATION.md).
+- [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and deferred human pilot protocol.
+- [v0.1 plan](PLAN.md) records the implementation sequence and acceptance checks for local engineering milestones.
 - [Design contracts](../contracts/README.md) describe the schemas, the trusted and policy-side interfaces, and offline contract validation.
 - [Blue Sky](BLUE_SKY.md) collects ideas for trace replay and future usability experiments.
 
