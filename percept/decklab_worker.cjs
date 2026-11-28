@@ -107,10 +107,11 @@ async function wheel(page, {x,y,dx,dy}) {
 }
 
 async function policyRun(review, page, mode, hooks) {
+  const strategy = process.env.PERCEPT_SCAN_STRATEGY || 'coverage';
   const env = {...process.env, PYTHONUTF8:'1'};
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
-  const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode,review.report.task], {
+  const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode,review.report.task,strategy], {
     cwd:process.env.PERCEPT_ROOT, env, stdio:['pipe','pipe','pipe'], windowsHide:true,
   });
   const exited = new Promise(resolve => {
@@ -153,6 +154,7 @@ async function policyRun(review, page, mode, hooks) {
       } else if (req.operation === 'evaluate') {
         reply(await hooks.evaluate(req, current));
       } else if (req.operation === 'finish') {
+        assert.equal(req.scan_strategy, strategy, 'Policy reported a different scan strategy');
         result = req.result;
         child.stdin.end();
         break;
@@ -161,7 +163,7 @@ async function policyRun(review, page, mode, hooks) {
     assert.equal(await exited, 0, 'Policy runner exited without success: '+childError);
     assert(result, 'Policy trace was not returned');
     fs.writeFileSync(path.join(review.out,'policy-trace.json'), JSON.stringify(result,null,2)+'\n', {flag:'wx'});
-    return {profile:mode, evaluation:result.evaluation, metrics:result.metrics};
+    return {profile:mode, scan_strategy:strategy, evaluation:result.evaluation, metrics:result.metrics};
   } finally {
     clearTimeout(timer);
     rl.close();

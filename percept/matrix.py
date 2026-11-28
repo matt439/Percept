@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from .core import ROOT
-from .decklab import PIN, SUITE
+from .decklab import PIN, SCAN_STRATEGIES, SUITE
 
 PROFILES = ("full", "reference", "narrow")
 LAYOUTS = ("native", "raised-undo")
@@ -36,8 +36,9 @@ def evaluate_pair(native, raised):
                 observed_look_delta=(r-n if comparable and n is not None and r is not None else None))
 
 
-def read_run(path, layout, profile, code, task="marwyn"):
-    row = dict(task=task, layout=layout, profile=profile, returncode=code, qualified=False)
+def read_run(path, layout, profile, code, task="marwyn", scan_strategy="coverage"):
+    row = dict(task=task, layout=layout, profile=profile, scan_strategy=scan_strategy,
+               returncode=code, qualified=False)
     try:
         envelope = json.loads((path / "run.json").read_text(encoding="utf-8"))
         case = json.loads((path / SUITE / "summary.json").read_text(encoding="utf-8"))
@@ -50,6 +51,7 @@ def read_run(path, layout, profile, code, task="marwyn"):
                  and envelope["cleanup"]["fixture_temporary_data_removed"]
                  and envelope["source"]["pinned_archive_commit"] == PIN
                  and case["task"] == task and case["layout"] == layout and case["policy"]["profile"] == profile
+                 and case["policy"].get("scan_strategy") == scan_strategy
                  and case["milestones"]["no_persistent_write_requested"] and not raw_images)
         if task == "csv-guidance":
             milestones = case["milestones"]
@@ -76,8 +78,12 @@ def main():
     parser.add_argument("--fixture-python", default=sys.executable)
     parser.add_argument("--browser")
     parser.add_argument("--task", choices=("marwyn", "csv-guidance"), default="marwyn")
+    parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
+                        help="Undo search strategy for the Marwyn comparison")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if args.task == "csv-guidance" and args.scan_strategy != "coverage":
+        parser.error("Alternate scan strategies are only available for marwyn")
     out = args.output.absolute()
     source = args.decklab.resolve()
     if source in (out.resolve(), *out.resolve().parents):
@@ -94,16 +100,17 @@ def main():
         case = out / f"{layout}-{profile}"
         cmd = [sys.executable, "-m", "percept.decklab", "--decklab", str(source),
                "--fixture-python", args.fixture_python, "--output", str(case),
-               "--task", args.task, "--policy", profile, "--layout", layout]
+               "--task", args.task, "--policy", profile, "--layout", layout,
+               "--scan-strategy", args.scan_strategy]
         if args.browser:
             cmd += ["--browser", args.browser]
         # Each worker owns and enforces the fixture timeout and process cleanup.
         code = subprocess.run(cmd, cwd=ROOT, check=False).returncode
-        rows.append(read_run(case, layout, profile, code, args.task))
+        rows.append(read_run(case, layout, profile, code, args.task, scan_strategy=args.scan_strategy))
     stable = start == fingerprint()
     completeness = stable and all(r["qualified"] for r in rows)
-    report = dict(task=args.task, pinned_decklab=PIN, input_sha256=start, unchanged_inputs=stable,
-                  qualified_matrix=completeness, runs=rows)
+    report = dict(task=args.task, scan_strategy=args.scan_strategy, pinned_decklab=PIN, input_sha256=start,
+                  unchanged_inputs=stable, qualified_matrix=completeness, runs=rows)
     if args.task == "marwyn":
         lookup = {(r["layout"],r["profile"]): r for r in rows}
         report["pairs"] = {p: evaluate_pair(lookup["native",p],lookup["raised-undo",p]) for p in PROFILES}

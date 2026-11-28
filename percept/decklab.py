@@ -13,6 +13,7 @@ from .core import ROOT
 
 PIN = "f2ec34ac8abacb2693c0648092ccda2ca86f4d6f"
 SUITE = "percept-qualification"
+SCAN_STRATEGIES = ("coverage", "top-to-bottom")
 WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 
@@ -26,11 +27,15 @@ def main():
     parser.add_argument("--policy", choices=("full", "reference", "narrow"), help="run observation-only policy rather than scripted baseline")
     parser.add_argument("--task", choices=("marwyn", "csv-guidance"), default="marwyn",
                         help="select a disposable fixture workflow")
+    parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
+                        help="choose the scan order for a Marwyn policy run")
     parser.add_argument("--layout", choices=("native", "raised-undo"), default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     args = parser.parse_args()
     if args.task == "csv-guidance" and args.layout != "native":
         parser.error("Undo layout treatment is only available for marwyn")
+    if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
+        parser.error("The top-to-bottom strategy requires a marwyn policy run")
     source, output = args.decklab.resolve(), args.output.absolute()
     if source == output or source in output.parents:
         parser.error("Place evidence outside the DeckLab checkout")
@@ -90,6 +95,7 @@ raise SystemExit(0 if report['completed'] and clean else 1)
         env["PERCEPT_PYTHON"] = sys.executable
         env["PERCEPT_LAYOUT"] = args.layout
         env["PERCEPT_TASK"] = args.task
+        env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
         if args.policy:
             env["PERCEPT_POLICY"] = args.policy
         else:

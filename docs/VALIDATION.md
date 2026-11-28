@@ -46,7 +46,31 @@ Final regression results from `artifacts/layout-pair-verified/matrix.json`:
 | Foveated reference | 15 / pass | 40 / did not locate Undo |
 | Narrow field | 20 / pass | 40 / did not locate Undo |
 
-All six read the correct 98 open slots with observed evidence and applied the draft. All six fixtures disposed cleanly without writes or screenshots. The native Undo box started at y=744; raised at y=444. The constrained scanner begins reorienting from the preview action near the footer. The result shows sensitivity to this policy's search and the distance from its last fixation; it does not show that a real user prefers a footer. Before bounded cue selection and broad coverage were added, the constrained policy ran out of looks even on the native layout. The first successful browser matrix used 13 and 18 looks on native; separating rendered lines and verifying the geometry of the wrap changed those totals without changing the pass/miss pattern. Re-running the same matrix with a preregistered alternate scan strategy is a useful check against over-interpreting this one policy.
+All six read the correct 98 open slots with observed evidence and applied the draft. All six fixtures disposed cleanly without writes or screenshots. The native Undo box started at y=744; raised at y=444. The constrained scanner begins reorienting from the preview action near the footer. The result shows sensitivity to this policy's search and the distance from its last fixation; it does not show that a real user prefers a footer. Before bounded cue selection and broad coverage were added, the constrained policy ran out of looks even on the native layout. The first successful browser matrix used 13 and 18 looks on native; separating rendered lines and verifying the geometry of the wrap changed those totals without changing the pass/miss pattern.
+
+### Undo scan strategy comparison
+
+Both strategies read the preview and apply the draft using the existing policy. After apply, `coverage` alternates between its fixation-relative sweep and observed cues. `top-to-bottom` visits the same grid points in fixed row-major order, starting at the top left. Row fractions are .06, .19, .32, .45, .58, .71, .84, and .94 of viewport height. Column fractions are .125, .31, .50, .69, and .875 of viewport width. The sweep takes its look points from viewport dimensions and visit history. Both strategies click a readable, permitted Undo control as soon as they observe it.
+
+Run both native and raised Undo for all three profiles, each in a fresh fixture. Use seed 0, the existing 40-look episode budget, and the same evaluator. Record whether Undo was read, the episode look count at first reading, total looks, and whether the original draft was restored. If either layout never reveals Undo, leave the paired difference in looks to first reading unset.
+
+```powershell
+python -m percept.matrix --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --scan-strategy coverage --output artifacts\undo-scan-coverage
+python -m percept.matrix --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --scan-strategy top-to-bottom --output artifacts\undo-scan-top-to-bottom
+```
+
+Results from `artifacts/undo-scan-coverage/matrix.json` and `artifacts/undo-scan-top-to-bottom/matrix.json`. Each cell gives total episode looks and the outcome. A pass required reading Undo and restoring the draft.
+
+| Strategy | Profile | Native Undo | Raised Undo |
+| --- | --- | --- | --- |
+| Coverage | Full structured control | 0 / pass | 0 / pass |
+| Coverage | Foveated reference | 15 / pass | 40 / Undo unread |
+| Coverage | Narrow field | 20 / pass | 40 / Undo unread |
+| Top to bottom | Full structured control | 0 / pass | 0 / pass |
+| Top to bottom | Foveated reference | 40 / Undo unread | 34 / pass |
+| Top to bottom | Narrow field | 40 / Undo unread | 35 / pass |
+
+All 12 episodes qualified. For each profile, the actions through applying the draft matched across both layouts and strategies. The reference profile spent 13 looks before applying and the narrow profile spent 14. Under the top-to-bottom sweep, both reached raised Undo within the remaining budget and exhausted it before reaching native Undo. The layout with successful recovery changed with the scan order for both constrained profiles.
 
 ## Second workflow: empty Collection CSV guidance
 

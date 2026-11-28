@@ -7,6 +7,10 @@ from .core import Box, Region
 from .demo import BASELINE, NARROW, ScanPolicy, run
 
 
+SCAN_ROWS = (.06, .19, .32, .45, .58, .71, .84, .94)
+SCAN_COLUMNS = (.125, .31, .50, .69, .875)
+
+
 def exchange(operation, **data):
     print(json.dumps(dict(operation=operation, **data)), flush=True)
     line = sys.stdin.readline()
@@ -82,6 +86,8 @@ class LiveBrowser:
 class CoverageScan(ScanPolicy):
     """Interleave spatial coverage with visible cues, without exposing fixture selectors."""
 
+    scan_strategy = "coverage"
+
     def __init__(self, *args):
         super().__init__(*args)
         self.scan_steps = 0
@@ -95,6 +101,15 @@ class CoverageScan(ScanPolicy):
             self.scene_anchor = None
         self.scan_steps = 0
 
+    def first_unvisited(self, choices, width, height):
+        def bucket(point):
+            x, y = point
+            return round(x / 8), round(y / 8)
+
+        used = {bucket(point) for point in self.visited}
+        return next((point for point in choices if bucket(point) not in used
+                     and 0 <= point[0] < width and 0 <= point[1] < height), None)
+
     def choose_look(self, view, goal, local, cues, grid):
         w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
         anchor = self.scene_anchor
@@ -103,20 +118,17 @@ class CoverageScan(ScanPolicy):
         x, y = anchor
         # A centred lane plus both edge lanes, in each row. Alternate row coverage
         # with coarse region approaches so decorative fragments can't consume the budget.
-        rows = sorted((.06,.19,.32,.45,.58,.71,.84,.94), key=lambda r: abs(r*h-y))
-        columns = sorted((.125,.31,.50,.69,.875), key=lambda c: abs(c*w-x))
+        rows = sorted(SCAN_ROWS, key=lambda r: abs(r*h-y))
+        columns = sorted(SCAN_COLUMNS, key=lambda c: abs(c*w-x))
         xy = [(c*w, r*h) for r in rows for c in columns]
         rim = [(a*w,b*h) for a,b in ((.50,.95),(.15,.9),(.85,.9),(.50,.07),(.15,.12),(.85,.12))]
         cross = [(c*w, y) for c in columns] + [(x, r*h) for r in rows[:2]]
         sweep = cross + rim + xy + grid
-        rounded = lambda p: (round(p[0]/8), round(p[1]/8))
-        used = {rounded(p) for p in self.visited}
         slots = self.scan_steps
         self.scan_steps += 1
         choices = self.preferred_looks(view, goal) + (local if slots == 0 else [])
         choices += (cues + sweep) if slots % 3 == 1 else (sweep + cues)
-        return next((p for p in choices if rounded(p) not in used
-                     and 0 <= p[0] < w and 0 <= p[1] < h), None)
+        return self.first_unvisited(choices, w, h)
 
 
 class DraftPolicy(CoverageScan):
@@ -124,6 +136,18 @@ class DraftPolicy(CoverageScan):
     count = None
     qualifier = None
     combined = False
+
+    def __init__(self, stages, question_key, read_prefix, *, scan_strategy="coverage"):
+        super().__init__(stages, question_key, read_prefix)
+        self.scan_strategy = scan_strategy
+
+    def choose_look(self, view, goal, local, cues, grid):
+        if self.scan_strategy == "top-to-bottom" and goal == "Undo":
+            width = view["viewport_css_px"]["width"]
+            height = view["viewport_css_px"]["height"]
+            points = ((column * width, row * height) for row in SCAN_ROWS for column in SCAN_COLUMNS)
+            return self.first_unvisited(points, width, height)
+        return super().choose_look(view, goal, local, cues, grid)
 
     def preferred_looks(self, view, goal):
         if goal != "read":
@@ -305,10 +329,12 @@ class CsvPolicy(CoverageScan):
 
 def main():
     mode, task = sys.argv[1:3]
-    policy = CsvPolicy() if task == "csv-guidance" else DraftPolicy(["read", "Use this draft", "Undo"], "slots", "")
+    scan_strategy = sys.argv[3] if len(sys.argv) > 3 else "coverage"
+    policy = CsvPolicy() if task == "csv-guidance" else DraftPolicy(
+        ["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
     result = run(LiveBrowser(task), NARROW if mode == "narrow" else BASELINE, full_view=mode == "full",
                  policy=policy)
-    print(json.dumps(dict(operation="finish", result=result)), flush=True)
+    print(json.dumps(dict(operation="finish", scan_strategy=policy.scan_strategy, result=result)), flush=True)
 
 
 if __name__ == "__main__":
