@@ -2,6 +2,8 @@
 
 Percept is an experimental usability harness. It asks whether a layout change affects what a policy discovers when the policy must explicitly look around. The policy receives structured text and shape observations, not screenshots or unrestricted DOM/AX data. The task evaluator can see private state; the policy cannot.
 
+The goal is to help a solo developer make layout decisions for the people using their app. The first worked example will compare Undo placements at the default rendering and with enlarged text. Its report will show which searches recover under each setting and explain any trade-off. The [long-term plan](docs/ROADMAP.md) defines a version one person can finish locally.
+
 ## Run locally
 
 Requires Python 3.10+ and the dependencies in the original contracts bundle.

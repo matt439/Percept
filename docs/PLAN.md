@@ -2,7 +2,7 @@
 
 When an agent has to look around to acquire information, does a change in layout affect what it finds and whether it completes the task? Percept tests this with structured observations, an explicit `look` action, and an independent task evaluator.
 
-The engineering milestones use automated fixture and policy checks. The human pilot is deferred until time and willing participants are available. [Current milestone](../TODO.md#now) · [Completed runs](VALIDATION.md) · [Pilot protocol](VALIDATION.md#deferred-human-validation-pilot)
+This plan records the v0.1 engineering milestones. The [long-term plan](ROADMAP.md) uses the qualified workflows to support local layout decisions. [Current milestone](../TODO.md#now) · [Completed runs](VALIDATION.md)
 
 ## 1. Prove the look and action loop
 
