@@ -1,6 +1,6 @@
 # Percept documentation
 
-- [Long-term plan](ROADMAP.md) defines the local report, a worked layout decision and the finish line for the first version.
+- [Long-term roadmap](ROADMAP.md) defines what a design recommendation must explain and the seven milestones that make it reproducible across applications and revisions.
 - [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and an optional participant pilot outline.
 - [v0.1 plan](PLAN.md) records the implementation sequence and acceptance checks for local engineering milestones.
 - [Design contracts](../contracts/README.md) describe the schemas, the trusted and policy-side interfaces, and offline contract validation.
