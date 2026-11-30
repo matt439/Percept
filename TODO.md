@@ -4,7 +4,7 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- **Qualify a clipped status qualifier.** Extend the small browser benchmark with an intact phrase, a version with the qualifier clipped, and a restored version. Measure the word ranges, report what each profile can cite, and check whether restoring visibility restores the original answer. Include the narrow profile, whose aperture could not fit the two-word fragment used in the enlarged Undo comparison. [Status-reading benchmark](docs/VALIDATION.md#enlarged-status-reading-benchmark) · [Benchmark acceptance](docs/ROADMAP.md#4-build-the-perception-and-navigation-benchmark)
+- **Qualify an obscured recovery control.** Use a small browser fixture with a visible recovery control, a sticky element covering it, and the cover removed. Hold the policy and settings fixed. Measure the coverage and check what the policy can read, whether the requested click reaches the control, and whether recovery returns when the cover is removed. [Benchmark acceptance](docs/ROADMAP.md#4-build-the-perception-and-navigation-benchmark)
 
 ## Long-term milestones
 
@@ -15,6 +15,7 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## Completed
 
+- **Qualify a clipped status qualifier.** At 125% text, clipping the end of `slots` removed the reference and full structured policies' evidence for answering 98. Removing the clip restored both answers. The narrow profile regained the word but still lacked the two-word fragment needed to answer. [Measurements and citations](docs/VALIDATION.md#clipped-status-qualifier-at-125-text)
 - **Qualify status reading at 125% and repeat the Undo comparison.** The reference policy cited both fragments, reached Apply on both layouts and recovered with native Undo under the outward search. The narrow profile ended before Apply, leaving the overall enlarged-text decision open. [Reading controls](docs/VALIDATION.md#enlarged-status-reading-benchmark) · [Placement evidence](docs/VALIDATION.md#undo-placement-after-qualifying-status-reading)
 - **Replay decisive Undo steps.** Open a step from the brief in the paired offline viewer, inspect the projected views and receipts, and export a finding whose step links work after moving the viewer. [Replay instructions](docs/VALIDATION.md#offline-undo-replay)
 - **First comparison of Undo beside Marwyn with native Undo.** The qualified default-text comparison favored native Undo. In this initial run at 125% text, constrained policies ended before Apply. [Original validation evidence](docs/VALIDATION.md#undo-beside-the-changed-marwyn-row)

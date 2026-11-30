@@ -19,6 +19,21 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
       && r.right <= innerWidth && r.bottom <= innerHeight;
     const rect = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
+    const viewportX = {left:0, right:innerWidth};
+    const clipCache = new WeakMap();
+    function horizontalClip(el) {
+      if (!el || el === document.documentElement) return viewportX;
+      if (clipCache.has(el)) return clipCache.get(el);
+      // Modal dialogs paint in the top layer, outside ancestor overflow clips.
+      let bounds = el.matches(':modal') ? viewportX : horizontalClip(el.parentElement);
+      const style = getComputedStyle(el);
+      if (style.overflowX !== 'visible' && style.display !== 'inline' && style.display !== 'contents') {
+        const left = el.getBoundingClientRect().left + el.clientLeft;
+        bounds = {left:Math.max(bounds.left, left), right:Math.min(bounds.right, left + el.clientWidth)};
+      }
+      clipCache.set(el, bounds);
+      return bounds;
+    }
     let textNode = 0;
     for (let n; (n = tree.nextNode());) {
       const sourceNode = textNode++;
@@ -27,6 +42,7 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
       if (el.checkVisibility && !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
       const style = getComputedStyle(el);
       if (style.visibility !== 'visible' || +style.opacity === 0) continue;
+      const clip = horizontalClip(el);
       let segment = [];
       const flush = () => {
         if (segment.length) text.push({source_node:sourceNode, font_css_px:parseFloat(style.fontSize),
@@ -43,8 +59,13 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
         const rs = [...range.getClientRects()];
         if (rs.length !== 1 || !inside(rs[0])) { flush(); continue; }
         const r = rs[0];
-        const top = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
-        if (!top || !(el === top || el.contains(top))) { flush(); continue; }
+        // An overflow clip can truncate a word while its centre still hits. Only probe
+        // ends that cross a possible clip: intact inline boundaries can hit the parent.
+        const inset = Math.min(0.5, r.width / 4);
+        const midline = r.y + r.height / 2;
+        const hit = x => el.contains(document.elementFromPoint(x, midline));
+        if (!hit(r.x + r.width / 2) || (r.left + inset < clip.left && !hit(r.left + inset))
+            || (r.right - inset > clip.right && !hit(r.right - inset))) { flush(); continue; }
         if (segment.length && Math.abs(segment.at(-1).box.y - r.y) > 4) flush();
         segment.push({text:word[0], box:rect(r), source_index:sourceIndex});
       }
@@ -651,7 +672,7 @@ async function qualify(review) {
   report.page_errors = [];
   report.http_errors = [];
   report.milestones = {};
-  report.limits = ['Visible word-range center sampling is not a full visibility proof',
+  report.limits = ['Word-range midline sampling is not a full visibility proof',
     'Resolved contrast and assistive-technology experience are not measured',
     'Trusted setup and proof may use named locators; task clicks use supplied CSS coordinates'];
   review.select();

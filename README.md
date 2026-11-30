@@ -25,6 +25,8 @@ Generate the [row-placement brief and offline replay](docs/VALIDATION.md#undo-be
 
 The [125% status-reading benchmark](docs/VALIDATION.md#enlarged-status-reading-benchmark) shows which two observations support reading `98 open slots`. In the [repeated placement comparison](docs/VALIDATION.md#undo-placement-after-qualifying-status-reading), the reference policy used those observations to reach Apply on both layouts. The outward search recovered with native Undo. The narrow profile still ended before Apply.
 
+In the [clipped-qualifier benchmark](docs/VALIDATION.md#clipped-status-qualifier-at-125-text), clipping the end of `slots` removed the evidence for answering 98. Restoring the word restored the reference and full structured answers. The narrow profile could read `slots` again, but its aperture still prevented it from reading `open slots` together.
+
 ## Project docs
 
 - [Documentation](docs/README.md) links the original plan, design contracts and exploratory ideas.

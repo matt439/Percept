@@ -28,7 +28,7 @@ For an independent trial use a new output directory and `--policy reference` or 
 - The browser qualifier verifies **98 open slots** from measured DOM word ranges and clicks each control by its actual CSS coordinate. It checks that temporary application and Undo restore the original editor title and card lists, and that no persistent write is requested.
 - The policy gets the projected visual observations only and asks the broker to perform bounded point clicks. Its completion claim is checked separately against editor state and the task answer. The full-structured condition relaxes the field but still has schema and projection caps.
 - A successful process exit confirms isolation, evidence, and clean disposal; it does not imply the policy passed. Read the separate `policy.evaluation` and `policy.metrics` in `percept-qualification/summary.json`. `policy-trace.json` contains the projected views, actions and receipts. Raw preview/apply/restore captures are separate private evidence and should not be given to a policy.
-- The word-range extractor is scoped to the open dialog or the main editor, using viewport checks and centre hit-testing. It does not prove glyph visibility, resolve complex backgrounds, or expose an assistive-technology channel. The experimental viewport shape and read limits are not a medical model.
+- Within the open dialog or main editor, the extractor checks viewport bounds and hit-tests each word at its centre. When a word crosses a possible horizontal overflow boundary, it also tests the affected end on the same midline. Glyph visibility, complex backgrounds and assistive-technology output remain unmeasured. The viewport shape and reading limits are engineering settings.
 
 ## Paired browser layout experiment
 
@@ -215,6 +215,26 @@ Both scenes qualified at 393 × 852 CSS px, DPR 2, with the root and status text
 All eight trials met their expected outcomes. The reference policy reported 98 for the continuous phrase after three paid looks in each prescribed order. It cited two distinct views with overlapping text on the same line, including the order that read `open slots` before `98 open`. It left the answer unset for the divided labels. The full structured control read the continuous phrase in its initial projection and left the divided labels unanswered.
 
 For an independent check, a scripted stop claimed 98 using two valid references to the divided labels. The broker accepted the references and the evaluator rejected the claim. The evaluator checks that the cited words occupy consecutive token positions in one source text node in the same scene revision. This also supports a line wrap within that node. A phrase split by inline markup across text nodes is outside this check. Node identity and token indices stay in trusted evidence.
+
+## Clipped status qualifier at 125% text
+
+The status-reading command above also tests whether the policy can support the answer 98 when a horizontal clip cuts through `slots`. The browser captures the intact line, applies the clip, then removes it. The evaluator compares the three renderings at the same viewport and text size. It checks the rendered word ranges against the clipping boundary separately from checking the policy's citations.
+
+Both constrained profiles use the same three prescribed looks at y=536 CSS px, in order at x=104, 167 and 145. The full structured control reads its initial projection. These points and the expected chunks were fixed against the earlier intact capture. The reversal check compares the complete projected trace and the independent verdict with that profile's intact run.
+
+The raw word ranges stayed fixed at y=551. `98` occupied x=68.00–89.56, `open` x=95.03–140.30 and `slots` x=145.77–186.09 CSS px. Setting the frame's horizontal overflow to `clip` put the right edge at x=176.00. This left 30.23 of the qualifier's 40.33 CSS px visible, including its centre. The earlier centre-only extractor admitted the whole word on this same clipped scene. The updated capture admitted only `98 open`. Removing the clip made all seven words visible again.
+
+| Profile | Intact | Clipped | Restored |
+| --- | --- | --- | --- |
+| Reference, 3 looks | Verified 98 from `98 open` and `open slots` | Read `98 open` and later `open`. No answer | Same citations and verified 98 |
+| Narrow, 3 looks | Read `98 open` and later `slots`. No answer | Read only `98 open`. No answer | Same separate fragments, no answer |
+| Full structured, 0 looks | Verified 98 from the whole line | Read only `98 open`. No answer | Same whole-line citation and verified 98 |
+
+The narrow profile lost an observation when the qualifier was clipped. Its answer stayed unset in all three renderings because even the intact `open slots` spanned 91.06 CSS px, wider than its 78.60 CSS-pixel aperture. This scene measures whole-word acquisition under one untransformed rectangular clip. The enlarged-text Undo placement decision remains open.
+
+On November 30, 2026, Chrome 158.0.8127.37 and pinned playwright-core 1.65.0 qualified the fixture. All nine policy trials met their expected outcomes, and all three profiles reproduced their intact traces and independent verdicts after restoration. The eight existing continuous-phrase and divided-label trials also passed, and the evaluator rejected the scripted false claim. The offline run saved three JSON files in `artifacts/clipped-status-20261130-benchmark-02`. Inspect `captures.json` for measured word ranges, `projected-traces.json` for paid looks and `summary.json` for citations and verdicts under `clipping_comparison`.
+
+The three pinned DeckLab regression fixtures qualified with the updated extractor. The independent reference policy verified enlarged Marwyn recovery in 20 looks, CSV guidance in 21, and Commander discovery and recovery in 27. Each fixture closed its browser, removed its temporary data, and recorded zero screenshots and persistent writes. Their evidence directories are `artifacts/clipped-status-20261130-marwyn-02`, `artifacts/clipped-status-20261130-csv-02` and `artifacts/clipped-status-20261130-commander-02`.
 
 ## Undo placement after qualifying status reading
 
