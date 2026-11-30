@@ -484,8 +484,12 @@ def main():
         policy = CommanderPolicy()
     else:
         policy = DraftPolicy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
+    selected_strategy = policy.scan_strategy
+    if "--resume-notices" in sys.argv[4:]:
+        from .recovery_policy import ResumeNotices
+        policy = ResumeNotices(policy)
     result = run(LiveBrowser(task), profile, full_view=mode == "full", policy=policy)
-    print(json.dumps(dict(operation="finish", scan_strategy=policy.scan_strategy, result=result)), flush=True)
+    print(json.dumps(dict(operation="finish", scan_strategy=selected_strategy, result=result)), flush=True)
 
 
 if __name__ == "__main__":

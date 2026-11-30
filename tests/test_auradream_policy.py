@@ -4,6 +4,7 @@ import unittest
 from percept.auradream_policy import AuraBrowser, AuraPolicy
 from percept.auradream_tasks import gallery_evidence, setup_evidence
 from percept.demo import BASELINE, run
+from percept.recovery_policy import ResumeNotices
 
 
 def scene(label, *, target):
@@ -48,6 +49,32 @@ class Browser:
 
 
 class AuraDreamPolicyTest(unittest.TestCase):
+    def test_resuming_a_gallery_search_requires_a_new_look_and_its_own_restore_click(self):
+        class InterruptedBrowser(Browser):
+            resumed = False
+
+            def __call__(self, operation, **data):
+                if not self.resumed:
+                    if operation == "capture":
+                        return scene("Resume", target=False)
+                    if operation == "click":
+                        self.resumed = True
+                        return dict(accepted=True, changed=True, scene=scene("Restore", target=True))
+                reply = super().__call__(operation, **data)
+                if operation == "click":
+                    self.witnesses["image_restored"]["pointer_index"] += 1
+                return reply
+
+        browser = InterruptedBrowser("gallery-restore")
+        result = run(AuraBrowser(browser.task, browser), BASELINE,
+                     policy=ResumeNotices(AuraPolicy(browser.task)), max_looks=2)
+        evidence = gallery_evidence(result, result["evaluation"], browser.summary())
+        self.assertTrue(result["evaluation"]["verified_success"])
+        self.assertEqual(["look", "pointer", "look", "pointer", "stop"],
+                         [step["action"]["type"] for step in result["trace"]])
+        self.assertEqual(2, evidence["first_read_looks"])
+        self.assertEqual([4], evidence["milestones"][1]["steps"])
+
     def test_restore_has_a_paid_observation_and_state_witness(self):
         browser = Browser("gallery-restore")
         episode = browser.episode(max_looks=1)

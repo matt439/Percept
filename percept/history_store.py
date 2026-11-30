@@ -87,7 +87,7 @@ def _verified_episodes(root, matrix, frozen):
     episodes, used_directories = [], set()
     for ordinal, (pair, plan) in enumerate(zip(matrix["pairs"], frozen["pairs"]), 1):
         spec = SuiteCase(adapter.scenarios[plan["scenario"]], plan["profile"],
-                         plan["rendering"], plan["scan_strategy"])
+                         plan["rendering"], plan["scan_strategy"], recovery_condition=plan.get("recovery_condition"))
         if (plan["task"] != spec.task.id or plan["baseline"] != spec.task.baseline
                 or plan["candidate"] != spec.candidate or plan["control"] != spec.control):
             raise ValueError("Frozen comparison disagrees with its task definition")
@@ -106,6 +106,8 @@ def _verified_episodes(root, matrix, frozen):
                 "first_read_step", "evaluation_sha256", "start_sha256", "milestones",
                 "displacement_css_px", "original_box",
             )}
+            if spec.recovery_condition is not None:
+                episode.update(recovery_condition=spec.recovery_condition, recovery=row.get("recovery"))
             episodes.append(dict(episode, ordinal=ordinal, side=side, scenario=spec.scenario.id,
                                  task=spec.task.id, task_title=spec.task.title,
                                  layout_label=spec.task.layouts[row["layout"]], target_label=spec.task.target_label,

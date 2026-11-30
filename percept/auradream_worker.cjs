@@ -7,6 +7,7 @@ const {spawn} = require('node:child_process');
 const {createInterface} = require('node:readline');
 const {setTimeout:delay} = require('node:timers/promises');
 const {capture, settle, rect, measureRendering, applyPlacement, measurePlacement} = require('./auradream_capture.cjs');
+const {RecoveryInterruption} = require('./recovery_interruption.cjs');
 
 const env = process.env;
 const task = env.PERCEPT_TASK;
@@ -112,6 +113,7 @@ async function runPolicy(page, hooks) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY;
   const module = env.PERCEPT_CONFORMANCE === '1' ? 'percept.conformance_policy' : 'percept.auradream_policy';
   const args = ['-m',module,'--task',task,'--profile',profile,'--scan-strategy',strategy];
+  if (env.PERCEPT_RECOVERY_CONDITION) args.push('--resume-notices');
   if (env.PERCEPT_MAX_LOOKS) args.push('--max-looks',env.PERCEPT_MAX_LOOKS);
   const childEnv = {PYTHONUTF8:'1',PYTHONNOUSERSITE:'1'};
   for (const key of ['PATH','SystemRoot','SYSTEMDRIVE','TEMP','TMP','WINDIR','LOCALAPPDATA']) {
@@ -201,6 +203,12 @@ async function main() {
   const report = {task, layout, completed:false, input_witnesses:{}, milestones:{},
     cleanup:{browser_closed:false,contexts_closed:false,controls_restored:false},
     browser_version:browser.version(), playwright_core_version:require(path.join(env.PERCEPT_PLAYWRIGHT,'package.json')).version};
+  const condition = env.PERCEPT_RECOVERY_CONDITION;
+  const recovery = condition ? new RecoveryInterruption(condition) : null;
+  if (recovery) {
+    assert(gallery && env.PERCEPT_CONFORMANCE !== '1');
+    report.recovery_condition = recovery.proof;
+  }
   try {
     context = await browser.newContext({viewport:{width:960,height:720}, deviceScaleFactor:1,
       locale:'en-US', timezoneId:'UTC', serviceWorkers:'block',reducedMotion:'reduce'});
@@ -258,9 +266,20 @@ async function main() {
     const witnesses = report.input_witnesses;
     const sameGallery = async () => equal(await inventory(context),fixture.original);
     const sameDraft = async () => (await page.evaluate(() => setupComposerState())) === fixture;
+    if (recovery) {
+      const expected = {active:fixture.original.active.filter(row => row.id !== fixture.image.id), bin:[fixture.image]};
+      await recovery.checkpoint(page, async () => {
+        const selected = await page.evaluate(id => els.lightbox.open && lbList[lbIndex]?.id === id
+          && !els.lbRestore.hidden, fixture.image.id);
+        const placement = await measurePlacement(page, target, layout, report.treatment.before);
+        return selected && equal(await inventory(context), expected) && (await jobList()).length === 0
+          && equal(placement, report.treatment);
+      });
+    }
     actorRunning = true;
     report.policy = await runPolicy(page,{
       async click(id, point) {
+        if (recovery) await recovery.afterClick();
         if (gallery && id === 'lb-restore') {
           await page.waitForFunction(() => !els.lightbox.open || !lbList[lbIndex]?.binned_at);
           if (await sameGallery()) witnesses.image_restored ??= point;

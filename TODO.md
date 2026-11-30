@@ -4,10 +4,11 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-The seven local engineering milestones are complete. The [roadmap](docs/ROADMAP.md#release-sequence) links their acceptance criteria. Further experiments are available for selection in [Blue Sky](docs/BLUE_SKY.md).
+The seven [roadmap milestones](docs/ROADMAP.md#release-sequence) and the [recovery-after-interruption experiment](docs/VALIDATION.md#recovery-placement-after-an-interruption) are complete. Further experiments are available for selection in [Blue Sky](docs/BLUE_SKY.md).
 
 ## Completed
 
+- **Compare recovery after an interruption.** All ten layout pairs qualified. DeckLab's constrained searches found neither Undo placement after resuming. AuraDream recovered on both layouts, and native Restore took three fewer looks under the reference search. [Measurements and offline brief](docs/VALIDATION.md#recovery-placement-after-an-interruption)
 - **Track design regressions.** A pinned AuraDream stylesheet change moved native Restore below the viewport. The portable brief identifies the lost reading and recovery at step 1, verifies both after a Git revert and flags a changed look budget as inconclusive. [Revision history demonstration](docs/VALIDATION.md#a-lost-restore-milestone-across-revisions)
 - **Support a second application.** Both AuraDream recovery tasks qualified through the shared runner and viewer. All 36 DeckLab design pairs and both authoring controls reproduced their outcomes. [Portability measurements](docs/VALIDATION.md#portability-and-revision-history) · [Adapter guide](docs/ADAPTERS.md)
 

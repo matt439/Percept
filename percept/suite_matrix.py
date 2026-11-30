@@ -15,25 +15,31 @@ from .benchmark import save
 from .core import ROOT
 from .demo import BASELINE, NARROW, load_persona
 from .matrix import measured_box, shifted
+from .recovery_evidence import recovery_evidence
 from .replay import _valid_steps
 from .suite_adapters import DEFAULT_APPLICATION, get_adapter
 
 
-def _role_patterns(adapter):
+def _role_patterns(adapter, recovery=False):
     projection = ("percept/core.py", "percept/browser_adapter.py", "contracts/*.schema.json", "contracts/personas/*.json")
     shared = ("step_evidence.py", "suite_matrix.py", "suite_types.py", "suite_tasks.py", "suite_adapters.py", "suite.py",
               "matrix.py", "replay.py", "benchmark.py")
-    return {
+    patterns = {
         "projection_version": projection,
         "fixture_version": tuple(f"percept/{name}" for name in adapter.fixture_files),
         "policy_version": tuple(f"percept/{name}" for name in ("demo.py", *adapter.policy_files)),
         "evaluator_version": tuple(f"percept/{name}" for name in (*shared, *adapter.evaluator_files)),
     }
+    if recovery:
+        patterns["fixture_version"] += ("percept/recovery_interruption.cjs",)
+        patterns["policy_version"] += ("percept/recovery_policy.py",)
+        patterns["evaluator_version"] += ("percept/recovery_plan.py", "percept/recovery_evidence.py")
+    return patterns
 
 
-def input_hashes(adapter=None):
+def input_hashes(adapter=None, *, recovery=False):
     files = set()
-    for pattern in {p for patterns in _role_patterns(adapter or get_adapter()).values() for p in patterns}:
+    for pattern in {p for patterns in _role_patterns(adapter or get_adapter(), recovery).values() for p in patterns}:
         files.update(ROOT.glob(pattern))
     return {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes()).hexdigest() for path in sorted(files)}
 
@@ -166,6 +172,8 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
                displacement_css_px=None, original_box=None, start_sha256=None, policy_valid=False,
                verified_success=None, treatment_reached=None, milestones=[], first_read_step=None,
                first_read_looks=None, trace_sha256=None, history_inputs=None, evidence_errors=[])
+    if spec.recovery_condition is not None:
+        row["recovery"] = None
     evidence = directory / adapter.evidence_dir
     try:
         envelope, case = _read(directory / "run.json"), _read(evidence / "summary.json")
@@ -196,11 +204,18 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
         if not all(isinstance(case[key], str) and case[key].strip()
                    for key in ("browser_version", "playwright_core_version")):
             raise ValueError("Missing browser toolchain")
+        issue = "Missing or contradictory recovery checkpoint, browser witness or projected interruption."
+        if spec.recovery_condition is not None:
+            if not row["policy_valid"]:
+                raise ValueError("A recovery checkpoint requires a valid policy trace")
+            row["recovery"] = recovery_evidence(spec.recovery_condition, spec.task.id, trace, case)
+        elif case.get("recovery_condition") is not None:
+            raise ValueError("The fixture ran an undeclared recovery condition")
         if input_sha256 is not None and toolchain is not None:
             persona = _persona(spec.profile, max_looks)
             roles = {role: _digest({path: digest for path, digest in input_sha256.items()
                                     if any(fnmatchcase(path, pattern) for pattern in patterns)})
-                     for role, patterns in _role_patterns(adapter).items()}
+                     for role, patterns in _role_patterns(adapter, spec.recovery_condition is not None).items()}
             row["history_inputs"] = dict(
                 version=1, application_revision=envelope["source"]["pinned_archive_commit"],
                 application_source=envelope["source"]["digest"], **roles,
@@ -244,6 +259,14 @@ def compare(spec, baseline, candidate, stable):
     original_match = shifted(measured_box(baseline["original_box"]), measured_box(candidate["original_box"]), 0)
     if not original_match:
         reasons.append("The pre-treatment target geometry did not match.")
+    if spec.recovery_condition is not None:
+        left, right = baseline.get("recovery"), candidate.get("recovery")
+        if not left or not right or any(r["name"] != spec.recovery_condition for r in (left, right)):
+            reasons.append("The requested recovery condition lacks verified checkpoint evidence.")
+        elif left["checkpoint_step"] is None or right["checkpoint_step"] is None:
+            reasons.append("At least one policy ended before reaching the recovery checkpoint.")
+        elif left["prefix_sha256"] != right["prefix_sha256"]:
+            reasons.append("The policy's steps before the recovery opportunity did not match.")
     matched = not reasons
     if not (baseline["fixture_qualified"] and candidate["fixture_qualified"]):
         reasons.append("The requested placement did not qualify in both fixtures.")
@@ -275,7 +298,8 @@ def compare(spec, baseline, candidate, stable):
                 candidate=spec.candidate, profile=spec.profile, scan_strategy=spec.scan_strategy,
                 rendering=spec.rendering, control=spec.control, control_expectation_met=control_met,
                 baseline=baseline, candidate_run=candidate, comparable=comparable,
-                outcome=outcome, observed_look_delta=delta, reasons=reasons)
+                outcome=outcome, observed_look_delta=delta, reasons=reasons,
+                **({"recovery_condition": spec.recovery_condition} if spec.recovery_condition else {}))
 
 
 def _toolchain(fixture_python):
@@ -307,11 +331,13 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
         path.is_symlink() or getattr(path, "is_junction", lambda: False)() for path in (output, *output.parents)
     ):
         raise ValueError("Choose a new evidence directory outside the application checkout without directory links")
-    inputs = input_hashes(adapter)
+    recovery = any(spec.recovery_condition is not None for spec in cases)
+    inputs = input_hashes(adapter, recovery=recovery)
     toolchain = _toolchain(fixture_python)
     output.mkdir(exist_ok=False, parents=True)
     plan = [dict(scenario=c.scenario.id, task=c.task.id, baseline=c.task.baseline, candidate=c.candidate,
-                 profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control)
+                 profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control,
+                 **({"recovery_condition": c.recovery_condition} if c.recovery_condition else {}))
             for c in cases]
     manifest = dict(version=2, application=application, application_revision=revision, input_sha256=inputs,
                     toolchain=toolchain, max_looks=max_looks)
@@ -321,7 +347,8 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
         number, side = item
         spec = cases[number]
         layout = spec.task.baseline if side == "baseline" else spec.candidate
-        relative = f"pair-{number+1:03}-{spec.scenario.id}/{side}"
+        condition_suffix = f"-{spec.recovery_condition}" if spec.recovery_condition else ""
+        relative = f"pair-{number+1:03}-{spec.scenario.id}{condition_suffix}/{side}"
         destination = output / relative
         cmd = adapter.command(checkout, destination, spec, layout, fixture_python=fixture_python, browser=browser,
                               revision=revision, max_looks=max_looks, playwright=playwright,
@@ -333,7 +360,7 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
     work = [(number, side) for number in range(len(cases)) for side in ("baseline", "candidate")]
     with ThreadPoolExecutor(max_workers=jobs) as executor:
         episodes = list(executor.map(measure, work))
-    stable = inputs == input_hashes(adapter) and toolchain == _toolchain(fixture_python)
+    stable = inputs == input_hashes(adapter, recovery=recovery) and toolchain == _toolchain(fixture_python)
     pairs = [compare(spec, episodes[i * 2], episodes[i * 2 + 1], stable) for i, spec in enumerate(cases)]
     qualified = all(pair["control_expectation_met"] if pair["control"] else pair["comparable"] for pair in pairs)
     report = dict(kind="percept-suite", **manifest,

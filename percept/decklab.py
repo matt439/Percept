@@ -46,6 +46,8 @@ def main():
                         help="omit the requested placement to exercise the independent treatment check")
     parser.add_argument("--conformance", action="store_true",
                         help="exercise action receipts and premature completion in the CSV browser fixture")
+    parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted"),
+                        help="compare recovery from a temporary draft with or without a pause after Apply")
     parser.add_argument("--rendering", choices=RENDERINGS, default="default",
                         help="default text or 125%% root font size at the same viewport")
     add_llm_arguments(parser)
@@ -55,6 +57,9 @@ def main():
         parser.error("The adapter conformance probe uses --task csv-guidance --policy full")
     if args.layout not in LAYOUTS[args.task]:
         parser.error(f"Available layouts for {args.task}: {', '.join(LAYOUTS[args.task])}")
+    if args.recovery_condition and (args.task != "marwyn" or args.layout not in ("native", "raised-undo")
+                                    or not args.policy or settings or args.conformance):
+        parser.error("Recovery conditions require a deterministic Marwyn policy with native or raised Undo")
     if args.broken_fixture and args.layout == "native":
         parser.error("--broken-fixture requires a non-native layout to omit")
     if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
@@ -92,6 +97,8 @@ def main():
                 parser.error(f"Local {name} does not match the pinned lockfile")
             shutil.copytree(local, dir_worker / "node_modules" / name)
         shutil.copy2(WORKER, dir_worker / f"{SUITE}.js")
+        if args.recovery_condition:
+            shutil.copy2(WORKER.with_name("recovery_interruption.cjs"), dir_worker)
         if hook := PLACEMENT_HOOKS.get(args.task):
             shutil.copy2(WORKER.with_name(hook), dir_worker / hook)
         # Use the original runner's ownership, isolation and cleanup logic, extending only
@@ -115,7 +122,11 @@ summary = json.loads(summary_path.read_text(encoding='utf-8')) if summary_path.e
 treatment_ok = summary.get('treatment', {}).get('qualified') is True
 rendering_ok = summary.get('rendering', {}).get('qualified') is True
 qualified = report['completed'] and clean and treatment_ok and rendering_ok
-print(f"Qualified: {bool(qualified)}; fixture temporary data removed: {clean}")
+if 'recovery_condition' in summary:
+    print(f"Base fixture, placement and rendering qualified = {bool(qualified)}. Temporary data removed = {clean}.")
+    print("The recovery matrix checks interruption evidence against the projected steps.")
+else:
+    print(f"Qualified: {bool(qualified)}; fixture temporary data removed: {clean}")
 raise SystemExit(0 if qualified else 1)
 """
         # A Windows venv stub starts a second PID; use the real interpreter with
@@ -133,6 +144,10 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
         env["PERCEPT_CONFORMANCE"] = "1" if args.conformance else "0"
+        if args.recovery_condition:
+            env["PERCEPT_RECOVERY_CONDITION"] = args.recovery_condition
+        else:
+            env.pop("PERCEPT_RECOVERY_CONDITION", None)
         env.pop("PERCEPT_LLM_SETTINGS", None)
         env.pop("PERCEPT_POLICY_TIMEOUT_MS", None)
         fixture_timeout = 120

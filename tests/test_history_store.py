@@ -127,6 +127,30 @@ class HistoryStoreTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recorded fixture evidence"):
             build_snapshot(path, self.root / "another-replay")
 
+    def test_recovery_condition_must_match_the_frozen_plan(self):
+        from percept.history_store import _verified_episodes
+        from percept.suite_adapters import get_adapter
+        from percept.suite_matrix import compare, input_hashes, read_episode
+        from percept.suite_types import SuiteCase
+
+        adapter = get_adapter("auradream")
+        case = SuiteCase(adapter.scenarios["gallery-restore"], "reference", "default", "coverage",
+                         recovery_condition="interrupted")
+        plan = dict(scenario=case.scenario.id, task=case.task.id, baseline=case.task.baseline,
+                    candidate=case.candidate, profile=case.profile, rendering=case.rendering,
+                    scan_strategy=case.strategy, control=None, recovery_condition=case.recovery_condition)
+        header = dict(application=adapter.id, application_revision=adapter.pin, max_looks=None,
+                      toolchain={}, input_sha256=input_hashes(adapter))
+        rows = [read_episode(self.root / side, side, case, plan[side], 1, adapter=adapter)
+                for side in ("baseline", "candidate")]
+        matrix = dict(header, pairs=[compare(case, *rows, True)], unchanged_inputs=True, qualified_suite=False)
+        frozen = dict(header, pairs=[plan])
+        episodes = _verified_episodes(self.root, matrix, frozen)
+        self.assertEqual(["interrupted", "interrupted"], [row["recovery_condition"] for row in episodes])
+        plan["recovery_condition"] = "uninterrupted"
+        with self.assertRaisesRegex(ValueError, "frozen plan"):
+            _verified_episodes(self.root, matrix, frozen)
+
 
 if __name__ == "__main__":
     unittest.main()

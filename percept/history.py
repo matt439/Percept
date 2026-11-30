@@ -25,7 +25,7 @@ INPUTS = {
 def _by_condition(snapshot):
     indexed = {}
     for episode in snapshot["episodes"]:
-        key = tuple(episode[field] for field in CONDITION)
+        key = tuple(episode[field] for field in CONDITION) + (episode.get("recovery_condition") or "",)
         if key in indexed:
             raise ValueError("Duplicate episode for the same scenario, layout and condition")
         indexed[key] = episode
@@ -133,6 +133,8 @@ def _budget_changes(before, after, prefix=""):
 def _compare_condition(old, new, global_changes, baseline_revision, current_revision):
     episode = old or new
     row = {k: episode[k] for k in (*CONDITION, "task_title", "layout_label")}
+    if episode.get("recovery_condition") is not None:
+        row["recovery_condition"] = episode["recovery_condition"]
     row["target_label"] = episode.get("target_label", episode["layout_label"])
     changes, failures = list(global_changes), []
     row.update(status="inconclusive", stable_repeat=None, gained=[], lost=[], milestone_changes=[],
@@ -140,7 +142,7 @@ def _compare_condition(old, new, global_changes, baseline_revision, current_revi
                baseline=_observed(old, "baseline"), current=_observed(new, "current"))
     if old is None or new is None:
         source = "baseline" if old is None else "current"
-        changes.append(f"The {source} run has no matching task, layout, profile, rendering and strategy.")
+        changes.append(f"The {source} run has no matching task, layout and experimental condition.")
         return row
     versions = (baseline_revision, current_revision)
     for name, item, revision in zip(("Baseline", "Current"), (old, new), versions):
@@ -178,6 +180,8 @@ def _compare_condition(old, new, global_changes, baseline_revision, current_revi
         repeat_fields = ("steps", "evaluation_sha256", "start_sha256", "original_box", "displacement_css_px",
                          "verified_success", "milestones", "first_read_step", "first_read_looks")
         changed = [key for key in repeat_fields if old[key] != new[key]]
+        if old.get("recovery") != new.get("recovery"):
+            changed.append("recovery")
         row["stable_repeat"] = not changed
         if changed:
             changes.append("The deterministic repeat differed (" + ", ".join(changed) + ").")

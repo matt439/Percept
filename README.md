@@ -51,6 +51,10 @@ python -m percept.suite run --app auradream --auradream C:\Projects\AuraDream --
 
 Open `artifacts/aura-layouts/replay/index.html` for the paired outcomes and cited steps. The [adapter guide](docs/ADAPTERS.md) covers local dependencies, trusted fixture hooks, and how a new application supplies its task evidence.
 
+## Compare recovery after an interruption
+
+Where should Undo or Restore appear when a user returns to a task? Run `python -m percept.recovery preview` to see the ten layout pairs for DeckLab and AuraDream. The [experiment instructions](docs/RECOVERY.md#reproduce-the-experiment) show how to run both apps and open the offline brief at the step where each policy resumed or found recovery.
+
 ## Track a design regression
 
 The worked example measures a pinned AuraDream revision twice, moves Restore below the lightbox in a disposable Git checkout, then reverts that change. It also repeats the comparison with a different look budget.

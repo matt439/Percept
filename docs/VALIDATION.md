@@ -419,6 +419,26 @@ All ten fixtures qualified and cleaned up. Open `regression-vs-original/index.ht
 
 The release suites and revision demonstration ran from a new Git checkout of the proposed Percept sources, with evidence written outside that checkout. All 115 source, documentation and test files matched the input snapshot byte for byte. The checkout stayed clean. Both apps used the same suite entry point and replay exporter. The DeckLab report had 2,019 projected steps and 6,429 internal links. The relocated revision brief opened native step 1 on each revision and step 41 at the end of the missed run. Percept passed 83 contract checks, 171 unit tests, the six synthetic demo conditions and the full perception/navigation benchmark, including its held-back cover case. These are engineering measurements from deterministic policies on one machine.
 
+## Recovery placement after an interruption
+
+The [experiment plan and reproduction commands](RECOVERY.md) fix the two placements, the moment the notice appears and the decision rule. The qualified release is in `artifacts/recovery-interruption-release`. Open `report/index.html` there for both decisions. The brief and its two app replays can travel together as three HTML files.
+
+| App and search | Uninterrupted result | Interrupted result |
+| --- | --- | --- |
+| DeckLab, full structured | Both placements restored the original editor at step 2. | The control clicked Resume at step 2 and restored the editor at step 3 on both layouts. |
+| DeckLab, reference outward | Only native Undo recovered, at step 17 after 15 looks. | On both layouts the search clicked Resume at step 38. It had four looks left, spent them and ended at step 43 without reading Undo. |
+| DeckLab, reference top-to-bottom | Only raised Undo recovered, at step 36 after 34 looks. | The search clicked Resume at step 33 on both layouts. It had nine looks left and ended at step 43 without reading Undo. |
+| AuraDream, full structured | Both placements returned the selected image to the gallery at step 1. | The control clicked Resume at step 1 and Restore at step 2 on both layouts. |
+| AuraDream, reference outward | Both placements restored the image. Native Restore took 14 looks to first reading, upper-left Restore took 17. | Both searches clicked Resume at step 2. Native Restore was read and activated at step 17 after 15 looks, upper-left Restore at step 20 after 18 looks. |
+
+**DeckLab.** Raising Undo did not improve verified recovery after the interruption. Keep native if preserving the uninterrupted outward search is the priority. The raised placement preserves the uninterrupted top-to-bottom search. The brief links to the four resumed reference episodes in which the full 40-look allowance ran out before the policy read Undo. The paired difference in looks to first reading is unset for each reference comparison.
+
+**AuraDream.** Keep native Restore. All eight episodes returned the selected drawing to the gallery. Moving the control added no recovery, and the native placement needed three fewer looks under the reference policy in each condition.
+
+**Qualification on 30 November 2026.** All ten pairs qualified with stable inputs, matching starts and the predeclared placements. The browser verified the blocking notice, trusted dismissal and surviving workflow state in all ten interrupted episodes. All twenty fixtures disposed their browser and temporary data with zero screenshots or unexpected writes. Independent evaluators verified recovery in 6 of 12 DeckLab episodes and 8 of 8 AuraDream episodes. DeckLab used the pinned revision `f2ec34ac8aba` at 393 × 852 CSS px. AuraDream used `59c4bc4f68d0` at 960 × 720. Both used Chrome 158.0.8127.37 and Playwright 1.65.0. The initial development run changed an input during execution and was excluded from these results.
+
+Regenerating the brief from the saved matrices and fixtures produced three byte-identical HTML files. After relocation, offline Chrome at 390 and 1280 CSS px resolved all 1,459 links, opened all 42 distinct step citations from the brief, and matched all 409 displayed steps to the original projections, actions and receipts. The report made zero external requests. The decision page's SHA-256 was `b4ea9184fca6e68e40f2799a8be6daf93f6e35f738f46e0f6aa5340757dd2e5d`. Percept also passed 83 contract checks, 190 unit tests and all six synthetic demo conditions. These results cover one centered notice and deterministic policies at default text size. No participant sessions were run.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

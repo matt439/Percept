@@ -413,12 +413,14 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_LAYOUT;
   delete env.PERCEPT_FIXTURE_LAYOUT;
   delete env.PERCEPT_RENDERING;
+  delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
   const broker = process.env.PERCEPT_CONFORMANCE === '1'
     ? ['percept.conformance_policy', '--app', 'decklab', '--task', review.report.task,
        '--profile', mode, '--scan-strategy', strategy]
     : ['percept.browser_policy', mode, review.report.task, strategy];
+  if (hooks.recovery) broker.push('--resume-notices');
   const child = spawn(process.env.PERCEPT_PYTHON, ['-m', ...broker], {
     cwd:process.env.PERCEPT_ROOT, env, stdio:['pipe','pipe','pipe'], windowsHide:true,
   });
@@ -602,11 +604,13 @@ async function settleCommanderDialog(page) {
     .some(el => titles.includes(el.textContent.trim())), COMMANDER_DRAFT_TITLES, {timeout:2500});
 }
 
-function marwynHooks(review, page, before, capture, undoLayout, discovery = null) {
+function marwynHooks(review, page, before, capture, undoLayout, discovery = null, recovery = null) {
   let applied = false;
   let preview = false, undoActivated = false, createActivated = false;
   const hooks = {
+    recovery,
     async clicked() {
+      if (recovery) await recovery.afterClick();
       if (discovery) {
         await settleCommanderDialog(page);
         if (!preview && discovery.requests.some(row => row.operation === 'draft' && row.candidate)) {
@@ -624,6 +628,10 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
         applied = true;
         review.report.undo_treatment = await positionUndo(page, undoLayout);
         await capture('applied');
+        if (recovery) {
+          const sameDraft = async () => JSON.stringify(await editorState(page)) === JSON.stringify(state);
+          await recovery.checkpoint(page, sameDraft);
+        }
       }
     },
     async evaluate(req) {
@@ -936,7 +944,13 @@ async function qualify(review) {
       report.milestones.open_slots_observed = 98;
       if (mode) {
         report.mode = 'live coordinate-only observation-policy trial';
-        report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout));
+        let recovery = null;
+        if (process.env.PERCEPT_RECOVERY_CONDITION) {
+          const {RecoveryInterruption} = require('./recovery_interruption.cjs');
+          recovery = new RecoveryInterruption(process.env.PERCEPT_RECOVERY_CONDITION);
+          report.recovery_condition = recovery.proof;
+        }
+        report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout,null,recovery));
         const policyMeasurement = report.undo_treatment;
         const proof = await openProofEditor();
         const proofPreview = await openMarwynPreview(proof.page, proof.build, proof.capture, name, 'layout-proof-preview');

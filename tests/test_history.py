@@ -100,6 +100,18 @@ class RegressionComparisonTest(unittest.TestCase):
         self.assertTrue(condition["first_divergence"]["baseline_href"].endswith("#pair-1-baseline-3"))
         self.assertTrue(condition["first_divergence"]["current_href"].endswith("#pair-1-baseline-3"))
 
+    def test_recovery_condition_distinguishes_episodes_and_legacy_runs(self):
+        interrupted = dict(episode(), recovery_condition="interrupted", ordinal=2)
+        uninterrupted = dict(episode(), recovery_condition="uninterrupted", ordinal=3)
+        old = snapshot(episode(), interrupted, uninterrupted)
+        updated = revision(old, "b" * 40, "shifted recovery")
+        del updated["episodes"][0]
+        lose_recovery(updated["episodes"][0])
+        result = compare_snapshots(old, updated, "application-revision")
+        outcomes = {row.get("recovery_condition"): row["status"] for row in result["conditions"]}
+        self.assertEqual({None: "inconclusive", "interrupted": "regression", "uninterrupted": "unchanged"}, outcomes)
+        self.assertIn("coverage · interrupted", " ".join(Brief(render(result)).words))
+
     def test_lost_then_restored_milestones_have_cited_divergence_and_no_imputed_look_delta(self):
         broken = revision(self.baseline, "b" * 40, "shifted recovery")
         lose_recovery(broken["episodes"][0])

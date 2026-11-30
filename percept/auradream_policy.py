@@ -5,6 +5,7 @@ import json
 from .browser_adapter import BrowserAdapter, exchange
 from .browser_policy import CoverageScan
 from .demo import BASELINE, run
+from .recovery_policy import ResumeNotices
 
 
 STAGES = {"gallery-restore": ("Restore",), "setup-recovery": ("Restore", "Undo")}
@@ -49,9 +50,14 @@ def main(argv=None):
     parser.add_argument("--profile", choices=("full", "reference"), required=True)
     parser.add_argument("--scan-strategy", choices=("coverage",), default="coverage")
     parser.add_argument("--max-looks", type=int)
+    parser.add_argument("--resume-notices", action="store_true",
+                        help="resume the search if a visible interruption appears")
     args = parser.parse_args(argv)
+    policy = AuraPolicy(args.task)
+    if args.resume_notices:
+        policy = ResumeNotices(policy)
     result = run(AuraBrowser(args.task), BASELINE, full_view=args.profile == "full",
-                 policy=AuraPolicy(args.task), max_looks=args.max_looks)
+                 policy=policy, max_looks=args.max_looks)
     print(json.dumps(dict(operation="finish", scan_strategy=args.scan_strategy, result=result)), flush=True)
 
 

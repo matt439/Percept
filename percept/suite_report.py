@@ -73,6 +73,14 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         for key in ("treatment_reached", "first_read_step", "first_read_looks"):
             if evidence[key] != episode[key]:
                 raise ValueError("Reported milestone or reading disagrees with the saved task evidence")
+        condition = pair.get("recovery_condition")
+        if condition is None:
+            if summary.get("recovery_condition") is not None or episode.get("recovery") is not None:
+                raise ValueError("Recorded recovery condition is absent from the pair")
+        elif episode["fixture_qualified"] or episode.get("recovery") is not None:
+            from .recovery_evidence import recovery_evidence
+            if episode.get("recovery") != recovery_evidence(condition, task.id, trace, summary):
+                raise ValueError("Recovery checkpoint or interruption disagrees with the recorded evidence")
     except (KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError("Could not verify the saved task evaluation and citations") from error
     number = episode["first_read_step"]
@@ -89,9 +97,11 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
 def _condition(pair):
     profiles = {"full": "Full structured", "reference": "Foveated reference", "narrow": "Narrow field"}
     renderings = {"default": "Default text", "enlarged": "125% text"}
-    return " · ".join((renderings.get(pair["rendering"], pair["rendering"]),
-                       profiles.get(pair["profile"], pair["profile"]),
-                       pair["scan_strategy"].replace("-", " ")))
+    conditions = [renderings.get(pair["rendering"], pair["rendering"]),
+                  profiles.get(pair["profile"], pair["profile"]), pair["scan_strategy"].replace("-", " ")]
+    if pair.get("recovery_condition") is not None:
+        conditions.append({"uninterrupted": "Uninterrupted", "interrupted": "Interrupted"}[pair["recovery_condition"]])
+    return " · ".join(conditions)
 
 
 def _step_link(pair_number, side, number, count):
@@ -153,6 +163,14 @@ def _episode(episode, steps, pair_number, side, pair):
                     + _step_link(pair_number, side, count, count) + '</p>')
     else:
         rows.append('<p>Projected steps unavailable.</p>')
+    recovery = episode.get("recovery")
+    if recovery:
+        links = [_step_link(pair_number, side, recovery[key], count) + f' {label}' for key, label in (
+            ("checkpoint_step", "recovery checkpoint"), ("modal_step", "interruption shown"),
+            ("dismiss_step", "dismissal"), ("resume_step", "recovery search"))
+            if recovery[key] is not None]
+        if links:
+            rows.append('<p>' + ' · '.join(links) + '</p>')
     title = f"{side_label} · {escape(_condition(pair))}"
     timeline = "".join(_render_step(prefix, title, index, steps, pair_anchor) for index in range(count))
     return '<div>' + ''.join(rows) + '</div>', timeline
@@ -252,7 +270,9 @@ def _decisions(indexed_pairs):
             elif any(side.get("treatment_reached") is None for side in (pair["baseline"], pair["candidate_run"])):
                 result += " · Treatment opportunity unknown"
         links.append(f'<li><a href="#pair-{number}">{escape(_condition(pair))}</a> · {result}</li>')
-    return (f'<article><h3>{title} · {escape(first["rendering"])} text</h3>'
+    condition = first.get("recovery_condition")
+    qualifier = f' · {escape(condition)}' if condition else ''
+    return (f'<article><h3>{title} · {escape(first["rendering"])} text{qualifier}</h3>'
             f'<p>{escape(first["question"])}</p><p><strong>{advice}</strong></p>'
             f'<p>{current} / {proposed} · {escape(first["priority"])}</p><ul>{"".join(links)}</ul></article>')
 
@@ -295,6 +315,8 @@ def _check_authored_metadata(pair, adapter):
     if (pair["scan_strategy"] not in task.strategies or pair["profile"] not in task.profiles
             or pair["rendering"] not in task.renderings):
         raise ValueError("The reported condition is absent from the task definition")
+    if pair.get("recovery_condition") not in (None, "interrupted", "uninterrupted"):
+        raise ValueError("Unknown recovery condition")
 
 
 def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Path:
@@ -322,7 +344,8 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Pat
         sections.append(section)
         timelines.append(timeline)
         if pair["control"] is None:
-            groups[pair["task"], pair["candidate"], pair["rendering"]].append((number, pair))
+            groups[pair["task"], pair["candidate"], pair["rendering"], pair.get("recovery_condition")].append(
+                (number, pair))
         else:
             controls.append(f'<li><a href="#pair-{number}">{escape(pair["title"])} · '
                             f'{escape(_condition(pair))}</a> · {_control_result(pair)}</li>')

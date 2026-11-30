@@ -42,6 +42,8 @@ def argument_parser():
     parser.add_argument("--rendering", choices=renderings, default="default")
     parser.add_argument("--scan-strategy", choices=strategies, default="coverage")
     parser.add_argument("--max-looks", type=int)
+    parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted"),
+                        help="measure a gallery Restore search with or without a task interruption")
     parser.add_argument("--conformance", action="store_true", help="run the adapter conformance policy")
     parser.add_argument("--broken-fixture", action="store_true", help="omit the requested placement")
     return parser
@@ -192,6 +194,10 @@ def run_episode(args, *, on_ready=None):
             any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (output, *output.parents))):
         raise ValueError("Choose a fresh evidence directory outside AuraDream without directory links")
     task = TASKS[args.task]
+    condition = getattr(args, "recovery_condition", None)
+    if condition is not None and (args.task != "gallery-restore" or args.conformance
+                                  or condition not in ("uninterrupted", "interrupted")):
+        raise ValueError("--recovery-condition requires the deterministic gallery-restore task")
     for value, choices, label in ((args.layout, task.layouts, "layout"), (args.policy, task.profiles, "policy"),
                                   (args.rendering, task.renderings, "rendering"),
                                   (args.scan_strategy, task.strategies, "scan strategy")):
@@ -242,6 +248,8 @@ def run_episode(args, *, on_ready=None):
                            PERCEPT_SCRATCH=str(scratch))
                 if args.max_looks is not None:
                     env["PERCEPT_MAX_LOOKS"] = str(args.max_looks)
+                if condition is not None:
+                    env["PERCEPT_RECOVERY_CONDITION"] = condition
                 if args.conformance:
                     env["PERCEPT_CONFORMANCE"] = "1"
                 if on_ready:

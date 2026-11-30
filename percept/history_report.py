@@ -4,7 +4,10 @@ import json
 
 
 def _condition(row):
-    return " · ".join((row["task_title"], row["layout_label"], row["profile"], row["rendering"], row["scan_strategy"]))
+    labels = [row["task_title"], row["layout_label"], row["profile"], row["rendering"], row["scan_strategy"]]
+    if row.get("recovery_condition"):
+        labels.append(row["recovery_condition"])
+    return " · ".join(labels)
 
 
 def _link(href, label):

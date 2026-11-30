@@ -42,6 +42,11 @@ class SuiteCase:
     profile: str
     rendering: str
     strategy: str
+    recovery_condition: str | None = None
+
+    def __post_init__(self):
+        if self.recovery_condition not in (None, "uninterrupted", "interrupted"):
+            raise ValueError("Unknown recovery condition")
 
     @property
     def task(self):

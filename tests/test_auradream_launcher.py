@@ -6,10 +6,20 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from percept.auradream import RUNTIME_PATHS, _archive, _environment, _source_digest
+from percept.auradream import RUNTIME_PATHS, _archive, _environment, _source_digest, argument_parser, run_episode
 
 
 class AuraDreamLauncherTests(unittest.TestCase):
+    def test_recovery_condition_requires_an_ordinary_gallery_task(self):
+        with TemporaryDirectory() as tmp:
+            options = ["--auradream", tmp, "--output", str(Path(tmp).with_name("unused-fixture-output")),
+                       "--policy", "full", "--recovery-condition", "interrupted"]
+            for task_options in (["--task", "setup-recovery"], ["--task", "gallery-restore", "--conformance"]):
+                with self.subTest(task_options=task_options):
+                    args = argument_parser().parse_args([*options, *task_options])
+                    with self.assertRaisesRegex(ValueError, "deterministic gallery-restore"):
+                        run_episode(args)
+
     def test_archive_uses_pinned_bytes_and_measures_changes(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

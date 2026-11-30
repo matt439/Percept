@@ -44,7 +44,8 @@ class ApplicationAdapter:
                 "--layout", layout, "--rendering", spec.rendering]
         if self.accepts_revisions:
             args.extend(("--revision", revision))
-        for flag, value in (("--browser", browser), ("--max-looks", max_looks), ("--playwright", playwright)):
+        for flag, value in (("--browser", browser), ("--max-looks", max_looks), ("--playwright", playwright),
+                            ("--recovery-condition", spec.recovery_condition)):
             if value is not None:
                 args.extend((flag, str(value)))
         if omit_placement:
