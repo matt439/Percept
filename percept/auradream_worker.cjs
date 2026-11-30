@@ -13,7 +13,8 @@ const {RecoveryInterruption} = require('./recovery_interruption.cjs');
 const env = process.env;
 const task = env.PERCEPT_TASK;
 const gallery = task === 'gallery-restore';
-const target = gallery ? '#lb-restore' : '#prompt-note-undo';
+const selection = task === 'gallery-selection' ? require('./auradream_selection.cjs') : null;
+const target = selection ? '#btn-bin[aria-pressed="false"]' : gallery ? '#lb-restore' : '#prompt-note-undo';
 const original = 'Percept unsaved lighthouse sketch';
 const saved = 'Percept saved harbour drawing';
 const save = (name, data) => fs.writeFileSync(path.join(env.PERCEPT_OUTPUT, name),
@@ -147,11 +148,16 @@ async function runPolicy(page, hooks) {
       assert(++count <= 160 && raw.length <= 3500000, 'Exceeded fixture protocol limits');
       const req = JSON.parse(raw);
       if (req.operation === 'capture') {
+        if (hooks.timing) await hooks.timing.observe();
         current = await capture(page,target);
         reply(current);
       } else if (req.operation === 'click' || req.operation === 'scroll') {
         assert(current && Number.isFinite(req.x) && Number.isFinite(req.y)
           && req.x >= 0 && req.y >= 0 && req.x < current.width && req.y < current.height);
+        if (hooks.timing) {
+          assert.equal(req.operation,'click');
+          await hooks.timing.pointer();
+        }
         const fresh = await capture(page,target);
         if (!equal(current,fresh)) {
           current = fresh;
@@ -160,7 +166,7 @@ async function runPolicy(page, hooks) {
         }
         let moved = false;
         if (req.operation === 'click') {
-          const id = await controlAt(page,req);
+          const id = selection ? await selection.selectionControlAt(page,req) : await controlAt(page,req);
           await page.mouse.click(req.x,req.y);
           await hooks.click(id, {x:req.x,y:req.y,pointer_index:++pointerIndex});
         } else {
@@ -179,7 +185,7 @@ async function runPolicy(page, hooks) {
             moved = !equal(before,await offsets());
           } finally { await chain.dispose(); }
         }
-        await settle(page);
+        if (!hooks.timing) await settle(page);
         const next = await capture(page,target);
         reply({accepted:true,changed:!equal(next,current),moved,scene:next});
         current = next;
@@ -204,9 +210,10 @@ async function runPolicy(page, hooks) {
 }
 
 async function main() {
-  assert(gallery || task === 'setup-recovery');
+  assert(gallery || selection || task === 'setup-recovery');
   const layout = env.PERCEPT_LAYOUT, installed = env.PERCEPT_FIXTURE_LAYOUT || layout;
-  const allowed = gallery ? ['native', 'restore-first'] : ['native', 'undo-first', 'undo-beside-prompt'];
+  const allowed = selection ? ['native', 'bin-beside-heading'] :
+    gallery ? ['native', 'restore-first'] : ['native', 'undo-first', 'undo-beside-prompt'];
   assert(allowed.includes(layout) && allowed.includes(installed));
   const apiOrigin = new URL(env.PERCEPT_BASE_URL);
   assert.equal(apiOrigin.hostname,'127.0.0.1');
@@ -253,23 +260,32 @@ async function main() {
       const read = ['GET','HEAD','OPTIONS'].includes(req.method());
       if (actorRunning && !read && !(req.method() === 'POST' &&
           (url.pathname === '/api/prompt/measure' || /^\/api\/presets\/[^/]+\/validate$/.test(url.pathname)
-            || (gallery && url.pathname === '/api/images/restore')))) {
+            || ((gallery || selection) && url.pathname === '/api/images/restore')))) {
         unexpected.push({method:req.method(),path:url.pathname});
         return route.abort();
       }
       await route.continue();
     });
-    const fixture = gallery ? await prepareGallery(page,context) : await prepareSetup(page);
-    report.fixture = gallery ? {start:'one binned synthetic drawing',image_seed:fixture.image.seed}
+    const fixture = selection ? await selection.prepareSelection(page,context,{ready,inventory,request})
+      : gallery ? await prepareGallery(page,context) : await prepareSetup(page);
+    report.fixture = selection ? {start:'gallery with two binned drawings',requested:'Lighthouse',other:'Harbour',
+      requested_seed:fixture.image.seed,other_seed:fixture.other.seed}
+      : gallery ? {start:'one binned synthetic drawing',image_seed:fixture.image.seed}
       : {start:'one selected saved setup',original_seed:49,saved_seed:17};
     if (widthExperiment) {
       const rendered = await renderGallery(page, env.PERCEPT_RENDERING, width);
       typeStyle = rendered.style;
       report.rendering = rendered.proof;
     } else {
-      report.rendering = await measureRendering(page,gallery ? target : '#setups-restore',env.PERCEPT_RENDERING);
+      report.rendering = await measureRendering(page,gallery || selection ? target : '#setups-restore',env.PERCEPT_RENDERING);
     }
-    if (gallery) {
+    if (selection) {
+      save('suite-start.json',await capture(page,target));
+      ({style,treatment:report.treatment} = await selection.measureEntry(page,layout,installed,fixture));
+      report.selection_probe = fixture.probe;
+      report.milestones.wrong_image_rejected = fixture.wrong_image_rejected;
+      report.milestones.fixed_native_restore = fixture.fixed_native_restore;
+    } else if (gallery) {
       save('suite-start.json',await capture(page,target));
       const before = await rect(page,target);
       style = await applyPlacement(page,target,before,installed);
@@ -303,12 +319,22 @@ async function main() {
           && equal(placement, report.treatment);
       });
     }
+    let timing, timingStart;
+    if (env.PERCEPT_RECOVERY_TIMING) {
+      assert(gallery && layout === 'native' && !recovery && !widthExperiment && env.PERCEPT_POLICY === 'reference');
+      timingStart = await inventory(context);
+      timing = await require('./timing_app.cjs').installLifetime(page, JSON.parse(env.PERCEPT_RECOVERY_TIMING));
+    }
     actorRunning = true;
     report.policy = await runPolicy(page,{
+      timing,
       async click(id, point) {
         if (recovery) await recovery.afterClick();
-        if (gallery && id === 'lb-restore') {
-          await page.waitForFunction(() => !els.lightbox.open || !lbList[lbIndex]?.binned_at);
+        if (selection) {
+          await selection.selectionClick(page,fixture,id,point,witnesses);
+        } else if (gallery && id === 'lb-restore') {
+          if (timing) await timing.waitForRestore();
+          else await page.waitForFunction(() => !els.lightbox.open || !lbList[lbIndex]?.binned_at);
           if (await sameGallery()) witnesses.image_restored ??= point;
         } else if (!gallery && id === 'setups-restore') {
           await page.waitForFunction(() => !setupsPending);
@@ -325,17 +351,24 @@ async function main() {
       },
       async evaluate(claim) {
         const queue_untouched = (await jobList()).length === 0;
-        const checks = gallery ? {image_restored:!!witnesses.image_restored && await sameGallery()}
+        const checks = selection ? {...await selection.selectionEvaluate(context,fixture,witnesses,inventory), queue_untouched}
+          : gallery ? {image_restored:!!witnesses.image_restored && await sameGallery()}
           : {setup_loaded:!!witnesses.setup_loaded, composer_restored:!!witnesses.composer_restored && await sameDraft(),
               queue_untouched};
         return {...checks,verified_success:claim && queue_untouched && !unexpected.length && Object.values(checks).every(Boolean)};
       },
     });
+    if (timing) {
+      report.recovery_timing = {...await timing.finish(), original:fixture.original, start:timingStart,
+        final_inventory:await inventory(context), final_jobs:await jobList()};
+    }
     report.milestones.no_persistent_write_requested = !unexpected.length;
     report.unexpected_write_requests = unexpected;
     const styles = [style, typeStyle].filter(Boolean);
     for (const handle of styles) await handle.evaluate(el => el.remove());
     report.cleanup.controls_restored = (await Promise.all(styles.map(handle => handle.evaluate(el => !el.isConnected)))).every(Boolean);
+    if (selection) report.cleanup.controls_restored &&= await selection.cleanupSelection(page);
+    if (timing) report.cleanup.controls_restored &&= report.recovery_timing.removed === true;
     report.completed = true;
   } finally {
     if (context) { await context.close(); report.cleanup.contexts_closed = true; }
@@ -344,6 +377,7 @@ async function main() {
     save('summary.json',report);
   }
   return report.treatment.qualified && report.rendering.qualified && report.milestones.no_persistent_write_requested
+    && (!selection || (report.milestones.wrong_image_rejected && report.milestones.fixed_native_restore && report.cleanup.controls_restored))
     && (layout !== 'undo-beside-prompt' || report.milestones.ordinary_undo_verified);
 }
 

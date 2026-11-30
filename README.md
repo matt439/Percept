@@ -51,6 +51,17 @@ python -m percept.suite run --app auradream --auradream C:\Projects\AuraDream --
 
 Open `artifacts/aura-layouts/replay/index.html` for the paired outcomes and cited steps. The [adapter guide](docs/ADAPTERS.md) covers local dependencies, trusted fixture hooks, and how a new application supplies its task evidence.
 
+## Compare recovery after a wrong turn
+
+The DeckLab comparison starts with a mistyped Commander query and an empty result list. It asks where to put the correction cue and checks which card the policy selects. The AuraDream comparison starts in the gallery with two images in the bin. It asks where to put the bin entry and checks that the requested image returns while the other stays binned.
+
+```powershell
+python -m percept.suite preview --scenario commander-correction
+python -m percept.suite preview --app auradream --scenario gallery-selection
+```
+
+To measure either comparison, use the same scenario with `suite run` and the checkout, fixture Python and output arguments for its application above. The [validation record](docs/VALIDATION.md#recovery-after-a-wrong-turn) gives the design decisions and replay steps. Separate commands compare [timed and persistent Restore](docs/RECOVERY_TIMING.md) and [Undo and Commander entry under unfamiliar searches](docs/HELD_BACK_SEARCH.md).
+
 ## Compare recovery after an interruption
 
 Where should Undo or Restore appear when a user returns to a task? Run `python -m percept.recovery preview` to see the ten layout pairs for DeckLab and AuraDream. The [experiment instructions](docs/RECOVERY.md#reproduce-the-experiment) show how to run both apps and open the offline brief at the step where each policy resumed or found recovery.

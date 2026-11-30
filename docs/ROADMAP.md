@@ -16,16 +16,16 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-Milestones 1–15 are complete. The first seven delivered the comparison, replay and revision-history tools. The next eight used those tools to test layout, rendering and input decisions. **Start with milestone 16.** It asks where to place guidance that helps a policy correct an unsuccessful Commander search. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input decisions](VALIDATION.md#viewing-and-input-conditions)
+Milestones 1–19 are complete. The first seven delivered the comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. **Start with milestone 20.** It combines saved Undo comparisons to show which of three designs meets a developer's stated priority. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn)
 
 | Stage | Milestones | What the developer can decide |
 | --- | --- | --- |
 | [Resolve open layout choices](#resolve-open-layout-choices) | 8–11, complete | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
 | [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15, complete | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
-| [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19 | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
+| [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19, complete | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
 | [Use the evidence in development](#use-the-evidence-in-development) | 20–22 | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
 
-Milestones 16–22 remain open. The numbers give a recommended order. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Record measured results in [Validation notes](VALIDATION.md) as work lands.
+Milestones 20–22 remain open. Begin with the saved Undo comparisons for milestone 20. Record measured results in [Validation notes](VALIDATION.md) as work lands.
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
@@ -97,11 +97,15 @@ Start both fixtures with the same mistyped search and empty result set. Compare 
 
 First qualify correcting previously entered text through bounded input on an observed, focused field. Trace the no-match response, acquisition of the guidance, corrected query and intended selection. Check that a different card or an uncorrected query cannot satisfy completion and that the editor remains unsaved. Distinguish failure to read the cue from reading it and repeating the same query.
 
+**Measured decision.** Keep the correction cue below the empty results for the reference search at default text. Both layouts supported selection in the full structured control. [Focused editing, controls and replay steps](VALIDATION.md#correcting-a-commander-search)
+
 #### 17. Restore the right image from the gallery
 
 The existing AuraDream task starts inside the lightbox on the intended binned image. Start this task in the gallery, with two distinguishable synthetic images in the bin and observable text identifying the requested one. Compare native bin entry with moving that entry beside the gallery heading. Fix Restore at its native location throughout. [Existing start and evaluator](../percept/auradream_tasks.py)
 
 Verify the entry placement and cite the route into the bin, the observed identifying text and the Restore input. Pass only when the requested image returns and the other stays binned. Exercise the evaluator with a wrong-image restoration. Show where a search lost the path and retain the lightbox-start comparison as a separate diagnostic.
+
+**Measured decision.** Moving Bin beside the heading saved the reference search two looks finding the entry. Neither placement produced an unassisted restoration. A separate guided control read the requested caption and restored the correct image on both layouts. [Gallery route, controls and replay steps](VALIDATION.md#finding-a-requested-image-from-the-gallery)
 
 #### 18. Decide whether recovery feedback should persist
 
@@ -109,11 +113,15 @@ Build a controlled scene where an otherwise identical recovery cue either expire
 
 Probe immediately before, at and after expiry, including a delayed first look and an unchanged repeat. Separate a cue that expired before acquisition, one read while actionable, and a late click with no effect. Carry one verified timing condition into a disposable app task. Favor persistence if it preserves a verified recovery the timed cue loses under the declared schedule. Report the schedule with the decision.
 
+**Measured decision.** Persist native Restore for a gallery return at 2001 ms. At 1998 ms both lifetimes allowed recovery. [Clock boundaries and gallery outcomes](VALIDATION.md#timing-the-recovery-cue)
+
 #### 19. Check whether a design choice survives unfamiliar searches
 
 Transfer the benchmark's cue-following policy to an app task, including its switch back to a sweep after an unproductive look. Freeze it alongside the existing searches. Before opening held-back fixtures, declare which outcome should survive a change in starting fixation, one paraphrase of the task, or one distractor. Vary one factor per comparison. [Existing searches and held-back benchmark](VALIDATION.md#perception-and-navigation-benchmark)
 
 Use one recovery decision and one guidance or selection decision. Preserve all conditions, including policies that never reach the changed layout. Publish predicted and observed outcomes, citations for disagreements and any narrower scope the design advice now needs. If a policy is revised after a miss, assess the revision on a fresh held-back case.
+
+**Measured decision.** Sixteen of 18 held-back pairs repeated the observed baseline outcomes. A corner start prevented both earlier successful Undo searches from reaching Apply. Only the native entry supported Commander selection under the outward search. [Frozen predictions, observed outcomes and replays](VALIDATION.md#testing-a-placement-under-unfamiliar-searches)
 
 ### Use the evidence in development
 

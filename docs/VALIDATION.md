@@ -584,6 +584,58 @@ The runs used Chrome 158.0.8127.37 and Playwright 1.65.0 with DeckLab `f2ec34ac8
 
 Each of the four new reports opened as a renamed standalone file in offline Chrome at 390 and 1280 CSS px. All 2,793 links resolved. Across the four files, 163 cited steps resolved and 950 displayed steps matched their 134 source traces. The reports made zero off-file requests. The AuraDream and Commander keyboard reports also rebuilt byte-for-byte from saved evidence. The offline validator passed 83 contract checks, the unit suite passed 231 tests and all six synthetic demo episodes verified recovery. These outcomes describe the declared deterministic policies in local fixtures.
 
+## Recovery after a wrong turn
+
+These comparisons ask whether a layout still supports the task after an unsuccessful search, a competing choice or a delay. The held-back experiment checks how far two earlier placement decisions extend when the policy has to find a different route. Each result applies to its declared start, policy and budgets.
+
+### Correcting a Commander search
+
+Both DeckLab fixtures start with `Marwym` in the focused search field and no results. They display the same correction cue, `Try Marwyn`. The comparison moves the cue from below the results to beside the field. The evaluator checks the query received by the fixture, the card actually opened and the unsaved editor.
+
+**Keep the cue below the empty results for this reference search.** At step 14 the policy read the empty response and the cue together after 13 paid looks. It reacquired the focused field, selected its text at step 40, entered `Marwyn` at step 41 and opened **Marwyn, the Nurturer** at step 43. Beside the field, the same policy read the empty response at step 14 but used all 40 looks without reading the cue or correcting the query. The paired first-reading difference is unset. The full structured control selected the intended card at step 3 on both layouts.
+
+Run `python -m percept.suite run --scenario commander-correction --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --jobs 2 --output artifacts\commander-correction` with a fresh output directory. In the measured `artifacts/m16-commander-correction-release-01/replay/index.html`, compare `#pair-2-baseline-14` and `#pair-2-candidate-14`, then inspect the successful selection at `#pair-2-baseline-43` and the other episode's stop at `#pair-2-candidate-41`.
+
+All four fixtures qualified. The cue moved 257 CSS px right and 157 CSS px up at 393 × 852. Each run first qualified bounded native editing in a controlled scene, then exercised an unchanged typo, a wrong-card selection and a correct selection in disposable editors. An additional full structured run completed the task even when the fixture deliberately omitted the requested move. Qualification rejected that run.
+
+### Finding a requested image from the gallery
+
+Both AuraDream fixtures start in the gallery. The recycle bin contains two synthetic images, labelled Lighthouse and Harbour in both layouts. The policy must enter the bin, identify Lighthouse, open it and activate the native Restore button. The evaluator checks the identity of the image returned and the image left in the bin.
+
+**Moving Bin beside the gallery heading helped the reference policy enter the bin, but gave no reason to move it for end-to-end restoration.** The reference policy entered at step 5 on native (four looks) and step 3 beside the heading (two looks). Both runs ended at step 42 after 40 looks without acquiring Lighthouse. Both full structured runs omitted Bin within their 32-region projection limit and ended at step 41 without reading it. The reference first-reading difference is −2 looks and the full structured difference is unset.
+
+In the separate reference thumbnail sweep, the policy read Lighthouse and opened the right lightbox at steps 34 and 32, then exhausted its budget before Restore on both layouts. A positive control added one prescribed look at the known native Restore location after opening Lighthouse. The control restored the requested image at steps 36 and 34, with Harbour still binned. In a separate diagnostic starting with the lightbox already open, the ordinary reference search recovered with native Restore after 14 looks. All eight gallery-start episodes also exercised a real wrong-image restoration, which the evaluator rejected.
+
+```powershell
+python -m percept.suite run --app auradream --scenario gallery-selection --scenario gallery-thumbnail-sweep --scenario gallery-route-control --auradream C:\Projects\AuraDream --fixture-python C:\Projects\AuraDream\.venv\Scripts\python.exe --playwright C:\Projects\DeckLab\decklab\ui_review\node_modules\playwright-core --jobs 3 --output artifacts\gallery-repeat
+```
+
+In `artifacts/indirect-gallery-02/replay/index.html`, compare entry at `#pair-2-baseline-5` and `#pair-2-candidate-3`, the thumbnail reading at `#pair-3-baseline-34`, and the guided Restore at `#pair-4-candidate-34`. Both placements used the same synthetic captions over the native thumbnails. To make room for Bin beside the heading, the View control shifted 52 CSS px to the right and remained clickable. Restore stayed fixed. The first run had an unmatched reference pair because AuraDream showed different host disk space. Fixing that one status value at 512.0 GiB in the disposable fixture produced eight byte-identical pre-placement captures in the qualified repeat.
+
+### Timing the recovery cue
+
+The timed and persistent controls appear at virtual time zero. The timed control expires at 2000 ms. The browser clock advances separately for observation and pointer delivery, so the experiment can distinguish a cue that expired before the policy read it from a click that arrived after expiry. [Clock schedules and reproduction command](RECOVERY_TIMING.md)
+
+**Keep Restore available until used when the gallery must support the delayed return.** With the first observation at 1998 ms, the AuraDream reference search read Restore after 14 paid looks and the 1999 ms click returned the image under both lifetimes. With observation delayed to 2001 ms, the timed run ended at step 41 after 40 looks without reading Restore. The persistent run still read it after 14 looks and restored the image at 2002 ms. The paired first-reading difference is unset. In `artifacts/indirect-timing-release/index.html`, compare `#component-2-run-3-41` with `#component-2-run-4-15`.
+
+In the controlled scene, the policy read Undo at 1999 ms, but when its click arrived at exactly 2000 ms the backdrop received it and the temporary edit remained. Open `#component-1-run-7-2` for the `no_effect` receipt. All 12 scene episodes, six independent point probes and four fresh application fixtures qualified. Repeating the delayed scene reproduced its state and projected trace. The 14 looks in the gallery all took place at one virtual clock reading. They measure search effort within that schedule.
+
+### Testing a placement under unfamiliar searches
+
+The two DeckLab decisions are whether to raise Undo and whether to move **Build from my cards** beside the heading. The outcomes of interest are restoring the original editor and selecting Marwyn, respectively. Each is tested under outward, top-to-bottom and cue-following searches. Starting fixation, task wording and an on-screen distractor each vary in a separate comparison with the original conditions.
+
+**Keep native Undo for outward recovery and raised Undo for top-to-bottom recovery from the centered start.** The paraphrase and the additional distractor preserved that split. From the corner starting point, all six episodes used 40 looks and ended at step 41 before Apply. The cue-following policy also missed Apply in the other three conditions. In `artifacts/heldback-search-release/reviewed-replay/index.html`, open the opposing recoveries at `#pair-1-baseline-17` and `#pair-2-candidate-36`, and the corner-start miss at `#pair-4-baseline-41`. [Frozen predictions and reproduction commands](HELD_BACK_SEARCH.md)
+
+**Keep the native Build entry to preserve Commander selection for the outward search.** Only that layout and search selected Marwyn across all four conditions. With the corner start, the moved entry did open Build at step 12, but the search stopped before opening the Commander sheet. Compare `#pair-16-candidate-12` with the verified native selection at `#pair-16-baseline-17`. Neither placement established a selection with the other two searches. The cue-following policy's switch back to a sweep appears at `#pair-24-candidate-2`.
+
+All 24 pairs qualified. Ten matched the outcome predicted for both layouts, including seven of the 18 pairs under held-back conditions. Compared with the *observed* baseline, 16 of those 18 pairs repeated both layouts' outcomes, including cases where neither layout succeeded. Only the corner-start outward and top-to-bottom Undo outcomes changed. The top-to-bottom strategy sweeps at Undo or Build and uses outward coverage for other stages. Reapplying the checkout's policies to the 48 saved traces reproduced all 1,883 actions and the recorded explanations for choosing where to look.
+
+### Verification of the indirect-route experiments
+
+The four final reports opened as renamed standalone files in offline Chrome at 390 and 1280 CSS px. All 7,550 links resolved. All 2,422 displayed steps matched their 76 source timelines, with 307 distinct cited steps and 220 checked annotations. The reports made zero off-file requests. A fresh Commander correction run reproduced all 93 projected steps and its HTML byte-for-byte. Repeating the timing comparison from a separate source copy reproduced its decision, all 122 projected steps and its HTML byte-for-byte.
+
+Five earlier layout pairs across DeckLab and AuraDream reproduced all 328 projected steps and the six verified successes and four expected misses. All ten fixtures cleaned up. Nine existing benchmark components reproduced 135 traces and 751 steps. All five previous Commander keyboard cases reproduced their 114 projected steps and outcomes. Three private event sequences differed in the relative order of adjacent close and key-up events, with the same target and effect. Both adapters passed conformance checks, including cleanup after interrupting a live AuraDream fixture. The offline validator passed 86 contract checks, the unit suite passed 285 tests and all six synthetic episodes verified recovery. These are engineering measurements from the pinned fixtures and deterministic policies.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

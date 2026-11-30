@@ -51,7 +51,8 @@ adapter = ApplicationAdapter(
     primary=auradream_tasks.PRIMARY_SCENARIOS,
     fixture_files=("auradream.py", "auradream_server.py", "auradream*.cjs"),
     policy_files=("auradream_policy.py", "auradream_tasks.py", "browser_policy.py"),
-    evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py"),
+    evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py",
+                     "auradream_selection_evidence.py", "auradream_selection_fixture.py", "auradream_viewport.py"),
     accepts_revisions=True, accepts_look_limit=True, accepts_playwright=True,
 )
 ```
@@ -59,6 +60,8 @@ adapter = ApplicationAdapter(
 For each task, specify the starting state, policy-facing goal, placements, action types, supported conditions and independent completion checks. The task's `evidence(trace, evaluation, summary)` function returns milestones and their one-based trace steps, whether the policy reached the changed screen, and when it first acquired the target. Set `treatment_at_start=True` if the placement is already different in the policy's first view. The runner then matches the measured scene before treatment and the initial fixation and budgets. A scenario picks one candidate from the task's layouts. Include it in the app's `SCENARIOS` catalog to make it available to `list`, `preview` and `run`. [Task and scenario types](../percept/suite_types.py) · [Worked AuraDream tasks](../percept/auradream_tasks.py)
 
 ## Read the evidence
+
+A task can supply `fixture_evidence(summary, episode_directory)` to recheck its private measurements during qualification and replay. For Commander correction, this verifies the focused-edit scene, the cue geometry and the correct-card, wrong-card and unchanged-query controls. Its separate task evaluator checks what happened in the policy's own episode. [Worked fixture checks](../percept/commander_correction_checks.py)
 
 The matrix checks that both fixtures started under matched conditions and that the intended placement occurred. Inspect fixture qualification before interpreting the policy verdict. An unchanged placement in the deliberately broken DeckLab control fails qualification even when its policy completes. If either policy missed the target, the paired difference in looks to first reading is unknown. [Authoring controls](VALIDATION.md#authoring-a-comparison)
 

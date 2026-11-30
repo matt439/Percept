@@ -94,13 +94,15 @@ def _fixture_intact(envelope, case, directory, spec, revision):
     image = any(p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") for p in directory.rglob("*") if p.is_file())
     milestones = case["milestones"]
     required = {"no_persistent_write_requested": True, **spec.task.fixture_checks}
+    check_fixture = getattr(spec.task, "fixture_evidence", None)
     return (envelope["completed"] is True and case["completed"] is True and envelope["interrupted"] is False
             and source["pinned_archive_commit"] == revision and bool(re.fullmatch("[0-9a-f]{64}", source["digest"]))
             and envelope["source_changed_during_run"] is False
             and all(cleanup[key] is True for key in ("complete", "browsers_closed", "fixture_temporary_data_removed"))
             and all(case["cleanup"][key] is True for key in ("browser_closed", "contexts_closed", "controls_restored"))
             and all(type(milestones.get(key)) is type(value) and milestones[key] == value
-                    for key, value in required.items()) and not image)
+                    for key, value in required.items()) and not image
+            and (check_fixture is None or check_fixture(case, directory)))
 
 
 def _treatment(case, layout, native):

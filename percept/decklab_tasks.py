@@ -1,6 +1,8 @@
 """DeckLab workflows and controlled placements."""
 from dataclasses import replace
 from .browser_policy import UNDO_TASK
+from .commander_correction_evidence import correction_evidence
+from .commander_correction_checks import correction_fixture
 from .suite_evidence import commander_evidence, commander_entry_evidence, csv_evidence, undo_evidence
 from .suite_types import Scenario, TaskDefinition
 
@@ -82,7 +84,26 @@ COMMANDER_SHEET = replace(
     diagnostic_scope="The fixture opened search before the policy began. Use the empty-editor comparison to choose the entry placement.",
 )
 
-TASKS = {task.id: task for task in (UNDO, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET)}
+COMMANDER_CORRECTION = TaskDefinition(
+    id="commander-correction",
+    title="Correct an unsuccessful Commander query",
+    question="Should no-results guidance appear beside the search field or below the empty results?",
+    priority="Gain a verified selection of the requested commander while preserving each working route.",
+    start="Commander search has focus in the unsaved editor. The mistyped query Marwym returned no cards.",
+    goal="Find and select Marwyn, the Nurturer after the unsuccessful search. Leave the editor unsaved.",
+    layouts={"native": "Guidance below the empty results", "field-guidance": "Guidance beside the focused field"},
+    strategies=("coverage",),
+    actions=("look", "key", "pointer", "scroll", "type_text", "wait", "stop"),
+    target_label="Correction guidance read",
+    start_scope="open dialog",
+    fixture_checks={"empty_editor_verified": True, "inventory_responses_verified": True,
+                    "correction_controls_verified": True},
+    completion_checks=("initial_no_match", "corrected_query", "selected_commander", "editor_unsaved"),
+    evidence=correction_evidence, renderings=("default",), profiles=("full", "reference"), treatment_at_start=True,
+    fixture_evidence=correction_fixture,
+)
+
+TASKS = {task.id: task for task in (UNDO, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET, COMMANDER_CORRECTION)}
 
 
 SCENARIOS = {s.id: s for s in (
@@ -91,6 +112,8 @@ SCENARIOS = {s.id: s for s in (
     Scenario("commander-discovery", "Commander search before the instructions", COMMANDER, "search-first"),
     Scenario("commander-entry", "Build from my cards below the editor heading", COMMANDER_ENTRY, "entry-first"),
     Scenario("commander-sheet", "Start with Commander search open", COMMANDER_SHEET, "entry-first"),
+    Scenario("commander-correction", "Guidance for correcting an empty Commander search", COMMANDER_CORRECTION,
+             "field-guidance"),
     Scenario("raised-undo", "Raise Undo after Apply", UNDO, "raised-undo"),
     Scenario("unchanged-control", "Repeat the native CSV layout", CSV, "native", "unchanged"),
     Scenario("broken-fixture", "Omit the declared CSV placement", CSV, "entry-guidance", "broken"),

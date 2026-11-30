@@ -59,7 +59,7 @@ Every action has a unique `action_id` and the latest `view_id`.
 | `pointer` | Click or hover at a viewport point within a currently observed region with the corresponding permission. Optional ref must match that region. |
 | `scroll` | Send bounded scroll deltas at a point within a currently observed region. The next capture must reflect the actual scroll container and viewport. |
 | `key` | Send an allowlisted chord that is permitted in the current view. No browser Find, developer tools, address-bar commands or arbitrary shortcuts. |
-| `type_text` | Type into a field that is already focused and whose focus is observed. It cannot focus a hidden field. |
+| `type_text` | Type into the currently observed, focused field. The Commander correction fixture also offers the existing `Control+A` key chord on that field. The selection and the subsequent insertion each consume one action. |
 | `back` | Ordinary browser-history back within the isolated test environment; no arbitrary destination URL. |
 | `wait` | Wait at most 2 seconds per action and within the persona's total wait allowance. |
 | `stop` | Report completion, abandonment or confusion, with bounded scalar answers and references to previously observed evidence. This is not the evaluator's verdict. |

@@ -43,6 +43,9 @@ PASS peripheral-only region cannot be clicked
 PASS observed region without permission
 PASS reference and point must agree
 PASS observed focused text field
+PASS select contents of observed focused field
+PASS select all requires an editable focus target
+PASS cannot advertise select all on a button
 PASS unfocused text entry
 PASS traversal without an observed focus ring
 PASS hidden activation cannot be advertised
@@ -86,4 +89,4 @@ PASS evicted evidence cannot be cited from trace
 PASS retained evidence validated against receipt
 PASS memory cannot invent past receipt
 
-83 checks passed. Contract validation only; no browser, persona trial or human study ran.
+86 checks passed. Contract validation only; no browser, persona trial or human study ran.

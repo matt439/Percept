@@ -4,14 +4,15 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- [ ] **Recover from an unsuccessful Commander query.** Qualify correcting text in an observed, focused field. Compare guidance beside the field with the same guidance below the empty results, then verify selection of the intended card. [Milestone 16 and acceptance checks](docs/ROADMAP.md#16-recover-from-an-unsuccessful-commander-query)
+- [ ] **Choose among three Undo placements.** Use the saved native, raised and row-adjacent comparisons to show which design preserves outward recovery and what each misses when both search paths are required. [Milestone 20 and acceptance checks](docs/ROADMAP.md#20-choose-among-three-designs-from-their-saved-comparisons)
 
 ## Next
 
-- [Test longer and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) with the requested gallery image, expiring recovery feedback and unfamiliar searches in milestones 17–19.
-- [Use the evidence in development](docs/ROADMAP.md#use-the-evidence-in-development) in milestones 20–22. The three-design Undo brief can start from saved comparisons. External adapter authoring and release review each have a separate demonstration.
+- [Author a comparison from another application's checkout](docs/ROADMAP.md#21-author-a-comparison-from-another-applications-checkout) and [review a revision against required paths](docs/ROADMAP.md#22-review-a-revision-against-the-paths-a-release-must-preserve). Each has a separate local demonstration.
 
 ## Completed
+
+- **Test longer and less direct routes.** Guidance below empty Commander results preserved the reference selection. Moving AuraDream’s Bin entry saved two looks but gained no unassisted restoration. Persistent Restore preserved a delayed recovery. Across 18 held-back comparisons, the two corner-start Undo searches lost their earlier recoveries before Apply. [Decisions, controls and offline replays](docs/VALIDATION.md#recovery-after-a-wrong-turn)
 
 - **Qualify four viewing and input conditions.** The overlay experiments distinguished unreadable labels from intercepted clicks. Stronger contrast restored a supported DeckLab answer. AuraDream's quicker Restore placement changed with width and text size. The Commander keyboard comparison traced the route back to Build under both focus orders and tested activation with its indicator covered. [Decisions, controls and offline replays](docs/VALIDATION.md#viewing-and-input-conditions)
 

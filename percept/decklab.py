@@ -26,6 +26,7 @@ LAYOUTS = {
     "commander-entry": ("native", "entry-first"),
     "commander-sheet": ("native", "entry-first"),
     "commander-keyboard": ("native", "search-on-open", "obscured"),
+    "commander-correction": ("native", "field-guidance"),
 }
 PLACEMENT_HOOKS = {
     "status-contrast": "status_contrast.cjs",
@@ -34,6 +35,7 @@ PLACEMENT_HOOKS = {
     "commander-entry": "commander_treatment.cjs",
     "commander-sheet": "commander_treatment.cjs",
     "commander-keyboard": "commander_keyboard_worker.cjs",
+    "commander-correction": "commander_correction.cjs",
 }
 
 
@@ -46,8 +48,10 @@ def main():
     parser.add_argument("--policy", choices=("full", "reference", "narrow"), help="run observation-only policy rather than scripted baseline")
     parser.add_argument("--task", choices=LAYOUTS, default="marwyn",
                         help="select a disposable fixture workflow")
-    parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
+    parser.add_argument("--scan-strategy", choices=(*SCAN_STRATEGIES, "cue-following"), default="coverage",
                         help="choose the scan order for a Marwyn policy run")
+    parser.add_argument("--search-case", choices=("baseline", "fixation", "paraphrase", "distractor"),
+                        help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--layout", default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     parser.add_argument("--broken-fixture", action="store_true",
@@ -79,12 +83,20 @@ def main():
         parser.error("--omit-resume-placement requires --recovery-condition apply-point")
     if args.broken_fixture and args.layout == "native":
         parser.error("--broken-fixture requires a non-native layout to omit")
-    if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
+    if args.search_case and (args.task not in ("marwyn", "commander-entry") or args.policy != "reference"
+                             or args.rendering != "default" or args.recovery_condition or settings
+                             or args.broken_fixture or args.conformance):
+        parser.error("Search cases require the deterministic reference Marwyn or Commander entry task at default text")
+    if args.scan_strategy == "cue-following" and not args.search_case:
+        parser.error("The cue-following app strategy requires --search-case")
+    if not args.search_case and args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task in ("commander-discovery", "commander-entry", "commander-sheet") and not args.policy:
         parser.error("Commander discovery requires a --policy profile")
     if args.task == "commander-keyboard" and (args.policy not in ("full", "reference") or args.rendering != "default"):
         parser.error("Commander keyboard recovery requires --policy full or reference at default rendering")
+    if args.task == "commander-correction" and (args.policy not in ("full", "reference") or args.rendering != "default"):
+        parser.error("Commander query correction requires --policy full or reference at default rendering")
     if settings and (args.task != "marwyn" or not args.policy or args.scan_strategy != "coverage"):
         parser.error("The LLM policy uses the marwyn Undo task with a --policy profile")
     source, output = args.decklab.resolve(), args.output.absolute()
@@ -94,6 +106,13 @@ def main():
         parser.error("Evidence directory is not empty")
     if any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (output, *output.parents)):
         parser.error("Choose an evidence directory without symlinks or junctions")
+
+    focused_edit = None
+    if args.task == "commander-correction":
+        from .focused_edit import qualify
+        focused_edit = qualify(source, browser=args.browser)
+        if focused_edit.get("qualified") is not True:
+            parser.error("Focused query replacement failed in the controlled scene")
 
     # Read tracked source from the exact commit, never from the worktree.
     with TemporaryDirectory(prefix="percept-pinned-") as tmp:
@@ -116,6 +135,8 @@ def main():
                 parser.error(f"Local {name} does not match the pinned lockfile")
             shutil.copytree(local, dir_worker / "node_modules" / name)
         shutil.copy2(WORKER, dir_worker / f"{SUITE}.js")
+        if args.search_case:
+            shutil.copy2(WORKER.with_name("heldback_distractor.cjs"), dir_worker)
         if args.recovery_condition:
             shutil.copy2(WORKER.with_name("recovery_interruption.cjs"), dir_worker)
         if hook := PLACEMENT_HOOKS.get(args.task):
@@ -166,6 +187,10 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
+        if args.search_case:
+            env["PERCEPT_SEARCH_CASE"] = args.search_case
+        else:
+            env.pop("PERCEPT_SEARCH_CASE", None)
         env["PERCEPT_CONFORMANCE"] = "1" if args.conformance else "0"
         if args.recovery_condition:
             env["PERCEPT_RECOVERY_CONDITION"] = args.recovery_condition
@@ -195,6 +220,10 @@ raise SystemExit(0 if qualified else 1)
                 env["PYTHONPATH"] = purelib
         result = subprocess.run([interpreter, "-c", bridge, str(output), args.browser or "", PIN, str(fixture_timeout)],
                                 cwd=snapshot, env=env, check=False)
+        if focused_edit is not None and output.is_dir():
+            with (output / "focused-edit.json").open("x", encoding="utf-8") as proof:
+                json.dump(focused_edit, proof, indent=2)
+                proof.write("\n")
     return result.returncode
 
 

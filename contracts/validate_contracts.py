@@ -54,6 +54,9 @@ def check_view(view: dict, persona: dict) -> None:
         raise ContractError('focus_must_match_observed_ring')
     if not ring_refs and set(view['allowed_key_chords']) & {'Enter', 'Space'}:
         raise ContractError('activation_requires_observed_focus')
+    if 'Control+A' in view['allowed_key_chords'] and not any(
+            r['ref'] == view['focus_ref'] and r['can_type_if_focused'] for r in rows):
+        raise ContractError('select_all_requires_observed_field')
     if not in_viewport(view['fixation_css_px'], view):
         raise ContractError('fixation_outside_viewport')
     sensor = persona['enforced_sensor']
@@ -151,8 +154,9 @@ def check_action(action: dict, view: dict, persona: dict, *, used_action_ids=fro
     elif kind == 'key':
         if action['chord'] not in view['allowed_key_chords']:
             raise ContractError('key_not_allowed_in_view')
-        if action['chord'] == 'Control+A' and view['focus_ref'] is None:
-            raise ContractError('select_all_requires_observed_focus')
+        if action['chord'] == 'Control+A' and not any(r['ref'] == view['focus_ref']
+                and r['can_type_if_focused'] and 'focus_ring' in r['visible_cues'] for r in view['observed_regions']):
+            raise ContractError('select_all_requires_observed_field')
     elif kind == 'type_text':
         focused = next((r for r in view['observed_regions'] if r['ref'] == view['focus_ref']), None)
         if focused is None or not focused['can_type_if_focused'] or 'focus_ring' not in focused['visible_cues']:
@@ -324,6 +328,12 @@ def self_test() -> int:
     base={k:a[k] for k in ('schema_version','kind','action_id','view_id')}
     typed={**base,'type':'type_text','text':'Temporary starter'}
     ok('observed focused text field',lambda:check_action(typed,v,p))
+    select_all={**base,'type':'key','chord':'Control+A'}
+    ok('select contents of observed focused field',lambda:check_action(select_all,v,p))
+    button_focus=copy.deepcopy(v)
+    button_focus['observed_regions'][0]['can_type_if_focused']=False
+    rejects('select all requires an editable focus target',lambda:check_action(select_all,button_focus,p))
+    rejects('cannot advertise select all on a button',lambda:check_view(button_focus,p))
     bad=copy.deepcopy(v);bad['focus_ref']=None
     rejects('unfocused text entry',lambda:check_action(typed,bad,p))
     key={**base,'type':'key','chord':'Tab'}

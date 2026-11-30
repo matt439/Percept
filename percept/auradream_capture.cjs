@@ -11,7 +11,35 @@ async function capture(page, selector) {
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
       && r.right <= innerWidth && r.bottom <= innerHeight;
     const painted = el => el.checkVisibility({opacityProperty:true, visibilityProperty:true});
-    const hit = (el, x, y) => el.contains(document.elementFromPoint(x, y));
+    const visibleCaptions = new Set();
+    const captions = root.querySelectorAll('[data-percept-selection-caption]');
+    if (captions.length) {
+      // Captions deliberately pass input through. For these two single-word
+      // spans also check the paint stack with pointer-transparent layers
+      // included, then restore ordinary hit testing before sampling controls.
+      const style = document.createElement('style');
+      style.textContent = '*,*::before,*::after { pointer-events:auto !important }';
+      document.head.append(style);
+      try {
+        for (const caption of captions) {
+          const range = document.createRange();
+          range.selectNodeContents(caption);
+          const r = range.getBoundingClientRect();
+          if (inside(r) && [.04,.5,.96].every(x => [.15,.5,.85].every(y => {
+            const top = document.elementsFromPoint(r.x+x*r.width,r.y+y*r.height).find(painted);
+            return top === caption;
+          }))) visibleCaptions.add(caption);
+        }
+      } finally { style.remove(); }
+    }
+    const hit = (el, x, y) => {
+      const recipient = document.elementFromPoint(x, y);
+      if (el.contains(recipient)) return true;
+      // Both selection layouts paint the same non-intercepting caption over
+      // each ordinary thumbnail. Only count words over their own input target.
+      return visibleCaptions.has(el) && !!recipient
+        && recipient === el.parentElement.querySelector('img[data-percept-selection-thumbnail]');
+    };
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let index = 0;
     for (let node; (node = walker.nextNode());) {
@@ -42,7 +70,7 @@ async function capture(page, selector) {
       }
       flush();
     }
-    for (const el of root.querySelectorAll('button,summary')) {
+    for (const el of root.querySelectorAll('button,summary,img[data-percept-selection-thumbnail]')) {
       const r = el.getBoundingClientRect();
       if (inside(r) && painted(el) && hit(el, r.x + r.width/2, r.y + r.height/2)) {
         controls.push({bounds:box(r), disabled:el.disabled === true || el.getAttribute('aria-disabled') === 'true'});
@@ -65,7 +93,7 @@ async function rect(page, selector) {
 }
 
 async function measureRendering(page, selector, name) {
-  // Both admitted tasks presently qualify the application's default desktop rendering.
+  // Width and enlargement comparisons use the separate viewport measurements.
   if (name !== 'default') throw new Error('Unsupported AuraDream rendering');
   const sample = () => page.locator(selector).evaluate(el => ({
     viewport:{width:innerWidth, height:innerHeight, dpr:devicePixelRatio},

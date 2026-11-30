@@ -2,6 +2,8 @@
 from dataclasses import replace
 
 from .core import Box
+from .auradream_selection_evidence import selection_evidence
+from .auradream_selection_fixture import selection_fixture_evidence
 from .step_evidence import _accepted, _looks_before, _milestone, _one, _result, _word_steps
 from .suite_types import Scenario, TaskDefinition
 
@@ -10,30 +12,24 @@ def _restore_label(label):
     return label.casefold() in ("restore", "↶ restore")
 
 
-def _target_read(trace, word):
+def _target_read(trace, word, *, label_words=None):
     steps, metrics = trace["trace"], trace["metrics"]
     evidence = metrics.get("target_read_evidence")
     looks = metrics["looks_before_target_read"]
     if evidence is None and looks is None:
         return None
-    found = _word_steps(steps, evidence, (word,), None, label_words=(word,))
+    found = _word_steps(steps, evidence, (word,), None, label_words=label_words or (word,))
     if len(found) != 1 or type(looks) is not int or looks != _looks_before(steps, found[0]):
         raise ValueError("Target reading is missing its original projected word or charged look count")
     return found[0]
 
 
-def _state_change(key, label, matches, trace, evaluation, summary):
-    """Tie a measured transition to the applied coordinate click on its visible cue."""
-    witness = summary["input_witnesses"].get(key)
-    verified = evaluation[key]
-    if not verified and witness is None:
-        return _milestone(label, False, [])
-    if verified is not True or not isinstance(witness, dict):
-        raise ValueError(f"Contradictory input witness for {key}")
+def _witnessed_click(trace, witness, matches):
+    """Find the accepted click at the witnessed coordinates on its own visible label."""
     ordinal = 0
     for index, step in enumerate(trace["trace"], 1):
         action = step["action"]
-        if action["type"] != "pointer" or action["operation"] != "click":
+        if not action or action.get("type") != "pointer" or action.get("operation") != "click":
             continue
         if step["receipt"]["status"] not in ("applied", "no_effect"):
             continue
@@ -48,8 +44,22 @@ def _state_change(key, label, matches, trace, evaluation, summary):
                     and region["pointer_permission"] == "click_and_hover"
                     and Box(**region["bounds_css_px"]).contains(point["x"], point["y"])
                     and any(matches(chunk) for chunk in region["observed_text_chunks"] or ())):
-                return _milestone(label, True, [index])
+                return index
         break
+    return None
+
+
+def _state_change(key, label, matches, trace, evaluation, summary):
+    """Tie a measured transition to the applied coordinate click on its visible cue."""
+    witness = summary["input_witnesses"].get(key)
+    verified = evaluation[key]
+    if not verified and witness is None:
+        return _milestone(label, False, [])
+    if verified is not True or not isinstance(witness, dict):
+        raise ValueError(f"Contradictory input witness for {key}")
+    index = _witnessed_click(trace, witness, matches)
+    if index is not None:
+        return _milestone(label, True, [index])
     raise ValueError(f"No matching projected input for {key}")
 
 
@@ -106,13 +116,48 @@ SETUP = TaskDefinition(
     evidence=setup_evidence, profiles=("full", "reference"), renderings=("default",),
 )
 
-TASKS = {task.id: task for task in (GALLERY, SETUP)}
+SELECTION = TaskDefinition(
+    id="gallery-selection", title="Restore the requested image from the gallery",
+    question="Does moving Bin beside the Gallery heading help recover the requested image?",
+    priority="Restore Lighthouse and leave Harbour in the bin. Move Bin if the new placement gains a "
+             "verified recovery and loses none across the required searches.",
+    start="The gallery is open, with Lighthouse and Harbour in the bin and no active images.",
+    goal="Open Bin and restore the Lighthouse drawing to the gallery. Leave Harbour in the bin.",
+    layouts={"native": "Native Bin entry", "bin-beside-heading": "Bin beside the Gallery heading"},
+    strategies=("coverage",), actions=("look", "pointer", "stop"),
+    target_label="Bin entry read in the gallery", start_scope="main",
+    fixture_checks={"isolated_start_verified": True, "wrong_image_rejected": True, "fixed_native_restore": True},
+    completion_checks=("bin_opened", "requested_opened", "requested_restored", "other_stayed_binned",
+                       "queue_untouched"),
+    evidence=selection_evidence, fixture_evidence=selection_fixture_evidence,
+    profiles=("full", "reference"), renderings=("default",), treatment_at_start=True,
+)
+
+# Run a separate route diagnostic with the same starting conditions and budget.
+THUMBNAIL_SWEEP = replace(
+    SELECTION, strategies=("top-to-bottom",), profiles=("reference",),
+    diagnostic_scope="A separate reference search sweeps the thumbnails from top to bottom after entering Bin. "
+                     "Only the original coverage pairs drive the entry-placement decision.",
+)
+ROUTE_CONTROL = replace(
+    THUMBNAIL_SWEEP, strategies=("guided-restore",),
+    diagnostic_scope="Positive route control. After the thumbnail sweep, a prescribed look at 85% width and "
+                     "89% height inspects the native Restore location from the lightbox diagnostic. "
+                     "The policy still needs the visible label and an ordinary click to restore the requested image.",
+)
+SELECTION_TASK = replace(SELECTION, strategies=SELECTION.strategies + THUMBNAIL_SWEEP.strategies + ROUTE_CONTROL.strategies)
+TASKS = {task.id: task for task in (GALLERY, SETUP, SELECTION_TASK)}
 # This comparison requires a usable native baseline as well as a usable candidate.
 # A revision-history run can still measure a native button that has moved offscreen.
 PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
 GALLERY_RENDERING = replace(GALLERY, renderings=("default", "enlarged"), profiles=("reference",))
 SCENARIOS = {s.id: s for s in (
     Scenario(GALLERY.id, "Restore in the image lightbox", GALLERY, "restore-first"),
+    Scenario(SELECTION.id, "Bin beside the Gallery heading", SELECTION, "bin-beside-heading"),
+    Scenario("gallery-thumbnail-sweep", "Find the requested thumbnail with a top-to-bottom sweep",
+             THUMBNAIL_SWEEP, "bin-beside-heading"),
+    Scenario("gallery-route-control", "Projected route with a prescribed native Restore look",
+             ROUTE_CONTROL, "bin-beside-heading"),
     Scenario(SETUP.id, "Undo after loading a setup", SETUP, "undo-first"),
     Scenario("setup-prompt-undo", "Undo beside the changed prompt", PROMPT_RECOVERY, "undo-beside-prompt"),
     *(Scenario(f"gallery-restore-{width}", f"Restore at {width} CSS pixels wide", GALLERY_RENDERING,

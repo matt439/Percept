@@ -206,6 +206,7 @@ class Episode:
         self._current_readings = {}
         focus_ref = None
         focused_button = False
+        focused_field = False
         available = reading["max_words_per_look"] if acquire else self._read_left
         for region in self._regions:
             box = region.box
@@ -289,6 +290,7 @@ class Episode:
             if focused:
                 focus_ref = ref
                 focused_button = region.button
+                focused_field = region.text_entry
             affordance = "text_field_like" if region.text_entry else "button_like" if region.button else "text_block"
             # Describe the weakest contrast of the projected text. With no reading,
             # describe the in-field words. Raw ratios and colors stay private.
@@ -313,6 +315,8 @@ class Episode:
         allowed_keys = [key for key in NAVIGATION_CHORDS if key in key_chords]
         if focused_button:
             allowed_keys.extend(key for key in ACTIVATION_CHORDS if key in key_chords)
+        if focused_field and "Control+A" in key_chords:
+            allowed_keys.append("Control+A")
         result = dict(schema_version="0.1", kind="view", channel="visual", view_id=self._id("view"),
                       viewport_css_px=dict(width=self.viewport.width, height=self.viewport.height),
                       geometry_grid_css_px=grid, fixation_css_px=dict(zip(("x", "y"), self.fixation)),

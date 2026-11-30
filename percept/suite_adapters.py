@@ -66,15 +66,20 @@ def get_adapter(application=DEFAULT_APPLICATION):
     settings = dict(id=application, pin=launcher.PIN, evidence_dir=launcher.SUITE,
                     scenarios=catalog.SCENARIOS, primary=catalog.PRIMARY_SCENARIOS)
     if application == "decklab":
+        focused_edit = ("focused_edit.py", "focused_edit_scene.cjs", "benchmark_io.py", "benchmark_worker.cjs")
         return ApplicationAdapter(**settings, title="DeckLab",
                                   fixture_files=("decklab.py", "decklab_worker.cjs", "csv_treatment.cjs",
-                                                 "commander_treatment.cjs"),
-                                  policy_files=("browser_policy.py", "external_policy.py", "llm_policy.py"),
+                                                 "commander_treatment.cjs", "commander_correction.cjs", *focused_edit),
+                                  policy_files=("browser_policy.py", "external_policy.py", "llm_policy.py",
+                                                "commander_correction_policy.py", "focused_edit.py"),
                                   evaluator_files=("decklab_worker.cjs", "suite_evidence.py", "undo_evidence.py",
-                                                   "decklab_tasks.py"))
+                                                   "decklab_tasks.py", "commander_correction.cjs",
+                                                   "commander_correction_evidence.py", "commander_correction_checks.py",
+                                                   *focused_edit))
     return ApplicationAdapter(**settings, title="AuraDream", accepts_revisions=True, accepts_look_limit=True,
                               accepts_playwright=True, fixture_files=("auradream.py", "auradream_server.py",
                                                                      "auradream*.cjs"),
                               policy_files=("auradream_policy.py", "auradream_tasks.py", "browser_policy.py"),
                               evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py",
+                                               "auradream_selection_evidence.py", "auradream_selection_fixture.py",
                                                "auradream_viewport.py"))

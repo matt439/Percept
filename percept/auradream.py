@@ -46,6 +46,9 @@ def argument_parser():
     parser.add_argument("--max-looks", type=int)
     parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted"),
                         help="measure a gallery Restore search with or without a task interruption")
+    parser.add_argument("--recovery-lifetime", choices=("timed", "persistent"),
+                        help="exercise the native gallery Restore button with the scheduled fixture clock")
+    parser.add_argument("--timing-schedule", choices=("before", "delayed"))
     parser.add_argument("--conformance", action="store_true", help="run the adapter conformance policy")
     parser.add_argument("--broken-fixture", action="store_true", help="omit the requested placement")
     return parser
@@ -198,6 +201,15 @@ def run_episode(args, *, on_ready=None):
     task = TASKS[args.task]
     condition = getattr(args, "recovery_condition", None)
     width = getattr(args, "viewport_width", None)
+    lifetime = getattr(args, "recovery_lifetime", None)
+    schedule = getattr(args, "timing_schedule", None)
+    if lifetime is not None or schedule is not None:
+        if (lifetime not in ("timed", "persistent") or schedule not in ("before", "delayed")
+                or (args.task, args.layout, args.policy, args.rendering, args.scan_strategy)
+                != ("gallery-restore", "native", "reference", "default", "coverage")
+                or args.conformance or args.broken_fixture or width is not None or condition is not None
+                or args.max_looks is not None):
+            raise ValueError("A recovery lifetime and timing schedule require the native reference gallery comparison")
     if width is not None:
         if width not in (640, 960) or args.task != "gallery-restore" or args.conformance or condition is not None:
             raise ValueError("--viewport-width requires an uninterrupted deterministic gallery-restore task")
@@ -259,6 +271,11 @@ def run_episode(args, *, on_ready=None):
                     env["PERCEPT_VIEWPORT_WIDTH"] = str(width)
                 if condition is not None:
                     env["PERCEPT_RECOVERY_CONDITION"] = condition
+                if lifetime is not None:
+                    from .recovery_timing_plan import EXPIRY_MS, SCHEDULES
+                    env["PERCEPT_RECOVERY_TIMING"] = json.dumps({
+                        "variant": lifetime, "schedule": schedule, "expiry_ms": EXPIRY_MS, **SCHEDULES[schedule],
+                    })
                 if args.conformance:
                     env["PERCEPT_CONFORMANCE"] = "1"
                 if on_ready:

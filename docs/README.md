@@ -1,6 +1,7 @@
 # Percept documentation
 
-- The next experiment tests guidance for recovering from a mistyped Commander search. Seven milestones remain open. [Long-term roadmap](ROADMAP.md#next-release-sequence)
+- The next milestone compares three Undo placements against a developer’s required task outcomes. External adapter authoring and release review follow. [Long-term roadmap](ROADMAP.md#next-release-sequence)
+- Four experiments cover correcting a Commander search, restoring the requested gallery image, returning after recovery feedback expires and testing placement advice under unfamiliar searches. [Decisions, controls and offline replays](VALIDATION.md#recovery-after-a-wrong-turn)
 - Four local experiments cover banner interception, readable status contrast, Restore placement at different widths and text sizes, and keyboard focus on entering Commander search. [Decisions and reproduction commands](VALIDATION.md#viewing-and-input-conditions)
 - Four completed app comparisons cover Resume, CSV printing guidance, Commander entry and saved-setup Undo. Each decision links back to projected steps. [Conditions, results and replay commands](VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
 - [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and an optional participant pilot outline.

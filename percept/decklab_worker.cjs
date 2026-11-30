@@ -336,6 +336,63 @@ async function pressKey(page, chord, field, scene, {entry = false} = {}) {
   }
 }
 
+// Select the current editable field's contents, or insert at its native selection.
+// Retain the observed node throughout the input. Re-resolving a locator could
+// send a queued edit to a replacement field that occupies the same pixels.
+async function editFocusedField(page, field, operation, text, scene = null) {
+  const stale = {accepted:false, changed:false};
+  if (!field || !['select', 'insert'].includes(operation)) return stale;
+  if (operation === 'insert' && (typeof text !== 'string' || !text.length || [...text].length > 64
+      || /[\p{C}\p{Z}]/u.test(text.replaceAll(' ', '')))) return stale;
+  if (scene) {
+    const fresh = await snapshot(page, {entry:true, retainFocus:true});
+    try {
+      if (!fresh.field || JSON.stringify(fresh.scene) !== JSON.stringify(scene)
+          || !await field.evaluate((old, now) => old === now, fresh.field)) return stale;
+    } finally {
+      await fresh.field?.dispose();
+    }
+  }
+  const guard = await field.evaluateHandle((target, operation) => {
+    const eligible = () => target.isConnected && !target.disabled && !target.readOnly
+      && target === document.activeElement && target.matches(':focus-visible')
+      && target.closest('dialog') === [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (!eligible()) return null;
+    const value = target.value, start = target.selectionStart, end = target.selectionEnd;
+    let accepted = false;
+    const eventName = operation === 'select' ? 'keydown' : 'beforeinput';
+    const check = event => {
+      if (!eligible() || event.target !== target) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      } else if (eventName === 'beforeinput' || (event.ctrlKey && event.code === 'KeyA')) {
+        accepted = true;
+      }
+    };
+    window.addEventListener(eventName, check, true);
+    return {
+      finish:() => ({
+        accepted,
+        changed:accepted && (operation === 'select'
+          ? target.selectionStart === 0 && target.selectionEnd === target.value.length
+            && (start !== target.selectionStart || end !== target.selectionEnd)
+          : value !== target.value),
+        value:target.value,
+      }),
+      dispose:() => window.removeEventListener(eventName, check, true),
+    };
+  }, operation);
+  try {
+    if (!await guard.evaluate(g => Boolean(g))) return stale;
+    if (operation === 'select') await page.keyboard.press('Control+a');
+    else await page.keyboard.insertText(text);
+    return await guard.evaluate(g => g.finish());
+  } finally {
+    try { await guard.evaluate(g => g?.dispose()); }
+    finally { await guard.dispose(); }
+  }
+}
+
 function editorState(page) {
   return page.evaluate(() => ({
     title: editor.title ?? document.querySelector('#main input[type=text]')?.value ?? null,
@@ -514,6 +571,10 @@ async function wheel(page, {x,y,dx,dy}) {
 }
 
 async function policyRun(review, page, mode, hooks) {
+  if (process.env.PERCEPT_SEARCH_CASE && ['marwyn', 'commander-entry'].includes(review.report.task)) {
+    review.report.search_condition = await require('./heldback_distractor.cjs').qualify(
+      page, process.env.PERCEPT_SEARCH_CASE, snapshot);
+  }
   const strategy = process.env.PERCEPT_SCAN_STRATEGY || 'coverage';
   const env = {...process.env, PYTHONUTF8:'1'};
   // The policy process is told the task, profile and search, never the chosen fixture placement.
@@ -545,7 +606,7 @@ async function policyRun(review, page, mode, hooks) {
   const timeout = Number(process.env.PERCEPT_POLICY_TIMEOUT_MS || 50000);
   const timer = setTimeout(() => child.kill(), timeout);
   let result = null, current = null, field = null;
-  let n = 0;
+  let n = 0, clicksSent = 0;
   const reply = (v) => child.stdin.write(JSON.stringify({ok:true,value:v})+'\n');
   const capture = async () => {
     if (!hooks.typed && !hooks.keyboard) return snapshot(page);
@@ -569,24 +630,12 @@ async function policyRun(review, page, mode, hooks) {
         const changed = JSON.stringify(next) !== JSON.stringify(current);
         current = next;
         reply({accepted, changed, scene:current});
-      } else if (req.operation === 'type_text') {
-        const text = req.text;
-        const before = hooks.typed && field && typeof text === 'string' && text.length > 0
-          && [...text].length <= 64 && !/[\p{C}\p{Z}]/u.test(text.replaceAll(' ', ''))
-          ? await field.evaluate(el => el && document.activeElement === el && el.matches(':focus-visible')
-              && !el.disabled && !el.readOnly && el.closest('dialog') === [...document.querySelectorAll('dialog[open]')].at(-1)
-              ? el.value : null)
-          : null;
-        const accepted = before !== null;
-        let changed = false;
-        if (accepted) {
-          await page.keyboard.insertText(text);
-          const after = await field.evaluate(el => el.value);
-          changed = after !== before;
-          if (changed) await hooks.typed(after);
-        }
+      } else if (req.operation === 'type_text' || (hooks.selectAll && req.operation === 'key' && req.chord === 'Control+A')) {
+        const op = req.operation === 'key' ? 'select' : 'insert';
+        const edited = await editFocusedField(page, hooks.typed && field, op, req.text, hooks.selectAll ? current : null);
+        if (edited.changed && op === 'insert') await hooks.typed(edited.value);
         current = await capture();
-        reply({accepted, changed, scene:current});
+        reply({accepted:edited.accepted, changed:edited.changed, scene:current});
       } else if (req.operation === 'click' || req.operation === 'scroll') {
         assert(!hooks.keyboard, 'Keyboard episodes accept only native key input');
         assert(Number.isFinite(req.x) && Number.isFinite(req.y) && current
@@ -595,6 +644,7 @@ async function policyRun(review, page, mode, hooks) {
         if (req.operation === 'click') {
           await hooks.beforeClick?.(req);
           await page.mouse.click(req.x,req.y);
+          clicksSent++;
           await hooks.clicked?.(current, {x:req.x, y:req.y});
         } else {
           assert(hooks.allowScroll && [req.dx, req.dy].every(d => Number.isFinite(d) && Math.abs(d) <= 1500)
@@ -616,6 +666,9 @@ async function policyRun(review, page, mode, hooks) {
     }
     assert.equal(await exited, 0, 'Policy runner exited without success: '+childError);
     assert(result, 'Policy trace was not returned');
+    if (review.report.search_condition) {
+      await require('./heldback_distractor.cjs').finish(page, review.report.search_condition, clicksSent);
+    }
     fs.writeFileSync(path.join(review.out,'policy-trace.json'), JSON.stringify(result,null,2)+'\n', {flag:'wx'});
     return {...result.external, profile:mode, scan_strategy:strategy, evaluation:result.evaluation, metrics:result.metrics};
   } finally {
@@ -635,9 +688,9 @@ const DRAFT_ROLE_TARGETS = [['Ramp',10], ['Card advantage',12], ['Targeted disru
 const normalizedName = name => name.trim().replace(/\s+/gu, ' ').toLowerCase();
 const inventoryFace = ({name, free, incoming}) => ({name, free, incoming, card:null});
 
-function discoveryInventory() {
-  const leaders = DISCOVERY_INVENTORY.filter(card => card.canLead && card.free > 0);
-  const eligible = leader => DISCOVERY_INVENTORY.filter(card => card !== leader && card.free > 0
+function discoveryInventory(cards = DISCOVERY_INVENTORY) {
+  const leaders = cards.filter(card => card.canLead && card.free > 0);
+  const eligible = leader => cards.filter(card => card !== leader && card.free > 0
     && card.colours.every(colour => leader.colours.includes(colour)));
   const categoriesFor = cards => DRAFT_ROLE_TARGETS.map(([label,target]) => {
     const available = cards.filter(card => card.role === label).map(inventoryFace);
@@ -673,10 +726,12 @@ function discoveryInventory() {
   return {search,detail,draft};
 }
 
-async function installDiscoveryFixture(page, report) {
-  const inventory = discoveryInventory();
+async function installDiscoveryFixture(page, report, extraLeader) {
+  const cards = extraLeader ? [...DISCOVERY_INVENTORY, extraLeader] : DISCOVERY_INVENTORY;
+  const inventory = discoveryInventory(cards);
   const [leader, pick] = DISCOVERY_INVENTORY;
-  const candidates = ['',' mArWyN  ','wyn','the   Nur'].map(query => inventory.search(query));
+  const candidates = [' mArWyN  ','wyn','the   Nur'].map(query => inventory.search(query));
+  assert.deepEqual(inventory.search('').map(row => row.name), cards.filter(card => card.canLead).map(card => card.name));
   assert(candidates.every(rows => rows.length === 1 && rows[0].name === leader.name));
   assert.deepEqual(inventory.search('Llanowar'), []);
   assert.deepEqual(inventory.search('unmatched commander'), []);
@@ -688,7 +743,7 @@ async function installDiscoveryFixture(page, report) {
     [{name:available.name, quantity:available.free}]);
   assert.equal(draft.open_slots, 98);
   assert.equal(draft.open_lands + draft.open_spells, draft.open_slots);
-  report.fixture = {inventory:DISCOVERY_INVENTORY, search:'case-insensitive normalized-name substring',
+  report.fixture = {inventory:cards, search:'case-insensitive normalized-name substring',
     commander:leader.name, pick:pick.name, expected_open_slots:draft.open_slots};
   report.milestones.inventory_responses_verified = true;
   const requests = report.commander_discovery_requests = [];
@@ -948,7 +1003,8 @@ async function qualify(review) {
   if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
   const task = process.env.PERCEPT_TASK;
   const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
-  const discovering = task === 'commander-discovery' || entryComparison;
+  const correction = task === 'commander-correction';
+  const discovering = task === 'commander-discovery' || entryComparison || correction;
   review.report.task = task || 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
@@ -964,7 +1020,7 @@ async function qualify(review) {
   const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || layout;
   const rendering = process.env.PERCEPT_RENDERING || 'default';
   report.layout = layout;
-  const searchPlacement = discovering ? require('./commander_treatment.cjs') : null;
+  const searchPlacement = discovering && !correction ? require('./commander_treatment.cjs') : null;
   const undoLayout = discovering ? 'native' : fixtureLayout;
   // The actor sees the projected scene. The original Undo and its handler remain in use.
 
@@ -974,7 +1030,7 @@ async function qualify(review) {
   const attemptedTelemetry = [];
   // DeckLab restores locally saved drafts on reload. The private oracle opens an
   // independently guarded context so an unfinished trial can retain its actual verdict.
-  const openEditor = async evidence => {
+  const openEditor = async (evidence, extraLeader) => {
     const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
     const page = await context.newPage();
     review.observe(page, report.page_errors, report.http_errors);
@@ -990,7 +1046,7 @@ async function qualify(review) {
           '/api/deck/cuts','/api/deck/bracket-replacements','/api/goldfish/what-if'].includes(endpoint));
       if (!approved) unexpectedWrites.push({method:req.method(), endpoint});
     });
-    const discovery = discovering ? await installDiscoveryFixture(page,evidence) : null;
+    const discovery = discovering ? await installDiscoveryFixture(page,evidence,extraLeader) : null;
     if (!discovery) {
       evidence.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
       await page.route('**/api/commanders/candidates?*', route => {
@@ -1059,7 +1115,10 @@ async function qualify(review) {
       return proof;
     };
     const mode = process.env.PERCEPT_POLICY;
-    if (discovery) {
+    if (correction) {
+      await require('./commander_correction.cjs').run(review, {page, build, discovery, before, layout,
+        fixtureLayout, rendering, mode, openEditor, editorState, snapshot, saveStart, policyRun});
+    } else if (discovery) {
       assert(mode, 'Commander discovery requires a policy');
       assert(!before.saving && !before.dialog_open && Object.values(before.lists).every(list => list.length === 0));
       const emptyEditor = await capture('empty-editor');
@@ -1135,5 +1194,5 @@ async function qualify(review) {
   }
 }
 
-module.exports = {snapshot, pressKey};
+module.exports = {snapshot, pressKey, editFocusedField};
 if (require.main === module) require('./common.js').run('percept-qualification', qualify);

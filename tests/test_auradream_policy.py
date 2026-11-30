@@ -1,7 +1,7 @@
 from copy import deepcopy
 import unittest
 
-from percept.auradream_policy import AuraBrowser, AuraPolicy
+from percept.auradream_policy import AuraBrowser, AuraPolicy, GalleryThumbnailSweep
 from percept.auradream_tasks import gallery_evidence, setup_evidence
 from percept.demo import BASELINE, run
 from percept.recovery_policy import ResumeNotices
@@ -49,6 +49,18 @@ class Browser:
 
 
 class AuraDreamPolicyTest(unittest.TestCase):
+    def test_only_the_positive_control_prescribes_the_known_restore_location(self):
+        view = {"viewport_css_px": {"width": 960, "height": 720}, "observed_regions": []}
+        start = [(480, 360)]
+        find = lambda policy, goal: policy.choose_look(view, goal, start, [], [])
+        coverage = AuraPolicy("gallery-selection")
+        sweep = GalleryThumbnailSweep("gallery-selection")
+        guided = GalleryThumbnailSweep("gallery-selection", guided_restore=True)
+        self.assertEqual(find(coverage, "Restore"), start[0])
+        self.assertEqual(find(sweep, "Restore"), start[0])
+        self.assertEqual(find(guided, "Lighthouse"), find(sweep, "Lighthouse"))
+        self.assertEqual(find(guided, "Restore"), (.85 * 960, .89 * 720))
+
     def test_resuming_a_gallery_search_requires_a_new_look_and_its_own_restore_click(self):
         class InterruptedBrowser(Browser):
             resumed = False

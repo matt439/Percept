@@ -28,11 +28,22 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         source = json.loads(envelope.read_bytes()).get("source")
         if not isinstance(source, dict) or source.get("pinned_archive_commit") != revision:
             raise ValueError("Reported application revision disagrees with the qualified fixture")
+    task = adapter.scenarios[pair["scenario"]].task
+    fixture_check = getattr(task, "fixture_evidence", None) if episode["fixture_qualified"] else None
     expected = episode.get("trace_sha256")
     if expected is None:
         if (episode.get("policy_valid") or episode["verified_success"] is not None or episode["milestones"]
                 or any(episode.get(key) is not None for key in ("treatment_reached", "first_read_step", "first_read_looks"))):
             raise ValueError("An evaluated policy needs its recorded trace")
+        if fixture_check is None:
+            return []
+    summary_file = (folder / "summary.json").resolve()
+    if summary_file.parent != folder:
+        raise ValueError("Expected the fixture summary inside the saved suite directory")
+    summary = json.loads(summary_file.read_bytes())
+    if fixture_check and not fixture_check(summary, episode_root):
+        raise ValueError("Saved fixture evidence no longer qualifies this episode")
+    if expected is None:
         return []
     raw = path.read_bytes()
     if sha256(raw).hexdigest() != expected:
@@ -43,12 +54,7 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         raise ValueError("Invalid or discontinuous projected trace")
     # Rebuild the author's citations privately. Only labels and verified step
     # numbers from this check are shown alongside the public projections.
-    summary_file = path.with_name("summary.json").resolve()
-    if summary_file.parent != folder:
-        raise ValueError("Expected the fixture summary inside the saved suite directory")
-    summary = json.loads(summary_file.read_bytes())
     try:
-        task = adapter.scenarios[pair["scenario"]].task
         layout = task.baseline if side == "baseline" else pair["candidate"]
         if (summary["task"] != pair["task"] or summary["layout"] != layout or episode["layout"] != layout
                 or pair[side + "_label"] != task.layouts[layout]

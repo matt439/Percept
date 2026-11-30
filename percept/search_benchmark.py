@@ -4,7 +4,7 @@ import json
 import re
 
 from .benchmark_io import SceneWorker, playwright_dependency
-from .browser_policy import DraftPolicy, LiveBrowser, SCAN_COLUMNS, SCAN_ROWS
+from .browser_policy import DraftPolicy, LiveBrowser
 from .core import Box, Episode
 from .demo import BASELINE, load_persona
 
@@ -45,8 +45,6 @@ class RecoverySearch(DraftPolicy):
         super().__init__(stages, "", "", scan_strategy=strategy)
         self.prompt = prompt
         self.resuming = False
-        self.followed_cue = False
-        self.decision = None
 
     def next(self, view):
         self.resuming = False
@@ -64,34 +62,8 @@ class RecoverySearch(DraftPolicy):
         if receipt["status"] == "stale" or (self.resuming and receipt["status"] == "applied"):
             # A replaced view or dismissed interruption invalidates the current spatial search.
             self.begin_stage("pointer")
-            self.followed_cue = False
         else:
             super().accept(action, receipt)
-            if action["type"] == "pointer" and receipt["status"] == "applied":
-                self.followed_cue = False
-
-    def choose_look(self, view, goal, local, cues, grid):
-        if self.scan_strategy != "cue-following":
-            return super().choose_look(view, goal, local, cues, grid)
-        width, height = (view["viewport_css_px"][key] for key in ("width", "height"))
-        blocks = [r for r in view["peripheral_cues"] if r["kind"] == "block"]
-        blocks += [r for r in view["observed_regions"] if r["pointer_permission"] == "click_and_hover"
-                   and not r["observed_text_chunks"]]
-        points = [Box(**r["bounds_css_px"]).centre() for r in blocks]
-        x, y = local[0]
-        points.sort(key=lambda p: ((p[0] - x)**2 + (p[1] - y)**2, p))
-        # next() already checked the result of the last cue for either requested action.
-        # When it supplied neither, spend one look exploring another part of the viewport.
-        if not self.followed_cue:
-            cue = self.first_unvisited(points, width, height)
-            if cue is not None:
-                self.followed_cue = True
-                self.decision = "follow visible control cue"
-                return cue
-        sweep = [(c*width, r*height) for r in SCAN_ROWS for c in SCAN_COLUMNS]
-        self.decision = "sweep after unproductive cue" if self.followed_cue else "sweep for a cue"
-        self.followed_cue = False
-        return self.first_unvisited(sweep, width, height)
 
 
 class SearchBrowser(LiveBrowser):
@@ -159,7 +131,7 @@ def trial(worker, layout, condition, strategy):
             receipt = episode.apply(action)
             policy.accept(action, receipt)
             trace.append(dict(view=view, action=action, receipt=receipt))
-            if policy.decision and action["type"] == "look" and receipt["status"] == "applied":
+            if strategy == "cue-following" and action["type"] == "look" and receipt["status"] == "applied":
                 decisions.append(dict(step=len(trace), reason=policy.decision))
             if (interruption is None and action["type"] == "look" and receipt["status"] == "applied"
                     and episode.private_metrics["looks"] == condition.interrupt_after_looks):

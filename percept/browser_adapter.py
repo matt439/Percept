@@ -87,8 +87,10 @@ class BrowserAdapter:
         return "stale" if stale else reply["moved"]
 
     def type_text(self, text):
-        reply = self.request("type_text", text=text)
-        if reply["changed"] or reply["scene"] != self.scene:
+        return self._edit_receipt(self.request("type_text", text=text))
+
+    def _edit_receipt(self, reply):
+        if not reply["accepted"] or reply["changed"] or reply["scene"] != self.scene:
             self.scene = reply["scene"]
             self.revision += 1
         if not reply["accepted"]:

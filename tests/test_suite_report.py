@@ -196,6 +196,15 @@ class SuiteReportTest(unittest.TestCase):
         self.assertIn('Projected steps unavailable.', words)
         self.assertIn('Suite checks incomplete', words)
 
+    def test_recheck_fixture_measurements_even_when_policy_trace_is_missing(self):
+        self.candidate.update(policy_valid=False, treatment_reached=None, verified_success=None, trace_sha256=None,
+                              milestones=[], first_read_step=None, first_read_looks=None)
+        self.pair.update(comparable=False, outcome='inconclusive', observed_look_delta=None,
+                         reasons=['The candidate policy trace is unavailable.'])
+        self.task.fixture_evidence = lambda summary, directory: summary['layout'] == 'native'
+        with self.assertRaisesRegex(ValueError, 'fixture evidence'):
+            self.export(qualified=False)
+
     def test_unmet_authoring_control_cannot_pass_suite(self):
         self.pair.update(control='broken', control_expectation_met=False)
         with self.assertRaisesRegex(ValueError, 'suite verdict'):

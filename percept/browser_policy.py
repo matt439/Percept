@@ -119,20 +119,46 @@ class StatusFragment:
 class DraftPolicy(CoverageScan):
     """Read the status from contiguous words or linked projected fragments."""
 
+    sweep_goal = "Undo"
+
     def __init__(self, stages, question_key, read_prefix, *, scan_strategy="coverage"):
         super().__init__(stages, question_key, read_prefix)
         self.scan_strategy = scan_strategy
         self.count = None
         self.qualifier = None
         self.combined = False
+        self.followed_cue = False
+        self.decision = None
+
+    def begin_stage(self, reason):
+        super().begin_stage(reason)
+        self.followed_cue = False
 
     def choose_look(self, view, goal, local, cues, grid):
-        if self.scan_strategy == "top-to-bottom" and goal == "Undo":
-            width = view["viewport_css_px"]["width"]
-            height = view["viewport_css_px"]["height"]
-            points = ((column * width, row * height) for row in SCAN_ROWS for column in SCAN_COLUMNS)
-            return self.first_unvisited(points, width, height)
-        return super().choose_look(view, goal, local, cues, grid)
+        width, height = (view["viewport_css_px"][k] for k in ("width", "height"))
+        if self.scan_strategy == "cue-following":
+            if not self.followed_cue:
+                blocks = [r for r in view["peripheral_cues"] if r["kind"] == "block"]
+                blocks += [r for r in view["observed_regions"] if r["pointer_permission"] == "click_and_hover"
+                           and not r["observed_text_chunks"]]
+                points = [Box(**r["bounds_css_px"]).centre() for r in blocks]
+                x, y = local[0]
+                points.sort(key=lambda p: ((p[0] - x)**2 + (p[1] - y)**2, p))
+                cue = self.first_unvisited(points, width, height)
+                if cue is not None:
+                    self.followed_cue = True
+                    self.decision = "follow visible control cue"
+                    return cue
+            # No action or stage transition followed the previous cue. Try a fresh sweep position.
+            self.decision = "sweep after unproductive cue" if self.followed_cue else "sweep for a cue"
+            self.followed_cue = False
+        elif self.scan_strategy == "top-to-bottom" and goal == self.sweep_goal:
+            self.decision = "top-to-bottom sweep"
+        else:
+            self.decision = "outward coverage"
+            return super().choose_look(view, goal, local, cues, grid)
+        sweep = ((column * width, row * height) for row in SCAN_ROWS for column in SCAN_COLUMNS)
+        return self.first_unvisited(sweep, width, height)
 
     def preferred_looks(self, view, goal):
         if goal != "read":
@@ -228,14 +254,15 @@ class CommanderPolicy(DraftPolicy):
     """Find and query the Commander search before following the temporary draft."""
 
     SEARCH_FIELD = "Find a commander by name"
+    sweep_goal = "Build from my cards"
     ENTRY_FRAGMENTS = {"Build from my cards": ("Build from my", "from my cards"),
                        "Find commanders": ("commanders",)}
 
-    def __init__(self, *, sheet_open=False):
+    def __init__(self, *, sheet_open=False, scan_strategy="coverage"):
         entry_steps = [] if sheet_open else ["Build from my cards", "Find commanders"]
         super().__init__([*entry_steps, self.SEARCH_FIELD,
                           "Marwyn, the Nurturer", "Build from cards free tonight", "read",
-                          "Use this draft", "Undo"], "slots", "")
+                          "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
         self.field_click = None
         self.query_no_effect = False
 
@@ -474,13 +501,26 @@ def main():
     mode, task = sys.argv[1:3]
     scan_strategy = sys.argv[3] if len(sys.argv) > 3 else "coverage"
     profile = NARROW if mode == "narrow" else BASELINE
+    search_case = os.environ.pop("PERCEPT_SEARCH_CASE", None)
+    if search_case:
+        from .heldback_policy import run_case
+        if mode != "reference":
+            raise ValueError("Held-back searches require the reference profile")
+        result = run_case(LiveBrowser(task), task, search_case, scan_strategy)
+        print(json.dumps(dict(operation="finish", scan_strategy=scan_strategy, result=result)), flush=True)
+        return
     settings = os.environ.get("PERCEPT_LLM_SETTINGS")
     if settings:
         with ExternalPolicy(UNDO_TASK, json.loads(settings)) as policy:
             result = run(LiveBrowser(task), profile, full_view=mode == "full", policy=policy)
         print(json.dumps(dict(operation="finish", scan_strategy=scan_strategy, result=result)), flush=True)
         return
-    if task == "csv-guidance":
+    browser = LiveBrowser
+    if task == "commander-correction":
+        from .commander_correction_policy import CommanderCorrectionPolicy, CorrectionBrowser
+        browser = CorrectionBrowser
+        policy = CommanderCorrectionPolicy()
+    elif task == "csv-guidance":
         policy = CsvPolicy()
     elif task in ("commander-discovery", "commander-entry", "commander-sheet"):
         policy = CommanderPolicy(sheet_open=task == "commander-sheet")
@@ -490,7 +530,7 @@ def main():
     if "--resume-notices" in sys.argv[4:]:
         from .recovery_policy import ResumeNotices
         policy = ResumeNotices(policy)
-    result = run(LiveBrowser(task), profile, full_view=mode == "full", policy=policy)
+    result = run(browser(task), profile, full_view=mode == "full", policy=policy)
     print(json.dumps(dict(operation="finish", scan_strategy=selected_strategy, result=result)), flush=True)
 
 

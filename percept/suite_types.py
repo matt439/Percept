@@ -1,6 +1,7 @@
 """Application-independent task definitions and matched conditions."""
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class TaskDefinition:
     baseline: str = "native"
     treatment_at_start: bool = False
     diagnostic_scope: str | None = None
+    fixture_evidence: Callable[[dict, Path], bool] | None = None
 
 
 @dataclass(frozen=True)

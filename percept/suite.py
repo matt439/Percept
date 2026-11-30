@@ -13,7 +13,7 @@ def add_selection(parser):
                         help="also run the unchanged and deliberately broken authoring examples")
     parser.add_argument("--profile", choices=("full", "reference", "narrow"))
     parser.add_argument("--rendering", choices=("default", "enlarged"))
-    parser.add_argument("--strategy", choices=("coverage", "top-to-bottom"))
+    parser.add_argument("--strategy", help="select a search strategy listed for the chosen scenario")
 
 
 def selected_cases(args, adapter):
