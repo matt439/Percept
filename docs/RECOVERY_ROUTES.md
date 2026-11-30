@@ -13,6 +13,8 @@ DeckLab's native Undo and its raised variant each supported a different search. 
 
 At 125% text the reference policy again used native Undo on the outward path (step 22) and gained recovery through the raised control on the top-to-bottom path (step 38). Both narrow searches spent all 40 looks and stopped at step 41 before Apply on both layouts. The two-control design therefore has a measured benefit for the reference profile at that size. The narrow profile's recovery remains unresolved. The full structured policy recovered through native at step 2 on every DeckLab layout and rendering.
 
+The [line-following comparison](DRAFT_LINE_READING.md#enlarged-undo-after-apply) subsequently measured narrow recovery after Apply using the wrapped status. It recovered outward through native and missed both controls on the top-to-bottom search.
+
 **Keep native Restore for AuraDream's 960 × 720 lightbox at default text.** The reference policy read and activated native Restore at step 15 after 14 paid looks on both layouts. The full structured policy could read both controls at step 1 and activated native. Independent probes confirmed the upper-left button could also restore the same drawing. At 640 × 720, adding the button saved 18 looks at default text and none at 125%. [640-pixel comparison](RESTORE_640.md) · [Viewport measurements](VALIDATION.md#viewing-and-input-conditions)
 
 ## Reproduce the comparisons

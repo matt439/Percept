@@ -581,6 +581,7 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_FIXTURE_LAYOUT;
   delete env.PERCEPT_INERT_SECONDARY;
   delete env.PERCEPT_RENDERING;
+  delete env.PERCEPT_DRAFT_WRAP;
   delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PERCEPT_PENDING_SCHEDULE;
@@ -670,6 +671,9 @@ async function policyRun(review, page, mode, hooks) {
       } else if (req.operation === 'finish') {
         assert.equal(req.scan_strategy, strategy, 'Policy reported a different scan strategy');
         result = req.result;
+        if (env.PERCEPT_DRAFT_READER) {
+          assert.equal(result.draft_reader, env.PERCEPT_DRAFT_READER, 'Policy ran a different draft reader');
+        }
         child.stdin.end();
         break;
       } else throw new Error('Unknown policy transport request');
@@ -680,7 +684,9 @@ async function policyRun(review, page, mode, hooks) {
       await require('./heldback_distractor.cjs').finish(page, review.report.search_condition, clicksSent);
     }
     fs.writeFileSync(path.join(review.out,'policy-trace.json'), JSON.stringify(result,null,2)+'\n', {flag:'wx'});
-    return {...result.external, profile:mode, scan_strategy:strategy, evaluation:result.evaluation, metrics:result.metrics};
+    return {...result.external, profile:mode, scan_strategy:strategy,
+      ...(env.PERCEPT_DRAFT_READER ? {draft_reader:result.draft_reader} : {}),
+      evaluation:result.evaluation, metrics:result.metrics};
   } finally {
     clearTimeout(timer);
     rl.close();

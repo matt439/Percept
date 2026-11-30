@@ -803,6 +803,16 @@ Open `artifacts/m45-release-01/brief/index.html` for the recorded decision. Copy
 
 A second run regenerated the prediction from scratch in `artifacts/m45-course-fresh-01`. All 56 fixtures qualified and recorded cleanup. All five source matrices reproduced byte for byte, including the 1 px difference and all four independent outcomes. The new prediction matrix records the updated adapter fingerprint. The release brief is in `artifacts/m45-course-fresh-review-01/brief`. The integrated checkout passed 430 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## Enlarged Undo after reading the draft count
+
+At 125% text, keep the native status when preserving the standard reference search matters. With an opt-in line-following reader, the wrapped status enabled narrow Apply at step 30 and reference Apply at step 17. The standard reference search lost Apply on that same wrap. All 20 pinned preview fixtures qualified. The ten standard-reader episodes reproduced their 317 previously recorded projected steps and independent verdicts. [Preview outcomes and commands](DRAFT_LINE_READING.md#the-full-decklab-preview)
+
+On the selected wrapped preview, native Undo restored the editor on both outward searches. Adding the raised Undo gained the reference top-to-bottom path. The narrow top-to-bottom search spent the eleven looks remaining after Apply on the first three scan rows and missed both controls. The enlarged designs therefore supported two and three of the four required paths respectively. All six design pairs qualified, both authoring controls behaved as expected, and all 16 fixtures recorded cleanup. The standard-reader default-text regression reproduced all four recoveries with the second Undo. [Route measurements and replay](DRAFT_LINE_READING.md#enlarged-undo-after-apply) · [Default-text results](DRAFT_LINE_READING.md#default-text-regression)
+
+The controlled scenes produced 32 supported answers, 36 unanswered searches and four rejected claims across 72 episodes. The narrow readers missed the held-back count of 47 in both layouts. The clipped qualifier stayed unread in all profiles. Changing the qualifier's private source on the wrapped line preserved the complete projected traces but invalidated each claim assembled from the two labels. These fixtures used Chrome 158.0.8127.37 and Playwright 1.65.0. [Controlled reading](DRAFT_LINE_READING.md#controlled-reading)
+
+A fresh enlarged route run reproduced all 16 policy traces byte for byte, including the 314 projected steps and their independent verdicts. The final brief opens on the two narrow misses and then the reference gain. After relocation, the scene, preview, enlarged routes and default-text reports matched all 2,829 projected steps to their sources at widths of 390 and 1280 CSS px. All cited steps opened with zero off-file requests. The integrated checkout passed 444 unit tests, 86 contract checks and all six synthetic demo episodes. [Recorded output directories and reproduction commands](DRAFT_LINE_READING.md#reproduce-the-comparisons)
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

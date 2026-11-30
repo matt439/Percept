@@ -47,7 +47,7 @@ In the preview replay, open `#component-1-run-1-16` for the native reference App
 
 ## Undo after the enlarged preview
 
-The enlarged one- versus two-Undo comparison stays conditional. It needs a preview in which an ordinary narrow search applies the draft. Both narrow searches exhausted their allowance on both previews, so the changed editor and its Undo buttons were never available. The earlier enlarged-text placement advice covers the reference paths that reached Apply with the native preview. [Measured routes at 125% text](RECOVERY_ROUTES.md)
+Both narrow searches with the standard reader exhausted their allowance on both previews, so the changed editor and its Undo buttons were never available in this experiment. The reference paths reached Apply with the native preview. A subsequent ordinary line-following reader reached Apply with the wrapped preview and enabled the six-pair comparison. [Standard-reader routes at 125% text](RECOVERY_ROUTES.md) · [Line-following routes after Apply](DRAFT_LINE_READING.md#enlarged-undo-after-apply)
 
 ### Default-text regression
 

@@ -12,15 +12,15 @@ Before running a comparison, name the alternatives, the outcome that matters and
 2. **Why?** Show what changed on screen, what the affected policy could read or do, and which task outcome changed. Link the decisive trace events, including evidence against the recommendation. Mark a proposed explanation as a hypothesis if the run only establishes the outcome.
 3. **What would change the choice?** Identify the condition where the recommendation no longer holds or one design change worth comparing next. Keep default and enlarged-text findings visible when the two lead to different choices.
 
-For example, raising DeckLab's Undo made recovery possible for the top-to-bottom search, but the search starting near Apply stopped finding it. Putting Undo beside the changed card row subsequently lost a working recovery and gained none at default text. A developer who needs to preserve the outward search has a reason to keep native Undo. The enlarged-text runs still leave a question open because the narrow policy never reached Apply. [Original search comparison](VALIDATION.md#undo-scan-strategy-comparison) · [Results by layout and rendering](VALIDATION.md#qualified-suite-on-30-november-2026)
+For example, raising DeckLab's Undo made recovery possible for the top-to-bottom search, but the search starting near Apply stopped finding it. Putting Undo beside the changed card row subsequently lost a working recovery and gained none at default text. A developer who needs to preserve the outward search has a reason to keep native Undo. At enlarged text a line-following reader later reached Apply and showed exactly which recovery path a second button added. [Original search comparison](VALIDATION.md#undo-scan-strategy-comparison) · [After reading the enlarged preview](DRAFT_LINE_READING.md#enlarged-undo-after-apply)
 
 ## Next release sequence
 
-Milestones 1–27 and 29–45 are complete. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. The most recent release carried the chosen checklist layout into the course stylesheet and located a later loss of the reference reset. [Measurements and release brief](VALIDATION.md#following-the-checklist-design-through-release)
+Milestones 1–45 are complete. The enlarged recovery comparison found that the second Undo preserved three of four required paths with the line-following reader. The preceding release carried the chosen checklist layout into the course stylesheet and located a later loss of the reference reset. [Enlarged recovery](DRAFT_LINE_READING.md) · [Checklist release brief](VALIDATION.md#following-the-checklist-design-through-release)
 
 | Stage | Milestones | Decision or deliverable |
 | --- | --- | --- |
-| [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–27 complete, 28 conditional | The extra Restore helped at 640 pixels and default text. Wrapping the enlarged draft count left the narrow policy short of Apply. |
+| [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–28 complete | The extra Restore helped at 640 pixels and default text. After reading the enlarged wrapped count, both narrow searches applied, and only the outward search recovered. |
 | [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 complete | The comparisons established the checklist type size, where to put the CSV button at each text size, and where to label the Commander field. The gallery caption choice remains open across image orders. |
 | [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 complete | Clearing cached rows preserved the intended selection. List return depended on the search and image order. Inline corrections were read sooner. |
 | [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 complete | The larger native Clear preserved both checklist tasks. Resuming an interrupted comparison reproduced the same decisions and cited steps. |
@@ -32,7 +32,7 @@ Each stage can finish with a reason to keep the existing design, a trade-off, or
 
 ### Finish the recovery comparisons
 
-The [640-pixel Restore comparison](RESTORE_640.md) and [enlarged draft preview](DRAFT_WRAP.md) record the results of 26 and 27. The default-text regression for 28 reproduced both gains from raised Undo. Its enlarged-text comparison awaits an ordinary narrow search that can reach Apply.
+The [640-pixel Restore comparison](RESTORE_640.md) and [enlarged draft preview](DRAFT_WRAP.md) record the results of 26 and 27. Milestone 28 reproduced both default-text gains from the raised Undo and tested all four constrained paths after the line-following reader applied the enlarged preview.
 
 #### 26. Compare two Restore controls at 640 pixels
 
@@ -47,6 +47,8 @@ At 125%, `open slots` spans 92.66 CSS pixels in DeckLab's preview. The narrow ap
 Require citations for the count and qualifier from paid looks and have the evaluator verify that both belong to the same status. Repeat with a different count, unrelated adjacent labels, and the original wrap restored. Take the candidate into the pinned preview with native Undo fixed. Report supported answers and temporary Apply for each narrow search, plus reference and full controls. If a prescribed look can read the status but ordinary search misses it, cite where that search ended.
 
 #### 28. Revisit enlarged Undo from the full preview
+
+The [line-following experiment](DRAFT_LINE_READING.md) qualified the wrapped preview and completed the route comparison below. The standard reference search still required the native preview.
 
 Once milestone 27 establishes a preview in which a narrow search reaches Apply, hold that preview fixed on both sides. Compare native Undo with native plus raised Undo at 125% using both outward and top-to-bottom searches, the reference and narrow profiles, and the full control. Replay the default-text recovery as a separate regression check. Record count, Apply, first reading, activated route and independently restored editor. Require all four constrained paths to support an enlarged-text recommendation covering both profiles and searches. A remaining pre-Apply miss limits the advice to paths that reached the changed draft. [Default and enlarged route evidence](RECOVERY_ROUTES.md)
 

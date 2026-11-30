@@ -1,6 +1,7 @@
 # Percept documentation
 
 - The [long-term roadmap](ROADMAP.md#next-release-sequence) leads from comparing layouts in an externally registered app to checking the chosen design across releases. [Current work](../TODO.md#now)
+- [Follow the draft count through Apply and Undo](DRAFT_LINE_READING.md) compares standard and line-following readers on the enlarged DeckLab preview, then tests two recovery placements under the remaining look budget.
 - [Follow the checklist design through release](VALIDATION.md#following-the-checklist-design-through-release) compares predicted and implemented geometry, persisted outcomes and discovery costs. [Select requirements from a baseline](RELEASE_SELECTION.md) · [Set a maximum reading cost](RELEASE_COST.md) · [Find the first measured loss](RELEASE_SERIES.md)
 - [Choosing a checklist layout across two tasks](VALIDATION.md#choosing-a-checklist-layout-across-two-tasks) records the three-design choice, the single-item edit, and how the decision reproduced after interrupting the eight-pair comparison. [Author the evidence](EXTERNAL_CITATIONS.md) · [Declare the choices](EXTERNAL_CHOICES.md) · [Resume a suite](SUITE_RESUME.md)
 - [Keeping context as the screen changes](VALIDATION.md#keeping-context-as-the-screen-changes) covers stale search results in DeckLab Commander, the return position in a long list and AuraDream's bin, and the placement of a correction on a two-field form. Each comparison includes a reproduction command and a standalone replay.

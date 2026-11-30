@@ -121,6 +121,7 @@ class DraftPolicy(CoverageScan):
     """Read the status from contiguous words or linked projected fragments."""
 
     sweep_goal = "Undo"
+    draft_reader = "standard"
 
     def __init__(self, stages, question_key, read_prefix, *, scan_strategy="coverage"):
         super().__init__(stages, question_key, read_prefix)
@@ -504,6 +505,10 @@ def main():
     mode, task = sys.argv[1:3]
     scan_strategy = sys.argv[3] if len(sys.argv) > 3 else "coverage"
     profile = NARROW if mode == "narrow" else BASELINE
+    reader = os.environ.pop("PERCEPT_DRAFT_READER", None)
+    if reader is not None and (reader not in ("standard", "follow-line")
+                               or task not in ("marwyn", "undo-routes")):
+        raise ValueError("Choose a supported draft reader for a Marwyn or Undo routes episode")
     search_case = os.environ.pop("PERCEPT_SEARCH_CASE", None)
     if search_case:
         from .heldback_policy import run_case
@@ -532,12 +537,19 @@ def main():
     elif task in ("commander-discovery", "commander-entry", "commander-sheet"):
         policy = CommanderPolicy(sheet_open=task == "commander-sheet")
     else:
-        policy = DraftPolicy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
+        draft_policy = DraftPolicy
+        if reader == "follow-line":
+            from .draft_line_reader import LineFollowingDraftPolicy
+            draft_policy = LineFollowingDraftPolicy
+        policy = draft_policy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
     selected_strategy = policy.scan_strategy
+    selected_reader = policy.draft_reader if reader is not None else None
     if "--resume-notices" in sys.argv[4:]:
         from .recovery_policy import ResumeNotices
         policy = ResumeNotices(policy)
     result = run(browser(task), profile, full_view=mode == "full", policy=policy)
+    if selected_reader is not None:
+        result["draft_reader"] = selected_reader
     print(json.dumps(dict(operation="finish", scan_strategy=selected_strategy, result=result)), flush=True)
 
 

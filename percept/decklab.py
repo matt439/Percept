@@ -64,6 +64,8 @@ def main():
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open"),
                         help="measure the enlarged status with its original or shorter line length")
+    parser.add_argument("--draft-reader", choices=("standard", "follow-line"),
+                        help="select the status reader for a deterministic enlarged draft preview")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
                         help="response order in a Commander pending-search fixture")
     parser.add_argument("--pending-target", choices=("Marwyn", "Azami"),
@@ -96,9 +98,9 @@ def main():
             parser.error("The first-available diagnostic uses delayed Marwyn with the full structured control")
     elif args.pending_schedule or args.pending_target or args.pending_selection:
         parser.error("Pending schedules and targets apply to --task commander-pending")
-    if args.draft_wrap and (args.task not in ("marwyn", "undo-routes") or args.rendering != "enlarged"
+    if (args.draft_wrap or args.draft_reader) and (args.task not in ("marwyn", "undo-routes") or args.rendering != "enlarged"
                             or not args.policy or settings or args.recovery_condition):
-        parser.error("--draft-wrap requires an enlarged deterministic marwyn or undo-routes trial")
+        parser.error("--draft-wrap and --draft-reader require an enlarged deterministic marwyn or undo-routes trial")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
         parser.error("Use --task status-contrast with --rendering enlarged and a status layout. "
                      "The paired reader runs through python -m percept.status_contrast.")
@@ -244,6 +246,10 @@ raise SystemExit(0 if qualified else 1)
             env["PERCEPT_DRAFT_WRAP"] = args.draft_wrap
         else:
             env.pop("PERCEPT_DRAFT_WRAP", None)
+        if args.draft_reader:
+            env["PERCEPT_DRAFT_READER"] = args.draft_reader
+        else:
+            env.pop("PERCEPT_DRAFT_READER", None)
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
         if args.search_case:
             env["PERCEPT_SEARCH_CASE"] = args.search_case

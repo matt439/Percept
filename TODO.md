@@ -4,11 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**28. Enlarged Undo remains conditional.** This is the remaining numbered milestone. Both ordinary narrow searches spent 40 looks and stopped before Apply on the original and rewrapped previews. Reopen the one- versus two-Undo comparison when a narrow search can apply the full preview at 125%. The default-text regression is verified. [Measured prerequisite and replay](docs/DRAFT_WRAP.md#undo-after-the-enlarged-preview)
+**Open design question.** Which secondary Undo placement would preserve the three enlarged recoveries and also reach the narrow top-to-bottom search? After Apply it had eleven looks left. Its last fixation was at y = 272.64 CSS px, above the tested secondary button at y = 444. The wrapped preview and four required searches are now available for a matched placement comparison. [Measured paths and replay](docs/DRAFT_LINE_READING.md#enlarged-undo-after-apply)
 
 ## Completed
 
-Milestones 1–27 and 29–45 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+Milestones 1–45 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **28. Compare Undo after the enlarged preview.** The line-following narrow reader verified the wrapped count and applied at step 30. The second Undo gained the reference top-to-bottom recovery, giving three of four required paths. The narrow top-to-bottom search missed both controls. At default text the second Undo again preserved all four paths. [Measurements, commands and replay](docs/DRAFT_LINE_READING.md)
 
 - **42–45. Follow the checklist choice through release.** The 12-pixel Clear button preserved all four required paths in the ordinary stylesheet. The series located the reference reset loss after an unmeasured revision, verified the revert and detected the relapse. A gallery control also detected a recovery that took one look too many. [Results, commands and offline brief](docs/VALIDATION.md#following-the-checklist-design-through-release)
 
