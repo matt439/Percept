@@ -1,11 +1,12 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from percept.decklab import PIN, SUITE
 from percept.demo import BASELINE, Synthetic, run
-from percept.suite_matrix import compare, read_episode
+from percept.suite_matrix import compare, input_hashes, read_episode
 from percept.suite_tasks import plan_cases
 
 
@@ -117,6 +118,30 @@ class SuiteMatrixTest(unittest.TestCase):
         self.assertFalse(moved["fixture_qualified"])
         self.assertIsNone(moved["start_sha256"])
         self.assertTrue(moved["policy_valid"])
+
+    def test_immediate_placement_matches_native_capture_while_allowing_different_first_reading(self):
+        task = replace(self.spec.task, treatment_at_start=True)
+        self.spec = replace(self.spec, scenario=replace(self.spec.scenario, task=task))
+        baseline = self.episode("native", "native")
+        initial = self.trace["trace"][0]["view"]
+        initial["budgets"]["read_words_remaining"] -= 1
+        moved = self.episode("moved", self.spec.candidate)
+        self.assertTrue(compare(self.spec, baseline, moved, True)["comparable"])
+        initial["fixation_css_px"]["x"] += 1
+        elsewhere = self.episode("elsewhere", self.spec.candidate)
+        self.assertFalse(compare(self.spec, baseline, elsewhere, True)["comparable"])
+
+    def test_history_records_configured_budgets_and_checks_actual_limit(self):
+        self.episode("native", "native")
+        root = self.root / "native"
+        row = read_episode(root, "native", self.spec, "native", 0, input_sha256=input_hashes(),
+                           toolchain={"python": "3.12"})
+        configured = row["history_inputs"]["budgets"]
+        self.assertEqual(40, configured["run"]["max_looks"])
+        self.assertIn("max_words_per_look", configured["reading"])
+        self.assertIn("max_items", configured["memory"])
+        self.assertEqual("a" * 64, row["history_inputs"]["application_source"])
+        self.assertFalse(read_episode(root, "native", self.spec, "native", 0, max_looks=10)["policy_valid"])
 
     def test_incomplete_start_or_missing_workflow_guard_blocks_fixture_qualification(self):
         self.episode("native", "native")

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from percept.core import ROOT
 from percept.decklab import SUITE
-from percept.suite_report import write_report
+from percept.suite_report import replay_step_anchor, write_report
 
 
 class Document(HTMLParser):
@@ -45,9 +45,20 @@ class SuiteReportTest(unittest.TestCase):
         def evidence(trace, evaluation, summary):
             return evaluation['evidence']
 
-        task = SimpleNamespace(evidence=evidence, baseline='native',
+        task = SimpleNamespace(id='example', title='Entry form', evidence=evidence, baseline='native',
+                               question='Where should the entry control go?', priority='Preserve successful entry',
+                               target_label='Use this', profiles=('full',), renderings=('default',),
+                               strategies=('coverage',),
                                layouts={'native': 'Original placement', 'near-entry': 'Beside the field'})
-        registry = patch.dict('percept.suite_report.TASKS', {'example': task})
+        def adapter(app):
+            if app not in ('decklab', 'second-app'):
+                raise ValueError('Unknown suite application')
+            scenarios = {name: SimpleNamespace(title='Entry placement', task=task, candidate='near-entry',
+                                                control=control)
+                         for name, control in [('entry-placement', None), ('broken-fixture', 'broken')]}
+            return SimpleNamespace(title='DeckLab' if app == 'decklab' else 'Second app', tasks={task.id: task},
+                                   evidence_dir=SUITE if app == 'decklab' else 'second-evidence', scenarios=scenarios)
+        registry = patch('percept.suite_report.get_adapter', side_effect=adapter)
         registry.start()
         self.addCleanup(registry.stop)
 
@@ -87,12 +98,13 @@ class SuiteReportTest(unittest.TestCase):
         (target.parent / 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
         episode['trace_sha256'] = hashlib.sha256(content).hexdigest()
 
-    def export(self, *, qualified=True):
+    def export(self, *, qualified=True, matrix_fields=None, on_episode=None):
         matrix = dict(kind='percept-decklab-suite', version=1, pairs=[self.pair],
                       qualified_suite=qualified, unchanged_inputs=True,
                       private_proof='private proof marker')
+        matrix.update(matrix_fields or {})
         self.matrix.write_text(json.dumps(matrix), encoding='utf-8')
-        return write_report(self.matrix, self.output)
+        return write_report(self.matrix, self.output, on_episode=on_episode)
 
     def test_portable_report_links_to_both_cited_steps_and_exports_only_projections(self):
         self.step['private_selector'] = 'private selector marker'
@@ -109,6 +121,34 @@ class SuiteReportTest(unittest.TestCase):
         self.assertIn('#pair-1-candidate-1', doc.links)
         self.assertTrue(all(href.startswith('#') and href[1:] in doc.ids for href in doc.links))
 
+    def test_second_application_uses_its_own_evidence_and_the_same_deep_links(self):
+        for run in (self.base, self.candidate):
+            directory = self.root / run['directory']
+            (directory / SUITE).rename(directory / 'second-evidence')
+            (directory / 'run.json').write_text(json.dumps(dict(source=dict(pinned_archive_commit='b' * 40))))
+        matrix_fields = dict(kind='percept-suite', version=2, application='second-app', application_revision='b' * 40)
+        with self.assertRaisesRegex(ValueError, 'revision disagrees'):
+            self.export(matrix_fields={**matrix_fields, 'application_revision': 'a' * 40})
+        visited = []
+        page = self.export(matrix_fields=matrix_fields, on_episode=lambda *args: visited.append(args)).read_text('utf-8')
+        doc = Document(page)
+        self.assertIn('Second app layout comparisons', page)
+        self.assertNotIn('DeckLab', page)
+        self.assertIn('b' * 12, doc.words)
+        self.assertEqual(visited, [(1, 'baseline', [self.step]), (1, 'candidate', [self.step])])
+        self.assertIn(replay_step_anchor(1, 'candidate', 1), doc.ids)
+        for values in ((True, 'candidate', 1), (1, '../steps', 1), (1, 'baseline', 0)):
+            with self.assertRaises(ValueError):
+                replay_step_anchor(*values)
+
+    def test_private_or_invalid_revision_and_unauthored_metadata_fail_export(self):
+        fields = dict(kind='percept-suite', version=2, application='second-app', application_revision='private/path')
+        with self.assertRaisesRegex(ValueError, 'pinned application revision'):
+            self.export(matrix_fields=fields)
+        self.pair['priority'] = 'private fixture details'
+        with self.assertRaisesRegex(ValueError, 'authored definition'):
+            self.export()
+
     def test_qualified_miss_preserves_verdict_and_censored_look_difference(self):
         self.candidate.update(verified_success=False, first_read_step=None, first_read_looks=None,
                               milestones=[dict(label='Entry accepted', verified=False, steps=[])])
@@ -123,14 +163,15 @@ class SuiteReportTest(unittest.TestCase):
     def test_deliberately_broken_fixture_cannot_receive_layout_advice(self):
         self.candidate.update(fixture_qualified=False, treatment_reached=None, policy_valid=False, verified_success=None,
                               first_read_step=None, first_read_looks=None, milestones=[], trace_sha256=None)
-        self.pair.update(comparable=False, control='broken', control_expectation_met=True,
+        self.pair.update(comparable=False, scenario='broken-fixture', control='broken', control_expectation_met=True,
                          outcome='inconclusive', observed_look_delta=None,
-                         reasons=['Candidate treatment did not qualify.'])
+                         reasons=['Candidate treatment did not qualify: private fixture detail'])
         words = ' '.join(Document(self.export().read_text(encoding='utf-8')).words)
         self.assertIn('Expected fixture rejection verified', words)
         self.assertIn('unqualified · Independent policy verdict Unavailable', words)
         self.assertIn('Inconclusive.', words)
         self.assertIn('Projected steps unavailable.', words)
+        self.assertNotIn('private fixture detail', words)
 
     def test_qualified_fixture_with_unavailable_policy_evidence(self):
         self.candidate.update(policy_valid=False, treatment_reached=None, verified_success=None, trace_sha256=None,

@@ -26,7 +26,7 @@ For example, if the goal is to improve recovery without losing a path that alrea
 | [6. Support a second application](#6-support-a-second-application) | An adapter and authoring workflow proven outside DeckLab. |
 | [7. Track design regressions](#7-track-design-regressions) | A local history that can identify a newly broken workflow and verify the fix. |
 
-The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The first enlarged-text runs exposed a status-reading problem. The [perception and navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark) measures reading, recovery and focus changes in controlled scenes. The [DeckLab experiment suite](VALIDATION.md#decklab-experiment-suite) applies paired comparisons to three workflows. A second application will test whether the method transfers, and regression tracking will show when an earlier choice deserves revisiting.
+The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The first enlarged-text runs exposed a status-reading problem. The [perception and navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark) measures reading, recovery and focus changes in controlled scenes. The [DeckLab experiment suite](VALIDATION.md#decklab-experiment-suite) applies paired comparisons to three workflows. The [AuraDream port and revision history](VALIDATION.md#portability-and-revision-history) show the same runner and viewer identifying a lost workflow and verifying its return.
 
 ## 1. Explain the existing Undo comparison
 
@@ -94,6 +94,8 @@ Use the port to establish the adapter boundary. The application supplies reset, 
 
 **Demonstration.** A clean checkout runs a worked comparison on each application using the same runner and viewer. The second application's tasks recover their own state without DeckLab routes, vocabulary or selectors in the common code. Re-run the original DeckLab comparisons after the port and account for any change in results.
 
+**Delivered.** AuraDream's gallery and saved-setup tasks qualified across four matched comparisons. All 36 DeckLab design pairs and the two authoring controls reproduced their outcomes after the port. [Adapter example](ADAPTERS.md) · [Results and measurements](VALIDATION.md#portability-and-revision-history)
+
 ## 7. Track design regressions
 
 Let the developer save a baseline for a selected task and compare it with a later pinned revision. Record fixture and application revisions, evaluator and policy versions, rendering, budgets and toolchain alongside the results. The developer declares which input is expected to change. An unexplained change to the policy, evaluator or display conditions makes a layout verdict inconclusive.
@@ -101,3 +103,5 @@ Let the developer save a baseline for a selected task and compare it with a late
 Report gained or lost milestones per condition, link to the first supported divergence, and retain prior baselines when the developer deliberately accepts a new one. Start with a local command and a portable report. An optional CI invocation can produce the same report for a proposed change. Keep fixture failures, changed task outcomes and first-reading differences distinct.
 
 **Mature release acceptance.** On the second application, run an unchanged revision twice with a deterministic policy, introduce a known layout regression, and revert it. The unchanged case should be stable. Give the resulting brief to the developer choosing between the revisions. From that brief alone they should be able to name the design to keep, which task and condition drove the choice, and what evidence would reverse it. The replay must open on the cited step and the rerun after the revert must show recovery. Repeat with a changed policy budget and verify the reporter explains the incompatible comparison. A solo developer can complete the whole sequence locally. The [original participant pilot outline](VALIDATION.md#deferred-human-validation-pilot) remains available if an opportunity arises.
+
+**Delivered.** The history demonstration reproduced the original gallery runs, located the native Restore loss at step 1, verified its recovery after a Git revert, and identified a changed look budget as incompatible. [Pins, decision and reproduction](VALIDATION.md#a-lost-restore-milestone-across-revisions)

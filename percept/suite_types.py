@@ -1,0 +1,60 @@
+"""Application-independent task definitions and matched conditions."""
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class TaskDefinition:
+    id: str
+    title: str
+    question: str
+    priority: str
+    start: str
+    goal: str
+    layouts: Mapping[str, str]
+    strategies: tuple[str, ...]
+    actions: tuple[str, ...]
+    target_label: str
+    start_scope: str
+    fixture_checks: Mapping[str, bool | int]
+    completion_checks: tuple[str, ...]
+    evidence: Callable[[dict, dict, dict], dict]
+    renderings: tuple[str, ...] = ("default", "enlarged")
+    profiles: tuple[str, ...] = ("full", "reference", "narrow")
+    baseline: str = "native"
+    treatment_at_start: bool = False
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    title: str
+    task: TaskDefinition
+    candidate: str
+    control: str | None = None
+
+
+@dataclass(frozen=True)
+class SuiteCase:
+    """Two fresh episodes under the same task, profile, rendering and scan strategy."""
+
+    scenario: Scenario
+    profile: str
+    rendering: str
+    strategy: str
+
+    @property
+    def task(self):
+        return self.scenario.task
+
+    @property
+    def candidate(self):
+        return self.scenario.candidate
+
+    @property
+    def control(self):
+        return self.scenario.control
+
+    @property
+    def scan_strategy(self):
+        return self.strategy

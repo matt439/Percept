@@ -1,14 +1,14 @@
-"""List, preview, run and replay matched DeckLab layout experiments."""
+"""List, preview, run and replay matched local layout experiments."""
 import argparse
 from pathlib import Path
 import sys
 
-from .suite_tasks import PRIMARY_SCENARIOS, SCENARIOS, plan_cases
+from .suite_adapters import APPLICATIONS, DEFAULT_APPLICATION, get_adapter
+from .suite_tasks import plan_cases
 
 
 def add_selection(parser):
-    parser.add_argument("--scenario", choices=SCENARIOS, action="append",
-                        help="select a comparison; repeat for more (default: the three workflows)")
+    parser.add_argument("--scenario", action="append", help="select a comparison; repeat for more")
     parser.add_argument("--controls", action="store_true",
                         help="also run the unchanged and deliberately broken authoring examples")
     parser.add_argument("--profile", choices=("full", "reference", "narrow"))
@@ -16,16 +16,16 @@ def add_selection(parser):
     parser.add_argument("--strategy", choices=("coverage", "top-to-bottom"))
 
 
-def selected_cases(args):
-    selection = list(args.scenario or PRIMARY_SCENARIOS)
+def selected_cases(args, adapter):
+    selection = list(args.scenario or adapter.primary)
     if args.controls:
-        selection.extend(s.id for s in SCENARIOS.values() if s.control)
+        selection.extend(s.id for s in adapter.scenarios.values() if s.control)
     return tuple(plan_cases(tuple(dict.fromkeys(selection)), profile=args.profile,
-                            rendering=args.rendering, strategy=args.strategy))
+                            rendering=args.rendering, strategy=args.strategy, catalog=adapter.scenarios))
 
 
-def print_catalog():
-    for scenario in SCENARIOS.values():
+def print_catalog(adapter):
+    for scenario in adapter.scenarios.values():
         task = scenario.task
         print(f"{scenario.id}   {scenario.title}")
         print(f"  {task.layouts[task.baseline]} / {task.layouts[scenario.candidate]}")
@@ -36,14 +36,22 @@ def print_catalog():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="show available comparisons and controls")
+    catalog = commands.add_parser("list", help="show available comparisons and controls")
     preview = commands.add_parser("preview", help="show the exact conditions and fresh fixture count")
     add_selection(preview)
     run = commands.add_parser("run", help="execute comparisons and generate a portable replay")
     add_selection(run)
-    run.add_argument("--decklab", type=Path, required=True, help="local checkout containing the pinned source and review dependencies")
+    for command in (catalog, preview, run):
+        command.add_argument("--app", choices=APPLICATIONS, default=DEFAULT_APPLICATION,
+                             help="choose the application catalog (default: %(default)s)")
+    checkout = run.add_mutually_exclusive_group(required=True)
+    for app in APPLICATIONS:
+        checkout.add_argument(f"--{app}", type=Path, help=f"local {app} checkout containing the pinned source")
+    run.add_argument("--revision", help="full application commit for an adapter supporting revision comparisons")
+    run.add_argument("--max-looks", type=int, help="reduce the configured look limit for a budget control")
+    run.add_argument("--playwright", type=Path, help="installed playwright-core package for adapters using an external driver")
     run.add_argument("--output", type=Path, required=True, help="fresh directory for measurements and replay")
-    run.add_argument("--fixture-python", default=sys.executable, help="Python with the DeckLab fixture dependencies")
+    run.add_argument("--fixture-python", default=sys.executable, help="Python with the selected fixture dependencies")
     run.add_argument("--browser", help="path to a Chromium executable")
     run.add_argument("--jobs", type=int, default=1, help="number of independent fixtures to run concurrently (default: 1)")
     replay = commands.add_parser("replay", help="rebuild the portable report from a saved matrix and its episodes")
@@ -51,15 +59,16 @@ def main(argv=None):
     replay.add_argument("--output", type=Path, required=True, help="fresh directory for the portable report")
     args = parser.parse_args(argv)
 
-    if args.command == "list":
-        print_catalog()
-        return 0
     try:
         if args.command == "replay":
             from .suite_report import write_report
             print(f"Open {write_report(args.matrix, args.output)}")
             return 0
-        cases = selected_cases(args)
+        adapter = get_adapter(args.app)
+        if args.command == "list":
+            print_catalog(adapter)
+            return 0
+        cases = selected_cases(args, adapter)
         if not cases:
             parser.error("No comparison supports the selected conditions")
         noun = "pair" if len(cases) == 1 else "pairs"
@@ -71,10 +80,14 @@ def main(argv=None):
             return 0
         if args.jobs < 1:
             parser.error("--jobs must be positive")
+        checkout_path = getattr(args, args.app)
+        if checkout_path is None:
+            parser.error(f"--app {args.app} requires --{args.app} CHECKOUT")
         from .suite_matrix import run_suite
         from .suite_report import write_report
-        matrix = run_suite(args.output, args.decklab, cases, fixture_python=args.fixture_python,
-                           browser=args.browser, jobs=args.jobs)
+        matrix = run_suite(args.output, checkout_path, cases, fixture_python=args.fixture_python,
+                           browser=args.browser, jobs=args.jobs, application=args.app, revision=args.revision,
+                           max_looks=args.max_looks, playwright=args.playwright)
         report = write_report(args.output / "matrix.json", args.output / "replay")
         print(f"Suite qualified: {matrix['qualified_suite']}. Open {report}")
         return 0 if matrix["qualified_suite"] else 1

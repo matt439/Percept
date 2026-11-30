@@ -2,6 +2,7 @@
 
 - [Long-term roadmap](ROADMAP.md) defines what a design recommendation must explain and the seven milestones that make it reproducible across applications and revisions.
 - [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and an optional participant pilot outline.
+- [Application adapters](ADAPTERS.md) shows how to run both applications, define a reversible task and qualify its fixture. The [revision history demonstration](VALIDATION.md#a-lost-restore-milestone-across-revisions) walks through a baseline, regression and revert.
 - [v0.1 plan](PLAN.md) records the implementation sequence and acceptance checks for local engineering milestones.
 - [Design contracts](../contracts/README.md) describe the schemas, the trusted and policy-side interfaces, and offline contract validation.
 - [Blue Sky](BLUE_SKY.md) collects ideas for trace replay and future usability experiments.

@@ -20,6 +20,16 @@ class SuiteCommandsTest(TestCase):
         self.assertIn("native / entry-guidance", preview)
         self.assertIn("reference", preview)
 
+    def test_second_application_catalog_and_selection(self):
+        catalog = self.output("list", "--app", "auradream")
+        self.assertIn("gallery-restore", catalog)
+        self.assertIn("setup-recovery", catalog)
+        self.assertNotIn("Commander", catalog)
+        preview = self.output("preview", "--app", "auradream", "--scenario", "gallery-restore",
+                              "--profile", "reference")
+        self.assertIn("2 fresh fixtures", preview)
+        self.assertIn("native / restore-first", preview)
+
     def test_selecting_a_control_twice_only_plans_two_episodes(self):
         preview = self.output("preview", "--scenario", "unchanged-control", "--scenario", "unchanged-control")
         self.assertIn("2 fresh fixtures", preview)

@@ -17,6 +17,11 @@ INPUT_RECEIPTS = {
     "no_effect": ("no_effect", "no_visible_change"),
     "stale": ("stale", "stale_view"),
 }
+POINTER_RECEIPTS = {
+    True: INPUT_RECEIPTS["applied"],
+    False: INPUT_RECEIPTS["no_effect"],
+    "stale": INPUT_RECEIPTS["stale"],
+}
 
 
 @lru_cache
@@ -378,11 +383,8 @@ class Episode:
                     ref = action.get("perceived_ref")
                     boxes = self._admitted.values() if ref is None else [self._admitted[ref]] if ref in self._admitted else []
                     if any(b.contains(x, y) for b in boxes):
-                        if self.adapter.click(x, y):
-                            status, feedback = "applied", "accepted"
-                            self._sync()
-                        else:
-                            status, feedback = "no_effect", "no_visible_change"
+                        status, feedback = POINTER_RECEIPTS[self.adapter.click(x, y)]
+                        self._sync()
             elif t == "scroll":
                 p = action["at_css_px"]
                 x, y = p["x"], p["y"]
@@ -393,11 +395,9 @@ class Episode:
                 elif (scroll := getattr(self.adapter, "scroll", None)) is not None and any(
                         Box(**r["bounds_css_px"]).contains(x, y) for r in self.view["observed_regions"]):
                     self.private_metrics["scroll_attempts"] += 1
-                    if scroll(x, y, dx, dy):
+                    status, feedback = POINTER_RECEIPTS[scroll(x, y, dx, dy)]
+                    if status == "applied":
                         self.private_metrics["scrolls_applied"] += 1
-                        status, feedback = "applied", "accepted"
-                    else:
-                        status, feedback = "no_effect", "no_visible_change"
                     # Even a non-scrolling wheel can move the pointer and change the scene.
                     self._sync()
             elif t == "key":

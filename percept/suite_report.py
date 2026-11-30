@@ -1,25 +1,36 @@
-"""Export a DeckLab suite matrix and its projected steps as a portable decision brief."""
+"""Export a suite matrix and its projected steps as a portable decision brief."""
 
 from collections import defaultdict
 from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
+import re
 
 from .benchmark_report import _render_step
-from .decklab import SUITE
 from .replay import _public_steps, _valid_steps
-from .suite_tasks import TASKS
+from .suite_adapters import get_adapter
 
 
-def _episode_steps(root, episode, pair, side):
+def _episode_steps(root, episode, pair, side, adapter, revision):
     directory = Path(episode["directory"])
-    path = (root / directory / SUITE / "policy-trace.json").resolve()
-    if directory.is_absolute() or not path.is_relative_to(root):
+    episode_root = (root / directory).resolve()
+    folder = (episode_root / adapter.evidence_dir).resolve()
+    path = (folder / "policy-trace.json").resolve()
+    if (directory.anchor or ".." in directory.parts or not directory.parts or not episode_root.is_relative_to(root)
+            or folder.parent != episode_root or path.parent != folder):
         raise ValueError("Expected an episode inside the saved suite directory")
+    if revision is not None and episode["fixture_qualified"]:
+        envelope = (episode_root / "run.json").resolve()
+        if envelope.parent != episode_root:
+            raise ValueError("Expected source evidence within the episode directory")
+        source = json.loads(envelope.read_bytes()).get("source")
+        if not isinstance(source, dict) or source.get("pinned_archive_commit") != revision:
+            raise ValueError("Reported application revision disagrees with the qualified fixture")
     expected = episode.get("trace_sha256")
     if expected is None:
-        if episode.get("policy_valid") or episode["verified_success"] is not None:
+        if (episode.get("policy_valid") or episode["verified_success"] is not None or episode["milestones"]
+                or any(episode.get(key) is not None for key in ("treatment_reached", "first_read_step", "first_read_looks"))):
             raise ValueError("An evaluated policy needs its recorded trace")
         return []
     raw = path.read_bytes()
@@ -32,11 +43,11 @@ def _episode_steps(root, episode, pair, side):
     # Rebuild the author's citations privately. Only labels and verified step
     # numbers from this check are shown alongside the public projections.
     summary_file = path.with_name("summary.json").resolve()
-    if not summary_file.is_relative_to(root):
+    if summary_file.parent != folder:
         raise ValueError("Expected the fixture summary inside the saved suite directory")
     summary = json.loads(summary_file.read_bytes())
     try:
-        task = TASKS[pair["task"]]
+        task = adapter.tasks[pair["task"]]
         layout = task.baseline if side == "baseline" else pair["candidate"]
         if (summary["task"] != pair["task"] or summary["layout"] != layout or episode["layout"] != layout
                 or pair[side + "_label"] != task.layouts[layout]
@@ -83,15 +94,23 @@ def _condition(pair):
                        pair["scan_strategy"].replace("-", " ")))
 
 
-def _step_link(prefix, number, count):
+def _step_link(pair_number, side, number, count):
     if type(number) is not int or not 1 <= number <= count:
         raise ValueError("Unavailable cited projected step")
-    return f'<a href="#{prefix}-{number}">Step {number}</a>'
+    return f'<a href="#{replay_step_anchor(pair_number, side, number)}">Step {number}</a>'
 
 
-def _episode(episode, root, pair_anchor, side, pair):
-    steps = _episode_steps(root, episode, pair, side)
+def replay_step_anchor(pair_number, side, step):
+    """Public address of a projected step in the standalone suite replay."""
+    if (type(pair_number) is not int or pair_number < 1 or side not in ("baseline", "candidate")
+            or type(step) is not int or step < 1):
+        raise ValueError("Invalid suite replay step address")
+    return f"pair-{pair_number}-{side}-{step}"
+
+
+def _episode(episode, steps, pair_number, side, pair):
     count = len(steps)
+    pair_anchor = f"pair-{pair_number}"
     prefix = f"{pair_anchor}-{side}"
     success = episode["verified_success"]
     if success is not None and type(success) is not bool:
@@ -118,20 +137,20 @@ def _episode(episode, root, pair_anchor, side, pair):
     if (first is None) != (looks is None) or (looks is not None and (type(looks) is not int or looks < 0)):
         raise ValueError("Inconsistent evidence for first reading")
     reading = ("No verified reading." if first is None else
-               f'{_step_link(prefix, first, count)} · {looks} admitted look{"s" if looks != 1 else ""}.')
+               f'{_step_link(pair_number, side, first, count)} · {looks} admitted look{"s" if looks != 1 else ""}.')
     rows.append(f'<p>{escape(pair["target_label"])} · {reading}</p>')
     milestones = []
     for milestone in episode["milestones"]:
         if type(milestone["verified"]) is not bool:
             raise ValueError("Expected a verified milestone outcome")
-        links = " · ".join(_step_link(prefix, number, count) for number in milestone["steps"])
+        links = " · ".join(_step_link(pair_number, side, number, count) for number in milestone["steps"])
         status = "Verified" if milestone["verified"] else "Unverified"
         milestones.append(f'<li>{escape(milestone["label"])} · {status}' + (f' · {links}' if links else '') + '</li>')
     if milestones:
         rows.append('<ul>' + ''.join(milestones) + '</ul>')
     if count:
-        rows.append('<p>Episode start · ' + _step_link(prefix, 1, count) + ' · Episode end · '
-                    + _step_link(prefix, count, count) + '</p>')
+        rows.append('<p>Episode start · ' + _step_link(pair_number, side, 1, count) + ' · Episode end · '
+                    + _step_link(pair_number, side, count, count) + '</p>')
     else:
         rows.append('<p>Projected steps unavailable.</p>')
     title = f"{side_label} · {escape(_condition(pair))}"
@@ -139,7 +158,7 @@ def _episode(episode, root, pair_anchor, side, pair):
     return '<div>' + ''.join(rows) + '</div>', timeline
 
 
-def _pair_section(root, pair, number):
+def _pair_section(root, pair, number, adapter, revision, on_episode):
     anchor = f"pair-{number}"
     condition = _condition(pair)
     baseline, candidate = pair["baseline"], pair["candidate_run"]
@@ -174,10 +193,22 @@ def _pair_section(root, pair, number):
 
     cards, timelines = [], []
     for side, run in (("baseline", baseline), ("candidate", candidate)):
-        card, timeline = _episode(run, root, anchor, side, pair)
+        steps = _episode_steps(root, run, pair, side, adapter, revision)
+        card, timeline = _episode(run, steps, number, side, pair)
+        if on_episode is not None:
+            on_episode(number, side, steps)
         cards.append(card)
         timelines.append(timeline)
-    reasons = ' '.join(escape(reason) for reason in pair["reasons"])
+    # A fixture can fail with arbitrary private diagnostics. Use only the
+    # structured public outcomes in its portable explanation.
+    reasons = []
+    if not all(run["fixture_qualified"] for run in (baseline, candidate)):
+        reasons.append("At least one fixture failed qualification.")
+    if not all(run.get("policy_valid") for run in (baseline, candidate)):
+        reasons.append("A projected trace or independent verdict could not be verified.")
+    if not reasons and pair["reasons"]:
+        reasons.append("The starting conditions or evidence checks did not match.")
+    reasons = " ".join(reasons)
     control = f'<p>Authoring check · {_control_result(pair)}</p>' if pair["control"] else ''
     return (f'<section id="{anchor}" tabindex="-1"><h2>{escape(pair["title"])}</h2>'
             f'<p>{escape(condition)}</p>{control}<p><strong>{findings[outcome]}</strong> {reasons}</p>'
@@ -233,12 +264,46 @@ def _control_result(pair):
     return purpose[pair["control"]] + (" verified" if pair["control_expectation_met"] else " unverified")
 
 
-def write_report(matrix_path: Path, output_dir: Path) -> Path:
-    """Write one standalone, script-free index.html to a fresh output directory."""
+def _application(matrix):
+    format_version = matrix.get("kind"), matrix.get("version")
+    if type(format_version[1]) is not int:
+        raise ValueError("Expected a supported suite matrix version")
+    if format_version == ("percept-decklab-suite", 1):
+        app, revision = "decklab", matrix.get("pinned_decklab")
+    elif format_version == ("percept-suite", 2):
+        app, revision = matrix["application"], matrix["application_revision"]
+    else:
+        raise ValueError("Expected a supported suite matrix with layout pairs")
+    if revision is not None or format_version[1] == 2:
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Expected a pinned application revision")
+    return get_adapter(app), revision
+
+
+def _check_authored_metadata(pair, adapter):
+    """Only task-authored public labels and declared conditions enter the HTML."""
+    scenario = adapter.scenarios.get(pair["scenario"])
+    if scenario is None:
+        raise ValueError("Unknown suite scenario for this application")
+    task = scenario.task
+    expected = dict(task=task.id, title=scenario.title, task_title=task.title, question=task.question,
+                    priority=task.priority, target_label=task.target_label, control=scenario.control,
+                    baseline_label=task.layouts[task.baseline], candidate=scenario.candidate,
+                    candidate_label=task.layouts[scenario.candidate])
+    if any(pair[key] != value for key, value in expected.items()):
+        raise ValueError("Reported task or layout disagrees with its authored definition")
+    if (pair["scan_strategy"] not in task.strategies or pair["profile"] not in task.profiles
+            or pair["rendering"] not in task.renderings):
+        raise ValueError("The reported condition is absent from the task definition")
+
+
+def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Path:
+    """Export standalone HTML; optionally pass its verified public steps to a history writer."""
     matrix_path = Path(matrix_path).resolve(strict=True)
     matrix = json.loads(matrix_path.read_bytes())
-    if matrix.get("kind") != "percept-decklab-suite" or matrix.get("version") != 1 or not matrix.get("pairs"):
-        raise ValueError("Expected a version 1 DeckLab suite matrix with layout pairs")
+    adapter, revision = _application(matrix)
+    if not matrix.get("pairs"):
+        raise ValueError("Expected a suite matrix with layout pairs")
     if any(type(matrix.get(key)) is not bool for key in ("qualified_suite", "unchanged_inputs")):
         raise ValueError("Expected suite qualification and input stability")
     if not matrix["unchanged_inputs"] and any(pair["comparable"] for pair in matrix["pairs"]):
@@ -250,7 +315,10 @@ def write_report(matrix_path: Path, output_dir: Path) -> Path:
     groups = defaultdict(list)
     sections, timelines, controls = [], [], []
     for number, pair in enumerate(matrix["pairs"], start=1):
-        section, timeline = _pair_section(matrix_path.parent, pair, number)
+        _check_authored_metadata(pair, adapter)
+        # Older exports only required the trace and its summary beside the matrix.
+        required_pin = revision if matrix["version"] >= 2 else None
+        section, timeline = _pair_section(matrix_path.parent, pair, number, adapter, required_pin, on_episode)
         sections.append(section)
         timelines.append(timeline)
         if pair["control"] is None:
@@ -263,12 +331,13 @@ def write_report(matrix_path: Path, output_dir: Path) -> Path:
         decisions += f'<article><h3>Authoring controls</h3><ul>{"".join(controls)}</ul></article>'
     qualified = "passed" if matrix["qualified_suite"] else "incomplete"
     stability = "unchanged" if matrix["unchanged_inputs"] else "changed during execution"
-    revision = matrix.get("pinned_decklab")
-    source = f' · DeckLab <code>{escape(revision[:12])}</code>' if revision else ''
+    app_name = escape(adapter.title)
+    source = f' · {app_name} <code>{revision[:12]}</code>' if revision else ''
     status = f'<p>Suite checks <strong>{qualified}</strong> · Experiment inputs {stability}{source}.</p>'
     template = Path(__file__).with_name("suite_viewer.html").read_text(encoding="utf-8")
-    page = template.replace("<!-- REPORT -->", '<section id="decisions"><h2>Design decisions</h2>' + status + decisions
-                            + '</section>' + ''.join(sections) + ''.join(timelines), 1)
+    body = ('<section id="decisions"><h2>Design decisions</h2>' + status + decisions
+            + '</section>' + ''.join(sections) + ''.join(timelines))
+    page = template.replace("<!-- APPLICATION -->", app_name).replace("<!-- REPORT -->", body, 1)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=False)
     output = output_dir / "index.html"

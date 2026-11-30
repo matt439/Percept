@@ -1,28 +1,39 @@
-"""Run fresh fixture pairs and qualify DeckLab suite comparisons."""
+"""Execute and qualify matched pairs using the selected application's fixture adapter."""
 from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatchcase
 from hashlib import sha256
+from importlib.metadata import version
 import json
 from math import isclose, isfinite
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
 
 from .benchmark import save
 from .core import ROOT
-from .decklab import PIN, SUITE
 from .demo import BASELINE, NARROW, load_persona
 from .matrix import measured_box, shifted
 from .replay import _valid_steps
+from .suite_adapters import DEFAULT_APPLICATION, get_adapter
 
 
-def input_hashes():
-    files = {ROOT / "percept" / name for name in (
-        "core.py", "demo.py", "browser_policy.py", "decklab_worker.cjs", "decklab.py",
-        "matrix.py", "undo_evidence.py", "replay.py", "external_policy.py", "llm_policy.py",
-        "suite_tasks.py", "suite_evidence.py", "suite_matrix.py",
-    )}
-    for pattern in ("percept/*_treatment.cjs", "contracts/*.schema.json", "contracts/personas/*.json"):
+def _role_patterns(adapter):
+    projection = ("percept/core.py", "percept/browser_adapter.py", "contracts/*.schema.json", "contracts/personas/*.json")
+    shared = ("step_evidence.py", "suite_matrix.py", "suite_types.py", "suite_tasks.py", "suite_adapters.py", "suite.py",
+              "matrix.py", "replay.py", "benchmark.py")
+    return {
+        "projection_version": projection,
+        "fixture_version": tuple(f"percept/{name}" for name in adapter.fixture_files),
+        "policy_version": tuple(f"percept/{name}" for name in ("demo.py", *adapter.policy_files)),
+        "evaluator_version": tuple(f"percept/{name}" for name in (*shared, *adapter.evaluator_files)),
+    }
+
+
+def input_hashes(adapter=None):
+    files = set()
+    for pattern in {p for patterns in _role_patterns(adapter or get_adapter()).values() for p in patterns}:
         files.update(ROOT.glob(pattern))
     return {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes()).hexdigest() for path in sorted(files)}
 
@@ -72,13 +83,13 @@ def _rendering_settings(proof, name, start):
     return dict(name=name, scale=scale, viewport=viewport, root_font_css_px=after["root_font_css_px"], fonts=fonts)
 
 
-def _fixture_intact(envelope, case, directory, spec):
+def _fixture_intact(envelope, case, directory, spec, revision):
     source, cleanup = envelope["source"], envelope["cleanup"]
     image = any(p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") for p in directory.rglob("*") if p.is_file())
     milestones = case["milestones"]
     required = {"no_persistent_write_requested": True, **spec.task.fixture_checks}
     return (envelope["completed"] is True and case["completed"] is True and envelope["interrupted"] is False
-            and source["pinned_archive_commit"] == PIN and bool(re.fullmatch("[0-9a-f]{64}", source["digest"]))
+            and source["pinned_archive_commit"] == revision and bool(re.fullmatch("[0-9a-f]{64}", source["digest"]))
             and envelope["source_changed_during_run"] is False
             and all(cleanup[key] is True for key in ("complete", "browsers_closed", "fixture_temporary_data_removed"))
             and all(case["cleanup"][key] is True for key in ("browser_closed", "contexts_closed", "controls_restored"))
@@ -100,7 +111,16 @@ def _treatment(case, layout, native):
                                             and proof.get("reason") == "requested-placement-absent"))
 
 
-def _policy_evidence(case, trace, spec):
+def _persona(profile, max_looks):
+    config = load_persona(NARROW if profile == "narrow" else BASELINE)
+    if max_looks is not None:
+        if type(max_looks) is not int or not 1 <= max_looks <= config["run_budget"]["max_looks"]:
+            raise ValueError("The look limit must be positive and within the persona budget")
+        config["run_budget"]["max_looks"] = max_looks
+    return config
+
+
+def _policy_evidence(case, trace, spec, max_looks):
     policy = case["policy"]
     evaluation, steps = trace["evaluation"], trace["trace"]
     persona = NARROW if spec.profile == "narrow" else BASELINE
@@ -116,7 +136,7 @@ def _policy_evidence(case, trace, spec):
             or (evaluation["verified_success"] and not all(evaluation[key] for key in spec.task.completion_checks))):
         raise ValueError("Invalid policy trace or evaluator verdict")
     start = steps[0]["view"]
-    budget = load_persona(persona)["run_budget"]
+    budget = _persona(spec.profile, max_looks)["run_budget"]
     if (start["budgets"]["actions_remaining"] != budget["max_actions"]
             or start["budgets"]["looks_remaining"] != budget["max_looks"]):
         raise ValueError("Unused budget differs from persona")
@@ -137,13 +157,16 @@ def _policy_evidence(case, trace, spec):
 _UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
 
-def read_episode(directory, relative, spec, layout, code):
+def read_episode(directory, relative, spec, layout, code, *, adapter=None, revision=None, max_looks=None,
+                 input_sha256=None, toolchain=None):
+    adapter = adapter or get_adapter()
+    revision = adapter.pin if revision is None else revision
     row = dict(directory=relative, layout=layout, returncode=code, fixture_qualified=False,
                fixture_intact=False, treatment_verified=False, expected_treatment_missing=False,
                displacement_css_px=None, original_box=None, start_sha256=None, policy_valid=False,
                verified_success=None, treatment_reached=None, milestones=[], first_read_step=None,
-               first_read_looks=None, trace_sha256=None, evidence_errors=[])
-    evidence = directory / SUITE
+               first_read_looks=None, trace_sha256=None, history_inputs=None, evidence_errors=[])
+    evidence = directory / adapter.evidence_dir
     try:
         envelope, case = _read(directory / "run.json"), _read(evidence / "summary.json")
         if case["task"] != spec.task.id or case["layout"] != layout:
@@ -154,12 +177,12 @@ def read_episode(directory, relative, spec, layout, code):
     try:
         raw_trace = (evidence / "policy-trace.json").read_bytes()
         trace = json.loads(raw_trace)
-        row.update(_policy_evidence(case, trace, spec), trace_sha256=sha256(raw_trace).hexdigest())
+        row.update(_policy_evidence(case, trace, spec, max_looks), trace_sha256=sha256(raw_trace).hexdigest())
     except _UNREADABLE:
         row["evidence_errors"].append("Missing or contradictory projected trace and policy verdict.")
     issue = "Incomplete fixture source, workflow checks or cleanup."
     try:
-        row["fixture_intact"] = _fixture_intact(envelope, case, directory, spec)
+        row["fixture_intact"] = _fixture_intact(envelope, case, directory, spec, revision)
         if not row["fixture_intact"]:
             row["evidence_errors"].append(issue)
         issue = "Missing or invalid placement measurements."
@@ -173,13 +196,34 @@ def read_episode(directory, relative, spec, layout, code):
         if not all(isinstance(case[key], str) and case[key].strip()
                    for key in ("browser_version", "playwright_core_version")):
             raise ValueError("Missing browser toolchain")
+        if input_sha256 is not None and toolchain is not None:
+            persona = _persona(spec.profile, max_looks)
+            roles = {role: _digest({path: digest for path, digest in input_sha256.items()
+                                    if any(fnmatchcase(path, pattern) for pattern in patterns)})
+                     for role, patterns in _role_patterns(adapter).items()}
+            row["history_inputs"] = dict(
+                version=1, application_revision=envelope["source"]["pinned_archive_commit"],
+                application_source=envelope["source"]["digest"], **roles,
+                toolchain=dict(**toolchain, fixture_dependencies=envelope.get("toolchain", {}),
+                               browser=case["browser_version"], playwright=case["playwright_core_version"]),
+                rendering=rendering, budgets=dict(run=persona["run_budget"], reading=persona["enforced_sensor"]["reading"],
+                                                  memory=persona["memory"]),
+                fixture=dict(start=spec.task.start, seed_data=case.get("fixture"),
+                             checks={key: case["milestones"][key] for key in spec.task.fixture_checks}))
         row["fixture_qualified"] = code == 0 and row["fixture_intact"] and row["treatment_verified"]
         if row["policy_valid"]:
             initial = trace["trace"][0]["view"]
             if initial["viewport_css_px"] == {key: start[key] for key in ("width", "height")}:
+                if spec.task.treatment_at_start:
+                    # The first view already shows the two different designs. The capture is
+                    # measured before placement, while these settings are layout independent.
+                    initial = {key: initial[key] for key in ("schema_version", "channel", "viewport_css_px",
+                                                              "geometry_grid_css_px", "fixation_css_px")}
+                    initial["run_budget"] = _persona(spec.profile, max_looks)["run_budget"]
                 row["start_sha256"] = _digest(dict(capture=start, fixture=case.get("fixture"), initial_view=initial,
                                                    seed=trace["seed"], rendering=rendering, browser=case["browser_version"],
                                                    playwright=case["playwright_core_version"],
+                                                   fixture_dependencies=envelope.get("toolchain", {}),
                                                    source=envelope["source"]["digest"]))
     except _UNREADABLE:
         row["evidence_errors"].append(issue)
@@ -234,21 +278,44 @@ def compare(spec, baseline, candidate, stable):
                 outcome=outcome, observed_look_delta=delta, reasons=reasons)
 
 
-def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=None, jobs=1):
-    output, decklab = Path(output).absolute(), Path(decklab).resolve()
+def _toolchain(fixture_python):
+    def runtime(command):
+        try:
+            return subprocess.check_output(command, cwd=ROOT, text=True, timeout=15).strip()
+        except subprocess.SubprocessError as exc:
+            raise ValueError(f"Could not identify the runtime for {command[0]}") from exc
+
+    return dict(python=platform.python_version(), fixture_python=runtime([str(fixture_python), "--version"]),
+                node=runtime(["node", "--version"]), jsonschema=version("jsonschema"))
+
+
+def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=None, jobs=1,
+              application=DEFAULT_APPLICATION, revision=None, max_looks=None, playwright=None):
+    # The second parameter retains its original keyword for existing Python callers.
+    output, checkout = Path(output).absolute(), Path(decklab).resolve()
+    adapter = get_adapter(application)
+    revision = adapter.pin if revision is None else revision
+    adapter.validate(revision, max_looks, playwright)
     cases = tuple(cases)
     if not cases or type(jobs) is not int or jobs < 1:
         raise ValueError("Select at least one comparison and a positive number of jobs")
-    if decklab in (output.resolve(), *output.resolve().parents) or any(
+    for spec in cases:
+        if adapter.scenarios.get(spec.scenario.id) != spec.scenario:
+            raise ValueError(f"Scenario {spec.scenario.id} is outside the selected application")
+        _persona(spec.profile, max_looks)
+    if checkout in (output.resolve(), *output.resolve().parents) or any(
         path.is_symlink() or getattr(path, "is_junction", lambda: False)() for path in (output, *output.parents)
     ):
-        raise ValueError("Choose a new evidence directory outside DeckLab without directory links")
-    inputs = input_hashes()
+        raise ValueError("Choose a new evidence directory outside the application checkout without directory links")
+    inputs = input_hashes(adapter)
+    toolchain = _toolchain(fixture_python)
     output.mkdir(exist_ok=False, parents=True)
     plan = [dict(scenario=c.scenario.id, task=c.task.id, baseline=c.task.baseline, candidate=c.candidate,
                  profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control)
             for c in cases]
-    save(output / "frozen-inputs.json", dict(pinned_decklab=PIN, input_sha256=inputs, pairs=plan))
+    manifest = dict(version=2, application=application, application_revision=revision, input_sha256=inputs,
+                    toolchain=toolchain, max_looks=max_looks)
+    save(output / "frozen-inputs.json", dict(**manifest, pairs=plan))
 
     def measure(item):
         number, side = item
@@ -256,24 +323,20 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
         layout = spec.task.baseline if side == "baseline" else spec.candidate
         relative = f"pair-{number+1:03}-{spec.scenario.id}/{side}"
         destination = output / relative
-        cmd = [sys.executable, "-m", "percept.decklab", "--decklab", str(decklab),
-               "--fixture-python", str(fixture_python), "--output", str(destination),
-               "--task", spec.task.id, "--policy", spec.profile, "--scan-strategy", spec.scan_strategy,
-               "--layout", layout, "--rendering", spec.rendering]
-        if browser:
-            cmd.extend(("--browser", str(browser)))
-        if spec.control == "broken" and side == "candidate":
-            cmd.append("--broken-fixture")
+        cmd = adapter.command(checkout, destination, spec, layout, fixture_python=fixture_python, browser=browser,
+                              revision=revision, max_looks=max_looks, playwright=playwright,
+                              omit_placement=(spec.control == "broken" and side == "candidate"))
         status = subprocess.run(cmd, cwd=ROOT, check=False).returncode
-        return read_episode(destination, relative, spec, layout, status)
+        return read_episode(destination, relative, spec, layout, status, adapter=adapter, revision=revision,
+                            max_looks=max_looks, input_sha256=inputs, toolchain=toolchain)
 
     work = [(number, side) for number in range(len(cases)) for side in ("baseline", "candidate")]
     with ThreadPoolExecutor(max_workers=jobs) as executor:
         episodes = list(executor.map(measure, work))
-    stable = inputs == input_hashes()
+    stable = inputs == input_hashes(adapter) and toolchain == _toolchain(fixture_python)
     pairs = [compare(spec, episodes[i * 2], episodes[i * 2 + 1], stable) for i, spec in enumerate(cases)]
     qualified = all(pair["control_expectation_met"] if pair["control"] else pair["comparable"] for pair in pairs)
-    report = dict(kind="percept-decklab-suite", version=1, pinned_decklab=PIN, input_sha256=inputs,
+    report = dict(kind="percept-suite", **manifest,
                   unchanged_inputs=stable, qualified_suite=qualified, pairs=pairs)
     save(output / "matrix.json", report)
     return report

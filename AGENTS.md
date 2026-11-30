@@ -4,7 +4,7 @@
 
 Read [README.md](README.md) for setup and [TODO.md](TODO.md#now) for open work. Follow the link for the relevant task to find its scope and acceptance checks. [Documentation](docs/README.md) links the original plan, contract guide, validation record and exploratory design ideas.
 
-Percept tests whether a layout change affects what a policy discovers when it has to look around. Its current runs use deterministic policies, a synthetic demo and isolated DeckLab fixtures. Keep the owner's local changes and commits intact. Commit, push or open a pull request when requested.
+Percept tests whether a layout change affects what a policy discovers when it has to look around. Its current runs use deterministic policies, a synthetic demo and isolated DeckLab and AuraDream fixtures. Keep the owner's local changes and commits intact. Commit, push or open a pull request when requested.
 
 ## Layout
 
@@ -15,7 +15,9 @@ Percept tests whether a layout change affects what a policy discovers when it ha
 | `percept/decklab.py`, `percept/decklab_worker.cjs` | Pinned fixture launcher and trusted browser worker for capture, input and evaluation. |
 | `percept/browser_policy.py` | Browser observation adapter and deterministic policies for Undo and CSV guidance. |
 | `percept/matrix.py` | Fresh-fixture comparisons across layouts and profiles, with input hashes and qualification checks. |
-| `percept/suite.py`, `percept/suite_tasks.py` | DeckLab scenario selection and task definitions for the shared comparison runner and offline replay. |
+| `percept/suite.py`, `percept/suite_adapters.py` | Application selection, shared comparison runner and offline replay. Each app supplies its task catalog. |
+| `percept/auradream.py`, `percept/auradream_worker.cjs` | Disposable AuraDream fake-server fixture, measured placements, browser input and independent recovery checks. |
+| `percept/history.py`, `percept/history_demo.py` | Save baselines, compare pinned revisions, replay a divergence and reproduce the worked regression and revert. |
 | `percept/benchmark.py` | Run the local perception and navigation scenes, freeze inputs and export findings and projected steps. |
 | [`contracts/`](contracts/README.md) | JSON Schemas, matched persona presets, illustrative examples and the offline contract validator. |
 | `tests/` | Offline unit tests for the synthetic episode, browser policies and matrix evidence checks. |
@@ -40,7 +42,7 @@ python -m unittest discover -s tests -v
 python -m percept.demo
 ```
 
-Use the offline checks for contract, projection and policy changes. For changes that affect browser capture, input, fixture isolation or experiment measurements, qualify the affected DeckLab workflow with the prerequisites and commands in [Validation notes](docs/VALIDATION.md).
+Use the offline checks for contract, projection and policy changes. For changes that affect browser capture, input, fixture isolation or experiment measurements, qualify the affected workflows with the prerequisites and commands in [Validation notes](docs/VALIDATION.md). The [adapter guide](docs/ADAPTERS.md) covers adding tasks and exercising conformance.
 
 - Use the exact DeckLab commit pinned in `percept/decklab.py`. The launcher reads it from a local checkout and runs it in a disposable fixture with a separate browser context. Use a fresh directory under `artifacts/` for evidence, and keep runs screenshot-free and isolated from live DeckLab data.
 - For a layout comparison, hold the task, profile, starting conditions, policy and budgets fixed within each pair. Verify the layout change and record evidence and cleanup. If either layout never reveals the target, leave the paired difference in looks to first reading unset.

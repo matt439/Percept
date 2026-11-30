@@ -39,6 +39,36 @@ python -m percept.suite run --scenario csv-guidance --profile reference --deckla
 
 Open `artifacts/csv-placement/replay/index.html` for the design decision and the projected steps behind it. The [suite validation record](docs/VALIDATION.md#decklab-experiment-suite) gives the results for all three workflows and explains how to run the controls.
 
+## Compare AuraDream layouts
+
+AuraDream's local fake server provides synthetic images and saved setups. One task returns a binned drawing to the gallery. The other loads a saved setup and uses Undo to recover the original composer settings. Select either task in the same suite used for DeckLab.
+
+```powershell
+python -m percept.suite list --app auradream
+python -m percept.suite preview --app auradream --scenario gallery-restore
+python -m percept.suite run --app auradream --auradream C:\Projects\AuraDream --fixture-python C:\Projects\AuraDream\.venv\Scripts\python.exe --playwright C:\Projects\DeckLab\decklab\ui_review\node_modules\playwright-core --output artifacts\aura-layouts
+```
+
+Open `artifacts/aura-layouts/replay/index.html` for the paired outcomes and cited steps. The [adapter guide](docs/ADAPTERS.md) covers local dependencies, trusted fixture hooks, and how a new application supplies its task evidence.
+
+## Track a design regression
+
+The worked example measures a pinned AuraDream revision twice, moves Restore below the lightbox in a disposable Git checkout, then reverts that change. It also repeats the comparison with a different look budget.
+
+```powershell
+python -m percept.history_demo --auradream C:\Projects\AuraDream --fixture-python C:\Projects\AuraDream\.venv\Scripts\python.exe --playwright C:\Projects\DeckLab\decklab\ui_review\node_modules\playwright-core --output artifacts\restore-history
+```
+
+Open `artifacts/restore-history/regression-vs-original/index.html` to see which revision to keep and inspect the step where the Restore task first diverged. Each comparison carries its own offline replays. The [qualification record](docs/VALIDATION.md#a-lost-restore-milestone-across-revisions) lists the source pins and recovered milestones.
+
+For your own revision pair, run the same suite selection twice and supply the full application commit with `--revision` on each AuraDream run. Save the first matrix, declare the expected change when you compare the second, and accept a new named baseline when you choose to keep it.
+
+```powershell
+python -m percept.history save artifacts\first\matrix.json --store artifacts\baselines --name original
+python -m percept.history compare artifacts\second\matrix.json --store artifacts\baselines --baseline original --expect application-revision --output artifacts\revision-decision
+python -m percept.history accept artifacts\second\matrix.json --store artifacts\baselines --baseline original --name revised --expect application-revision
+```
+
 ## Run the browser benchmark
 
 Run the perception and navigation benchmark with a local DeckLab checkout that has the pinned Playwright dependency. The command opens disposable offline browser scenes and writes a standalone report. Choose a new output directory for each run.

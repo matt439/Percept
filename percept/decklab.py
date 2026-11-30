@@ -44,11 +44,15 @@ def main():
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     parser.add_argument("--broken-fixture", action="store_true",
                         help="omit the requested placement to exercise the independent treatment check")
+    parser.add_argument("--conformance", action="store_true",
+                        help="exercise action receipts and premature completion in the CSV browser fixture")
     parser.add_argument("--rendering", choices=RENDERINGS, default="default",
                         help="default text or 125%% root font size at the same viewport")
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
+    if args.conformance and (args.task != "csv-guidance" or args.policy != "full" or settings):
+        parser.error("The adapter conformance probe uses --task csv-guidance --policy full")
     if args.layout not in LAYOUTS[args.task]:
         parser.error(f"Available layouts for {args.task}: {', '.join(LAYOUTS[args.task])}")
     if args.broken_fixture and args.layout == "native":
@@ -128,6 +132,7 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
+        env["PERCEPT_CONFORMANCE"] = "1" if args.conformance else "0"
         env.pop("PERCEPT_LLM_SETTINGS", None)
         env.pop("PERCEPT_POLICY_TIMEOUT_MS", None)
         fixture_timeout = 120

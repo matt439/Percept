@@ -165,8 +165,14 @@ def load_persona(name):
     return json.loads((ROOT / "contracts" / "personas" / (name + ".json")).read_text(encoding="utf-8"))
 
 
-def run(adapter, profile, seed=0, *, full_view=False, policy=None):
-    ep = Episode(adapter, load_persona(profile), seed, full_view=full_view)
+def run(adapter, profile, seed=0, *, full_view=False, policy=None, max_looks=None):
+    persona = load_persona(profile)
+    if max_looks is not None:
+        limit = persona["run_budget"]["max_looks"]
+        if type(max_looks) is not int or not 1 <= max_looks <= limit:
+            raise ValueError(f"max_looks must be an integer from 1 to {limit}")
+        persona["run_budget"]["max_looks"] = max_looks
+    ep = Episode(adapter, persona, seed, full_view=full_view)
     policy = policy or ScanPolicy(["Apply", "read", "Undo"], "mode", "Mode:")
     trace = []
     contextual = getattr(policy, "next_with_context", None)

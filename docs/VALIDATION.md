@@ -361,6 +361,64 @@ An earlier development run exposed DeckLab restoring a dirty draft from browser 
 
 **Offline replay check.** Regenerating from the matrix, summaries and traces in a clean directory produced byte-identical HTML. Opening the renamed HTML alone in offline Chrome reproduced all 2,019 projected steps. All 6,429 internal links resolved and 76 sampled citations opened the expected steps. The report fit a 390 CSS-pixel viewport and made zero external requests. The report's SHA-256 was `b4da3fb5d1ab5bd3358158842ff532eacf4bab6333b9b83c2d082dc0749d12a6`. These measurements describe deterministic policies. Participant validation remains deferred.
 
+## Portability and revision history
+
+### AuraDream layout comparisons
+
+AuraDream runs its own web interface against its loopback fake server at application revision `59c4bc4f68d0a1daaf36de8b551647ed2ecc4cfe`. The gallery starts with one of two synthetic drawings in the bin. The saved-setup task starts with a different prompt and seed in the composer from those in the selected setup. Each episode owns its storage, server and browser. The fixture reads gallery membership, composer settings and the generation queue to check the result. The deterministic actor receives the projected regions, visible words and sanitized action receipts. [Fixture and adapter guide](ADAPTERS.md)
+
+Run both tasks through the shared suite. The examples use a local AuraDream development environment, an installed Chromium browser and DeckLab's local Playwright package. The adapter guide includes the prerequisites for a fresh installation.
+
+```powershell
+$aura = 'C:\Projects\AuraDream'
+$pw = 'C:\Projects\DeckLab\decklab\ui_review\node_modules\playwright-core'
+python -m percept.suite run --app auradream --auradream $aura --fixture-python "$aura\.venv\Scripts\python.exe" --playwright $pw --output artifacts\aura-layouts
+python -m percept.suite replay artifacts\aura-layouts\matrix.json --output artifacts\aura-replay
+```
+
+| Task at 960 × 720, default text | Full structured policy | Foveated reference policy |
+| --- | --- | --- |
+| Return the binned image to the gallery | Read Restore at step 1 and restored the drawing on both placements. | Recovered on both placements. First read took 14 looks with native Restore and 17 with upper-left Restore. |
+| Load the saved setup and undo it | Loaded the setup at step 1 and recovered the original composer at step 2 on both placements. The generation queue stayed empty. | Loaded the setup, then exhausted 40 looks on each placement before reading Undo. The paired first-reading difference is unset. |
+
+All four pairs qualified in `artifacts/auradream-portability-release`. Six of the eight independent policy runs completed. On the alternate placement the original button's top-left corner measured (153.59, 129.59) CSS pixels, within one pixel of the prescribed (153.6, 129.6). The check also verified size, viewport containment and that the button received input at its center. The relocated offline report exposed 129 projected steps and all 417 links resolved in Chrome at a 390-pixel viewport.
+
+The gallery comparison gives no completion advantage for moving Restore. Under the reference search, native placement needed three fewer looks. For the setup decision, moving Undo did not recover the path that the reference policy missed. These comparisons cover desktop pointer input under the two stated profiles.
+
+### DeckLab after the port
+
+The full DeckLab command in [DeckLab experiment suite](#decklab-experiment-suite) produced `artifacts/decklab-portability-release` on Chrome 158.0.8127.37 and Playwright 1.65.0. All 36 design pairs qualified. Both controls met their expectations, including the omitted CSV placement where the policy still completed. All 76 fixtures disposed their temporary data and browsers. There were zero screenshots. The frozen manifest SHA-256 was `8af872a9cfde3c9d38249241bfea43e27ee792fd966da6671b7abfe91ce0fa9b`.
+
+Compared with the pre-port suite, all 76 independent verdicts and all milestone citations, first readings, look counts and measured displacements matched. The same 36 of 72 design episodes and all four control episodes completed. Of 76 projected traces, 73 had identical hashes. In three enlarged-text, full-structured episodes of the raised-Undo comparison, step 2 included an extra dropdown arrow beside Create. Create shifted left and one more word was acquired. The accepted actions, receipts and evaluation matched. The separate unchanged CSV control reproduced its trace exactly.
+
+### Adapter conformance
+
+The [conformance commands](ADAPTERS.md#check-adapter-conformance) exercised both live browser workers. Each rejected an expired ref in the current view and returned a stale receipt for an expired view. Neither input dispatched a click. An admitted wheel input reached the browser and produced no motion. Both evaluators rejected a premature completion claim even though the episode accepted the stop action. In a separate AuraDream interruption check, the browser, worker, server, listening socket and disposable directory were observed live before interruption and gone after exit code 130. The projected probe and interruption evidence are under `artifacts/decklab-conformance-20261130-01` and `artifacts/auradream-conformance-20261130-02`.
+
+### A lost Restore milestone across revisions
+
+Use the same fixture paths as above. The command prepares a disposable Git clone, creates the planted stylesheet revision and its revert, and saves the two commits in `restore-revisions.bundle` with the original AuraDream pin as prerequisite. It runs five fresh pairs. The history store retains named baselines, replay pages and parent snapshot hashes. [Implementation](../percept/history_demo.py) · [Commands for your own revisions](../README.md#track-a-design-regression)
+
+```powershell
+python -m percept.history_demo --auradream $aura --fixture-python "$aura\.venv\Scripts\python.exe" --playwright $pw --output artifacts\restore-history
+```
+
+**Keep native Restore in the visible lightbox.** The comparison used the gallery task, full structured profile, default desktop rendering and coverage policy. At the original pin the native button began at (662, 620). Step 1 contains its projected word and the accepted click, and the evaluator verified that the selected drawing returned to the gallery. Adding `transform: translateY(130vh)` to the native Restore rule moved it to y=1556. The policy missed it throughout the episode. There is no paired difference in looks to first reading. Choose the changed revision if a matched rerun preserves recovery on both placements and demonstrates an additional verified gain.
+
+| Saved comparison in `artifacts/restore-history-release` | Result |
+| --- | --- |
+| `repeat-vs-original` | Both layouts reproduced their projected steps, verdicts and geometry at `59c4bc4f68d0`. |
+| `regression-vs-original` | At `0bab3786cec0`, native lost the first reading and verified image recovery. Its first divergence was step 1 and its final failure evidence was step 41. The upper-left alternative kept its measured anchor and recovered the image. |
+| `revert-vs-misplaced` | The revert at `eca210337a41` returned the native button to y=620 and regained both milestones. |
+| `revert-vs-original` | Both placements matched the original outcomes. Git verified that the full reverted source tree equals the original tree. |
+| `changed-budget-vs-original` | With the regressed source and a look allowance reduced from 40 to 1, the reporter identified the changed budget and left the revision verdict inconclusive. |
+
+All ten fixtures qualified and cleaned up. Open `regression-vs-original/index.html`, then **Open baseline step** and **Open current step** under the native layout. Both links opened the exact cited observation after moving the brief and its two replay directories. All five briefs passed this offline check with zero external requests. The history store retained the original, misplaced and restored entries after both acceptances. Each retained its own verified replay.
+
+### Clean-checkout verification on 30 November 2026
+
+The release suites and revision demonstration ran from a new Git checkout of the proposed Percept sources, with evidence written outside that checkout. All 115 source, documentation and test files matched the input snapshot byte for byte. The checkout stayed clean. Both apps used the same suite entry point and replay exporter. The DeckLab report had 2,019 projected steps and 6,429 internal links. The relocated revision brief opened native step 1 on each revision and step 41 at the end of the missed run. Percept passed 83 contract checks, 171 unit tests, the six synthetic demo conditions and the full perception/navigation benchmark, including its held-back cover case. These are engineering measurements from deterministic policies on one machine.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

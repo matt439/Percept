@@ -16,7 +16,7 @@ PROFILES = ("full", "reference", "narrow")
 CANDIDATES = ("raised-undo", "row-undo")
 RENDERINGS = ("default", "enlarged")
 POLICY_PROTOCOL_FIELDS = {"task", "seed", "schema_version", "viewport_css_px", "fixation_css_px", "budgets", "recent_turns"}
-INPUTS = ("percept/core.py", "percept/demo.py", "percept/browser_policy.py",
+INPUTS = ("percept/core.py", "percept/demo.py", "percept/browser_adapter.py", "percept/browser_policy.py",
           "percept/decklab_worker.cjs", "percept/decklab.py", "percept/matrix.py",
           "percept/csv_treatment.cjs",
           "contracts/action.schema.json", "contracts/action-result.schema.json",

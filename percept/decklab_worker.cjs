@@ -415,7 +415,11 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_RENDERING;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
-  const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode,review.report.task,strategy], {
+  const broker = process.env.PERCEPT_CONFORMANCE === '1'
+    ? ['percept.conformance_policy', '--app', 'decklab', '--task', review.report.task,
+       '--profile', mode, '--scan-strategy', strategy]
+    : ['percept.browser_policy', mode, review.report.task, strategy];
+  const child = spawn(process.env.PERCEPT_PYTHON, ['-m', ...broker], {
     cwd:process.env.PERCEPT_ROOT, env, stdio:['pipe','pipe','pipe'], windowsHide:true,
   });
   const exited = new Promise(resolve => {

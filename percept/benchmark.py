@@ -16,7 +16,7 @@ def input_hashes():
     """Include the policies, browser scenes, projection, contracts and preset budgets."""
     paths = [ROOT / "percept" / name for name in
              ("benchmark.py", "benchmark_io.py", "benchmark_worker.cjs", "core.py", "demo.py",
-              "browser_policy.py", "decklab.py", "decklab_worker.cjs")]
+              "browser_adapter.py", "browser_policy.py", "decklab.py", "decklab_worker.cjs")]
     paths.append(ROOT / "contracts" / "validate_contracts.py")
     for pattern in ("percept/*_benchmark.py", "percept/*_scene.cjs", "contracts/*.schema.json", "contracts/personas/*.json"):
         paths.extend(sorted(ROOT.glob(pattern)))
