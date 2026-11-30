@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from .benchmark_report import _render_step
+from .auradream_viewport_report import rendering_measurements, viewport_decisions
 from .replay import _public_steps, _valid_steps
 from .suite_adapters import get_adapter
 
@@ -99,6 +100,8 @@ def _condition(pair):
     renderings = {"default": "Default text", "enlarged": "125% text"}
     conditions = [renderings.get(pair["rendering"], pair["rendering"]),
                   profiles.get(pair["profile"], pair["profile"]), pair["scan_strategy"].replace("-", " ")]
+    if "viewport_observation" in pair["baseline"]:
+        conditions.insert(0, pair["title"])
     if pair.get("recovery_condition") is not None:
         conditions.append({"uninterrupted": "Uninterrupted", "interrupted": "Interrupted"}[pair["recovery_condition"]])
     return " · ".join(conditions)
@@ -146,6 +149,8 @@ def _episode(episode, steps, pair_number, side, pair):
     if displacement is not None:
         dx, dy = displacement["x"], displacement["y"]
         rows.append(f'<p>Measured target displacement ({dx:+.1f}, {dy:+.1f}) CSS px.</p>')
+    if episode.get("viewport_observation") is not None:
+        rows.append(rendering_measurements(episode["viewport_observation"]))
     first, looks = episode["first_read_step"], episode["first_read_looks"]
     if (first is None) != (looks is None) or (looks is not None and (type(looks) is not int or looks < 0)):
         raise ValueError("Inconsistent evidence for first reading")
@@ -323,6 +328,10 @@ def _check_authored_metadata(pair, adapter):
         raise ValueError("The reported condition is absent from the task definition")
     if pair.get("recovery_condition") not in (None, "interrupted", "uninterrupted"):
         raise ValueError("Unknown recovery condition")
+    if getattr(scenario, "viewport_width", None) is None and any(
+        run.get("viewport_observation") is not None for run in (pair["baseline"], pair["candidate_run"])
+    ):
+        raise ValueError("Viewport measurements require an authored viewport experiment")
 
 
 def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Path:
@@ -340,7 +349,12 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Pat
         pair["control_expectation_met"] if pair["control"] else pair["comparable"] for pair in matrix["pairs"]
     )):
         raise ValueError("The suite verdict disagrees with a required comparison or control")
+    if any(getattr(adapter.scenarios.get(pair["scenario"]), "viewport_width", None) is not None
+           for pair in matrix["pairs"]):
+        from .history_store import _frozen_run, _verified_episodes
+        _verified_episodes(matrix_path.parent, matrix, _frozen_run(matrix_path.parent, matrix))
     groups = defaultdict(list)
+    viewport_groups = defaultdict(list)
     sections, timelines, controls = [], [], []
     for number, pair in enumerate(matrix["pairs"], start=1):
         _check_authored_metadata(pair, adapter)
@@ -349,13 +363,17 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Pat
         section, timeline = _pair_section(matrix_path.parent, pair, number, adapter, required_pin, on_episode)
         sections.append(section)
         timelines.append(timeline)
-        if pair["control"] is None:
+        width = getattr(adapter.scenarios[pair["scenario"]], "viewport_width", None)
+        if width is not None:
+            viewport_groups[pair["profile"], pair["scan_strategy"]].append((width, number, pair))
+        elif pair["control"] is None:
             groups[pair["task"], pair["candidate"], pair["rendering"], pair.get("recovery_condition")].append(
                 (number, pair))
         else:
             controls.append(f'<li><a href="#pair-{number}">{escape(pair["title"])} · '
                             f'{escape(_condition(pair))}</a> · {_control_result(pair)}</li>')
     decisions = ''.join(_decisions(pairs) for pairs in groups.values())
+    decisions += ''.join(viewport_decisions(pairs) for pairs in viewport_groups.values())
     if controls:
         decisions += f'<article><h3>Authoring controls</h3><ul>{"".join(controls)}</ul></article>'
     qualified = "passed" if matrix["qualified_suite"] else "incomplete"

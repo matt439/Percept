@@ -16,16 +16,16 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-Milestones 1–11 are complete. The first seven delivered the comparison, replay and revision-history tools. The next four used them to answer layout questions in DeckLab and AuraDream. **Start with milestone 12.** It tests whether an overlay prevents a policy from reading a label, intercepts the click at its location, or does both. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
+Milestones 1–15 are complete. The first seven delivered the comparison, replay and revision-history tools. The next eight used those tools to test layout, rendering and input decisions. **Start with milestone 16.** It asks where to place guidance that helps a policy correct an unsuccessful Commander search. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input decisions](VALIDATION.md#viewing-and-input-conditions)
 
 | Stage | Milestones | What the developer can decide |
 | --- | --- | --- |
 | [Resolve open layout choices](#resolve-open-layout-choices) | 8–11, complete | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
-| [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15 | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
+| [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15, complete | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
 | [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19 | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
 | [Use the evidence in development](#use-the-evidence-in-development) | 20–22 | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
 
-Milestones 12–22 remain open. The numbers give a recommended order. Milestones 12–15 can start in isolated browser scenes. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Record measured results in [Validation notes](VALIDATION.md) as work lands.
+Milestones 16–22 remain open. The numbers give a recommended order. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Record measured results in [Validation notes](VALIDATION.md) as work lands.
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
@@ -63,6 +63,8 @@ Measure the anchor after load and confirm that the ordinary button still operate
 
 ### Qualify more viewing and input conditions
 
+The original experiment questions and acceptance checks below are retained with their [measured outcomes and reproduction commands](VALIDATION.md#viewing-and-input-conditions).
+
 #### 12. Distinguish a covered label from a blocked click
 
 The current sticky strip is opaque and intercepts pointer input. Build a scene that independently varies opacity and pointer interception over the same button. An opaque overlay can hide words while passing a click through. A transparent overlay can leave the words legible while receiving the click. [Current measurement limits](VALIDATION.md#measurement-limits)
@@ -71,7 +73,7 @@ Measure label intersection and the recipient of a real coordinate click independ
 
 #### 13. Measure text contrast on solid backgrounds
 
-The browser adapter currently supplies unknown contrast for captured text. Start with opaque text on uniform backgrounds and compare two otherwise identical status messages on opposite sides of one preset's contrast threshold. Derive the expected ratios independently from the planted colors and test equality at the threshold. [Browser projection](../percept/browser_adapter.py) · [Geometry and unknowns](../contracts/README.md#geometry-and-unknowns)
+The original browser adapter supplied unknown contrast for captured text. Start with opaque text on uniform backgrounds and compare two otherwise identical status messages on opposite sides of one preset's contrast threshold. Derive the expected ratios independently from the planted colors and test equality at the threshold. [Browser projection](../percept/browser_adapter.py) · [Geometry and unknowns](../contracts/README.md#geometry-and-unknowns)
 
 Require the constrained reader's paid looks and citations to agree with its declared contrast rule. A gradient or unresolved background must exercise the configured unknown path. Keep raw colors in trusted measurements. Then compare a single contrast change to a status label in an app fixture and check whether the policy can answer the task from what it read. Scope the finding to the tested rendering and profile.
 

@@ -4,14 +4,16 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- [ ] **Distinguish a covered label from a blocked click.** Vary an overlay's opacity and pointer interception independently, measure both reading and the recipient of a coordinate click, then repeat with the original and held-back positions. [Milestone 12 and acceptance checks](docs/ROADMAP.md#12-distinguish-a-covered-label-from-a-blocked-click)
+- [ ] **Recover from an unsuccessful Commander query.** Qualify correcting text in an observed, focused field. Compare guidance beside the field with the same guidance below the empty results, then verify selection of the intended card. [Milestone 16 and acceptance checks](docs/ROADMAP.md#16-recover-from-an-unsuccessful-commander-query)
 
 ## Next
 
-- [Qualify contrast, viewport width and keyboard recovery](docs/ROADMAP.md#qualify-more-viewing-and-input-conditions) in milestones 13–15, then [test error recovery and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) in milestones 16–19.
+- [Test longer and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) with the requested gallery image, expiring recovery feedback and unfamiliar searches in milestones 17–19.
 - [Use the evidence in development](docs/ROADMAP.md#use-the-evidence-in-development) in milestones 20–22. The three-design Undo brief can start from saved comparisons. External adapter authoring and release review each have a separate demonstration.
 
 ## Completed
+
+- **Qualify four viewing and input conditions.** The overlay experiments distinguished unreadable labels from intercepted clicks. Stronger contrast restored a supported DeckLab answer. AuraDream's quicker Restore placement changed with width and text size. The Commander keyboard comparison traced the route back to Build under both focus orders and tested activation with its indicator covered. [Decisions, controls and offline replays](docs/VALIDATION.md#viewing-and-input-conditions)
 
 - **Resolve four layout choices in DeckLab and AuraDream.** Placing Resume at Apply gained an outward recovery. Keeping `collector number` together gained verified default-text guidance. Native Commander entry preserved the only default reference recovery, and moving AuraDream Undo beside the prompt gained none. [Conditions, controls and offline replays](docs/VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
 

@@ -45,23 +45,25 @@ class BrowserAdapter:
             sources = tuple((row["source_node"], w["source_index"])
                             if "source_node" in row and "source_index" in w else None
                             for w in row["words"])
+            contrast = row.get("resolved_contrast")
             match = next(((pending, starts) for _, box, pending, starts in controls
                           if all(box.fits(b) for _, b in words)), None)
             if match is not None:
                 pending, starts = match
                 if pending:
                     starts.add(len(pending))
-                pending.extend((w, b, row["font_css_px"], source) for (w, b), source in zip(words, sources))
+                pending.extend((w, b, row["font_css_px"], source, contrast) for (w, b), source in zip(words, sources))
             else:
                 regions.append(Region(f"row-{len(regions)}", union([b for _, b in words]),
-                                      tuple(words), font_css_px=row["font_css_px"], contrast=None,
+                                      tuple(words), font_css_px=row["font_css_px"], contrast=contrast,
                                       word_sources=sources))
         visual_controls = [
-            Region(f"control-{i}", box, tuple((w, b) for w, b, _, _ in words),
+            Region(f"control-{i}", box, tuple((w, b) for w, b, _, _, _ in words),
                    button=not control.get("text_entry", False),
-                   font_css_px=min((f for _, _, f, _ in words), default=16), contrast=None,
+                   font_css_px=min((f for _, _, f, _, _ in words), default=16), contrast=None,
                    text_entry=control.get("text_entry", False), focused=control.get("focused", False),
-                   word_sources=tuple(source for _, _, _, source in words),
+                   word_sources=tuple(source for _, _, _, source, _ in words),
+                   word_contrasts=tuple(contrast for _, _, _, _, contrast in words),
                    segment_starts=frozenset(starts),
                    focus_points=tuple((p["x"], p["y"]) for p in control.get("focus_points", ())))
             for i, (control, box, words, starts) in enumerate(controls)

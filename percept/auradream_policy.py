@@ -50,14 +50,20 @@ def main(argv=None):
     parser.add_argument("--profile", choices=("full", "reference"), required=True)
     parser.add_argument("--scan-strategy", choices=("coverage",), default="coverage")
     parser.add_argument("--max-looks", type=int)
+    parser.add_argument("--measure-viewport", action="store_true",
+                        help="record the projected aperture and reading area in trusted run metrics")
     parser.add_argument("--resume-notices", action="store_true",
                         help="resume the search if a visible interruption appears")
     args = parser.parse_args(argv)
     policy = AuraPolicy(args.task)
     if args.resume_notices:
         policy = ResumeNotices(policy)
-    result = run(AuraBrowser(args.task), BASELINE, full_view=args.profile == "full",
+    browser = AuraBrowser(args.task)
+    result = run(browser, BASELINE, full_view=args.profile == "full",
                  policy=policy, max_looks=args.max_looks)
+    if args.measure_viewport:
+        from .auradream_viewport import field_extents
+        result["metrics"]["field_extents"] = field_extents(browser.viewport, args.profile)
     print(json.dumps(dict(operation="finish", scan_strategy=args.scan_strategy, result=result)), flush=True)
 
 

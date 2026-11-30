@@ -7,6 +7,7 @@ const {spawn} = require('node:child_process');
 const {createInterface} = require('node:readline');
 const {setTimeout:delay} = require('node:timers/promises');
 const {capture, settle, rect, measureRendering, applyPlacement, measurePlacement} = require('./auradream_capture.cjs');
+const {sampleGallery, renderGallery} = require('./auradream_viewport.cjs');
 const {RecoveryInterruption} = require('./recovery_interruption.cjs');
 
 const env = process.env;
@@ -124,6 +125,7 @@ async function runPolicy(page, hooks) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY;
   const module = env.PERCEPT_CONFORMANCE === '1' ? 'percept.conformance_policy' : 'percept.auradream_policy';
   const args = ['-m',module,'--task',task,'--profile',profile,'--scan-strategy',strategy];
+  if (env.PERCEPT_VIEWPORT_WIDTH) args.push('--measure-viewport');
   if (env.PERCEPT_RECOVERY_CONDITION) args.push('--resume-notices');
   if (env.PERCEPT_MAX_LOOKS) args.push('--max-looks',env.PERCEPT_MAX_LOOKS);
   const childEnv = {PYTHONUTF8:'1',PYTHONNOUSERSITE:'1'};
@@ -210,18 +212,21 @@ async function main() {
   assert.equal(apiOrigin.hostname,'127.0.0.1');
   const playwright = require(env.PERCEPT_PLAYWRIGHT);
   const browser = await playwright.chromium.launch({headless:true,executablePath:env.PERCEPT_BROWSER});
-  let context, style;
+  let context, style, typeStyle;
   const report = {task, layout, completed:false, input_witnesses:{}, milestones:{},
     cleanup:{browser_closed:false,contexts_closed:false,controls_restored:false},
     browser_version:browser.version(), playwright_core_version:require(path.join(env.PERCEPT_PLAYWRIGHT,'package.json')).version};
   const condition = env.PERCEPT_RECOVERY_CONDITION;
+  const widthExperiment = env.PERCEPT_VIEWPORT_WIDTH !== undefined;
+  const width = widthExperiment ? Number(env.PERCEPT_VIEWPORT_WIDTH) : 960;
+  if (widthExperiment) assert(gallery && [640, 960].includes(width) && !condition && env.PERCEPT_CONFORMANCE !== '1');
   const recovery = condition ? new RecoveryInterruption(condition) : null;
   if (recovery) {
     assert(gallery && env.PERCEPT_CONFORMANCE !== '1');
     report.recovery_condition = recovery.proof;
   }
   try {
-    context = await browser.newContext({viewport:{width:960,height:720}, deviceScaleFactor:1,
+    context = await browser.newContext({viewport:{width,height:720}, deviceScaleFactor:1,
       locale:'en-US', timezoneId:'UTC', serviceWorkers:'block',reducedMotion:'reduce'});
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
@@ -257,13 +262,20 @@ async function main() {
     const fixture = gallery ? await prepareGallery(page,context) : await prepareSetup(page);
     report.fixture = gallery ? {start:'one binned synthetic drawing',image_seed:fixture.image.seed}
       : {start:'one selected saved setup',original_seed:49,saved_seed:17};
-    report.rendering = await measureRendering(page,gallery ? target : '#setups-restore',env.PERCEPT_RENDERING);
+    if (widthExperiment) {
+      const rendered = await renderGallery(page, env.PERCEPT_RENDERING, width);
+      typeStyle = rendered.style;
+      report.rendering = rendered.proof;
+    } else {
+      report.rendering = await measureRendering(page,gallery ? target : '#setups-restore',env.PERCEPT_RENDERING);
+    }
     if (gallery) {
       save('suite-start.json',await capture(page,target));
       const before = await rect(page,target);
       style = await applyPlacement(page,target,before,installed);
       await settle(page);
       report.treatment = await measurePlacement(page,target,layout,before);
+      if (widthExperiment) report.gallery_layout = await sampleGallery(page);
     } else {
       const measured = await measureSetup(page,fixture,layout,installed);
       style = measured.style;
@@ -321,8 +333,9 @@ async function main() {
     });
     report.milestones.no_persistent_write_requested = !unexpected.length;
     report.unexpected_write_requests = unexpected;
-    if (style) await style.evaluate(el => el.remove());
-    report.cleanup.controls_restored = !style || await style.evaluate(el => !el.isConnected);
+    const styles = [style, typeStyle].filter(Boolean);
+    for (const handle of styles) await handle.evaluate(el => el.remove());
+    report.cleanup.controls_restored = (await Promise.all(styles.map(handle => handle.evaluate(el => !el.isConnected)))).every(Boolean);
     report.completed = true;
   } finally {
     if (context) { await context.close(); report.cleanup.contexts_closed = true; }

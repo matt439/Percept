@@ -37,6 +37,8 @@ The view exposes rounded, clipped geometry, not exact DOM boxes. Real input stay
 
 Unknown measurements stay **null** in captures. Unknown contrast or occlusion must follow the configured policy, never silently become perfect contrast or zero occlusion. Raw RGB values remain in the trusted capture; the agent gets only projected categories. Unsupported raster artwork, canvas or complex compositing should produce a scoped unknown, not a fabricated interpretation.
 
+Browser fixtures can opt a status label into contrast measurement. The extractor measures opaque sRGB text over a uniform opaque rectangle and leaves unsupported paint, including gradients, unresolved. Each measured word must meet the constrained preset's `min_contrast_ratio` to be read, including equality. The exposed appearance is `low` below 3:1, `medium` from 3:1 up to 4.5:1, and `high` from 4.5:1. For a compound label this describes the weakest ratio in the projected reading, or in the in-field words before acquisition. An unresolved component in that set yields `unknown`. The full structured control retains its immediate reading behavior.
+
 ## Visual channel only
 
 Accessibility snapshots remain available to independent auditing and the private extractor. They are not visual perception. The visual view has perceived affordances and currently observed text, not `accessible_name`, full AX roles or arbitrary alt text. In particular, an icon's hidden accessible name cannot become a visible label simply because the capture includes it.
@@ -62,7 +64,7 @@ Every action has a unique `action_id` and the latest `view_id`.
 | `wait` | Wait at most 2 seconds per action and within the persona's total wait allowance. |
 | `stop` | Report completion, abandonment or confusion, with bounded scalar answers and references to previously observed evidence. This is not the evaluator's verdict. |
 
-The navigation benchmark opts its adapter into Tab, Shift+Tab, Escape, Enter and Space. Traversal and Escape are available from the initial view. Enter and Space become available when a button or disclosure has a sampled visible focus outline in the projected field. The browser worker checks the current capture and the identity of the focused element before native activation. The benchmark samples solid, opaque inset outlines with CSS hit tests. Other focus styles require separate qualification. The pinned DeckLab workflows retain their existing pointer and focused text-entry controls.
+The navigation benchmark opts its adapter into Tab, Shift+Tab, Escape, Enter and Space. Traversal and Escape are available from the initial view. Enter and Space become available when a button or disclosure has a sampled visible focus outline in the projected field. The browser worker checks the current capture and the identity of the focused element before native activation. The benchmark samples solid, opaque inset outlines with CSS hit tests. Other focus styles require separate qualification. The dedicated DeckLab Commander keyboard comparison uses the same indicator on both focus orders and checks focus on the search field and the initiating control. Each workflow declares the input methods it admits. [Viewing and input conditions](../docs/VALIDATION.md#viewing-and-input-conditions)
 
 A terminal stop remains possible when the action budget is exhausted. Native keyboard behavior may move focus or scroll as it would for a human; the executor must not add corrective focus or scrolling. The following view still goes through the same perception rules.
 

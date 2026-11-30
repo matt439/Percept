@@ -20,16 +20,20 @@ WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 LAYOUTS = {
     "marwyn": ("native", "raised-undo", "row-undo"),
+    "status-contrast": ("muted-status", "strong-status"),
     "csv-guidance": ("native", "entry-guidance", "entry-field-together", "entry-wrap-restored"),
     "commander-discovery": ("native", "search-first"),
     "commander-entry": ("native", "entry-first"),
     "commander-sheet": ("native", "entry-first"),
+    "commander-keyboard": ("native", "search-on-open", "obscured"),
 }
 PLACEMENT_HOOKS = {
+    "status-contrast": "status_contrast.cjs",
     "csv-guidance": "csv_treatment.cjs",
     "commander-discovery": "commander_treatment.cjs",
     "commander-entry": "commander_treatment.cjs",
     "commander-sheet": "commander_treatment.cjs",
+    "commander-keyboard": "commander_keyboard_worker.cjs",
 }
 
 
@@ -59,6 +63,9 @@ def main():
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
+    if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
+        parser.error("Use --task status-contrast with --rendering enlarged and a status layout. "
+                     "The paired reader runs through python -m percept.status_contrast.")
     if args.conformance and (args.task != "csv-guidance" or args.policy != "full" or settings):
         parser.error("The adapter conformance probe uses --task csv-guidance --policy full")
     if args.layout not in LAYOUTS[args.task]:
@@ -76,6 +83,8 @@ def main():
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task in ("commander-discovery", "commander-entry", "commander-sheet") and not args.policy:
         parser.error("Commander discovery requires a --policy profile")
+    if args.task == "commander-keyboard" and (args.policy not in ("full", "reference") or args.rendering != "default"):
+        parser.error("Commander keyboard recovery requires --policy full or reference at default rendering")
     if settings and (args.task != "marwyn" or not args.policy or args.scan_strategy != "coverage"):
         parser.error("The LLM policy uses the marwyn Undo task with a --policy profile")
     source, output = args.decklab.resolve(), args.output.absolute()

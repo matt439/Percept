@@ -174,6 +174,8 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
                first_read_looks=None, trace_sha256=None, history_inputs=None, evidence_errors=[])
     if spec.recovery_condition is not None:
         row["recovery"] = None
+    if spec.scenario.viewport_width is not None:
+        row["viewport_observation"] = None
     evidence = directory / adapter.evidence_dir
     try:
         envelope, case = _read(directory / "run.json"), _read(evidence / "summary.json")
@@ -201,6 +203,13 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
             raise ValueError("Incomplete capture")
         issue = "Missing browser version or rendering measurements."
         rendering = _rendering_settings(case["rendering"], spec.rendering, start)
+        if spec.scenario.viewport_width is not None:
+            from .auradream_viewport import viewport_observation
+            issue = "Missing or incorrect gallery viewport, text, field extent or hit-test measurement."
+            row["viewport_observation"] = viewport_observation(
+                case, spec.scenario.viewport_width, spec.rendering, start, spec.profile)
+        elif "gallery_layout" in case:
+            raise ValueError("Gallery viewport experiment is absent from the selected condition")
         if not all(isinstance(case[key], str) and case[key].strip()
                    for key in ("browser_version", "playwright_core_version")):
             raise ValueError("Missing browser toolchain")
@@ -259,6 +268,11 @@ def compare(spec, baseline, candidate, stable):
     original_match = shifted(measured_box(baseline["original_box"]), measured_box(candidate["original_box"]), 0)
     if not original_match:
         reasons.append("The pre-treatment target geometry did not match.")
+    if spec.scenario.viewport_width is not None:
+        left, right = baseline.get("viewport_observation"), candidate.get("viewport_observation")
+        if not left or not right or any(left[key] != right[key] for key in (
+                "native", "viewport", "font_css_px", "aperture_css_px", "reading_area_css_px", "layout_direction")):
+            reasons.append("Gallery rendering or pre-placement measurements did not match.")
     if spec.recovery_condition is not None:
         left, right = baseline.get("recovery"), candidate.get("recovery")
         if not left or not right or any(r["name"] != spec.recovery_condition for r in (left, right)):

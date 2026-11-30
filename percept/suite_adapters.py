@@ -45,7 +45,8 @@ class ApplicationAdapter:
         if self.accepts_revisions:
             args.extend(("--revision", revision))
         for flag, value in (("--browser", browser), ("--max-looks", max_looks), ("--playwright", playwright),
-                            ("--recovery-condition", spec.recovery_condition)):
+                            ("--recovery-condition", spec.recovery_condition),
+                            ("--viewport-width", spec.scenario.viewport_width)):
             if value is not None:
                 args.extend((flag, str(value)))
         if omit_placement:
@@ -75,4 +76,5 @@ def get_adapter(application=DEFAULT_APPLICATION):
                               accepts_playwright=True, fixture_files=("auradream.py", "auradream_server.py",
                                                                      "auradream*.cjs"),
                               policy_files=("auradream_policy.py", "auradream_tasks.py", "browser_policy.py"),
-                              evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py"))
+                              evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py",
+                                               "auradream_viewport.py"))

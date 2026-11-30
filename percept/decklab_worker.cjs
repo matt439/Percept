@@ -10,9 +10,10 @@ const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
 const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
 const ENLARGED_TEXT_SCALE = 1.25;
 
-async function snapshot(page, {entry = false, keyboard = false, retainFocus = false} = {}) {
+async function snapshot(page, {entry = false, keyboard = false, retainFocus = false,
+                               contrastSelector = null, foregroundSelector = null} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
-  const sample = ({entry, keyboard, retainFocus, fieldSelector}) => {
+  const sample = ({entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector}) => {
     const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
     const tree = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const text = [];
@@ -20,6 +21,32 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       && r.right <= innerWidth && r.bottom <= innerHeight;
     const rect = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
     const viewportX = {left:0, right:innerWidth};
+    // An opted-in fixture supplies its independently qualified topmost rectangle.
+    // Keep its paint coverage separate from its native pointer-event routing.
+    let foreground = null, painted = null;
+    if (foregroundSelector) {
+      const matches = document.querySelectorAll(foregroundSelector);
+      if (matches.length !== 1) throw Error('Expected one foreground rectangle');
+      foreground = matches[0];
+      const style = getComputedStyle(foreground);
+      if (foreground.childNodes.length || !['fixed', 'sticky'].includes(style.position)
+          || !['0','1'].includes(style.opacity) || !/^rgb\(\d+, \d+, \d+\)$/.test(style.backgroundColor)
+          || style.backgroundImage !== 'none' || style.filter !== 'none' || style.clipPath !== 'none'
+          || style.maskImage !== 'none' || style.transform !== 'none' || style.boxShadow !== 'none'
+          || style.borderRadius !== '0px' || style.borderWidth !== '0px') {
+        throw Error('Expected an empty, solid, axis-aligned foreground rectangle at binary opacity');
+      }
+      if (foreground.checkVisibility({opacityProperty:true, visibilityProperty:true})) {
+        painted = foreground.getBoundingClientRect();
+      }
+    }
+    function visualHit(x, y) {
+      if (!foreground) return document.elementFromPoint(x, y);
+      if (painted && x >= painted.left && x < painted.right && y >= painted.top && y < painted.bottom) {
+        return foreground;
+      }
+      return document.elementsFromPoint(x, y).find(node => node !== foreground) ?? null;
+    }
     const clipCache = new WeakMap();
     function horizontalClip(el) {
       if (!el || el === document.documentElement) return viewportX;
@@ -38,13 +65,85 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     // without reaching its centre. An adjacent inline element or the text's own
     // ancestor can also receive an edge hit; those aren't evidence of an overlay.
     function floatingCover(el, x, y) {
-      const hit = document.elementFromPoint(x, y);
+      const hit = visualHit(x, y);
       if (!hit || el.contains(hit) || hit.contains(el)) return false;
       for (let node = hit; node && !node.contains(el); node = node.parentElement) {
         const position = getComputedStyle(node).position;
         if (position === 'sticky' || position === 'fixed') return true;
       }
       return false;
+    }
+    // Only the explicitly selected solid-background fixture opts into color measurement.
+    // These CSS colors and ratios stay in the trusted capture.
+    function luminance(color) {
+      const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+      if (!match) return null;
+      const [r, g, b] = match.slice(1).map(channel => {
+        const s = Number(channel) / 255;
+        return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    function solidContrast(el, style, words) {
+      const foreground = luminance(style.color);
+      if (foreground === null || style.webkitTextFillColor !== style.color
+          || parseFloat(style.webkitTextStrokeWidth) > 0 || style.textShadow !== 'none') return null;
+      const generated = node => ['::before', '::after'].some(pseudo =>
+        !['none', 'normal'].includes(getComputedStyle(node, pseudo).content));
+      const intersectsWords = r => r.width > 0 && r.height > 0 && words.some(({box}) =>
+        r.left < box.x + box.width && r.right > box.x && r.top < box.y + box.height && r.bottom > box.y);
+      let backing = null;
+      for (let node = el; node; node = node.parentElement) {
+        const paint = getComputedStyle(node);
+        if (paint.opacity !== '1' || paint.filter !== 'none' || paint.mixBlendMode !== 'normal'
+            || paint.maskImage !== 'none' || paint.clipPath !== 'none' || generated(node)
+            || paint.perspective !== 'none' || paint.rotate !== 'none' || paint.scale !== 'none') {
+          return null;
+        }
+        if (paint.transform !== 'none') {
+          const t = new DOMMatrixReadOnly(paint.transform);
+          if (!t.is2D || t.a !== 1 || t.b !== 0 || t.c !== 0 || t.d !== 1) return null;
+        }
+        if (backing) continue;
+        if (paint.backgroundImage !== 'none' || paint.backdropFilter !== 'none'
+            || paint.boxShadow.includes('inset') || paint.appearance !== 'none') return null;
+        if (paint.backgroundColor === 'rgba(0, 0, 0, 0)') {
+          // A modal's transparent top layer can reveal its backdrop or the page
+          // underneath. DOM ancestry alone cannot identify that background.
+          if (node.matches(':modal, :popover-open')) return null;
+          continue;
+        }
+        if (luminance(paint.backgroundColor) === null || !['border-box', 'padding-box'].includes(paint.backgroundClip)
+            || [paint.borderTopLeftRadius, paint.borderTopRightRadius, paint.borderBottomLeftRadius,
+                paint.borderBottomRightRadius].some(radius => radius !== '0px')) return null;
+        const boxes = [...node.getClientRects()];
+        if (!words.every(({box}) => boxes.some(r =>
+          box.x >= r.left + parseFloat(paint.borderLeftWidth) && box.y >= r.top + parseFloat(paint.borderTopWidth)
+          && box.x + box.width <= r.right - parseFloat(paint.borderRightWidth)
+          && box.y + box.height <= r.bottom - parseFloat(paint.borderBottomWidth)))) return null;
+        backing = paint.backgroundColor;
+      }
+      if (!backing) return null;
+      // A pointer-transparent layer can paint over the words yet escape elementFromPoint.
+      // Check ordinary element and text ranges. Unbounded sibling ink (for example
+      // a generated positioned box or shadow) cannot be ruled out from those ranges.
+      const layer = el.closest(':modal') || document;
+      for (const other of layer.querySelectorAll('*')) {
+        if (other.contains(el) || !other.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
+        if ([...other.getClientRects()].some(intersectsWords)) return null;
+        const paint = getComputedStyle(other);
+        if (generated(other) || paint.boxShadow !== 'none' || paint.textShadow !== 'none'
+            || paint.filter !== 'none' || paint.outlineStyle !== 'none' || parseFloat(paint.webkitTextStrokeWidth) > 0) return null;
+        const range = document.createRange();
+        for (const child of other.childNodes) {
+          if (child.nodeType !== Node.TEXT_NODE || !child.textContent.trim()) continue;
+          range.selectNodeContents(child);
+          if ([...range.getClientRects()].some(intersectsWords)) return null;
+        }
+      }
+      const background = luminance(backing);
+      return {contrast_background:backing, resolved_contrast:
+        (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05)};
     }
     let textNode = 0;
     for (let n; (n = tree.nextNode());) {
@@ -58,8 +157,11 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       const clip = horizontalClip(el);
       let segment = [];
       const flush = () => {
-        if (segment.length) text.push({source_node:sourceNode, font_css_px:parseFloat(style.fontSize),
-          fg:style.color, own_bg:style.backgroundColor, resolved_contrast:null, words:segment});
+        if (segment.length) {
+          const contrast = contrastSelector && el.closest(contrastSelector) ? solidContrast(el, style, segment) : null;
+          text.push({source_node:sourceNode, font_css_px:parseFloat(style.fontSize),
+            fg:style.color, own_bg:style.backgroundColor, resolved_contrast:null, ...contrast, words:segment});
+        }
         segment = [];
       };
       let wordIndex = 0;
@@ -72,11 +174,13 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
         const rs = [...range.getClientRects()];
         if (rs.length !== 1 || !inside(rs[0])) { flush(); continue; }
         const r = rs[0];
+        if (painted && r.right > painted.left && r.left < painted.right
+            && r.bottom > painted.top && r.top < painted.bottom) { flush(); continue; }
         // An overflow clip can truncate a word while its centre still hits. Only probe
         // ends that cross a possible clip: intact inline boundaries can hit the parent.
         const inset = Math.min(0.5, r.width / 4);
         const midline = r.y + r.height / 2;
-        const hit = x => el.contains(document.elementFromPoint(x, midline));
+        const hit = x => el.contains(visualHit(x, midline));
         if (!hit(r.x + r.width / 2) || (r.left + inset < clip.left && !hit(r.left + inset))
             || (r.right - inset > clip.right && !hit(r.right - inset))
             || floatingCover(el, r.left + inset, midline)
@@ -104,14 +208,14 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
         points.push({x, y:r.top + inset}, {x, y:r.bottom - inset},
           {x:r.left + inset, y}, {x:r.right - inset, y});
       }
-      return points.filter(({x,y}) => el.contains(document.elementFromPoint(x,y)));
+      return points.filter(({x,y}) => el.contains(visualHit(x,y)));
     }
     let focus = null;
     const controls = [...document.querySelectorAll('button, summary')].filter(b => {
       if ((keyboard || document.querySelector('dialog[open]')) && !root.contains(b)) return false;
       const r = b.getBoundingClientRect();
       if (!inside(r)) return false;
-      return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      return b.contains(visualHit(r.x+r.width/2,r.y+r.height/2));
     }).map(b => {
       const bounds = b.getBoundingClientRect();
       const control = {bounds:rect(bounds), label:b.innerText.trim(), disabled:!!b.disabled};
@@ -129,10 +233,13 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     if (field) {
       const bounds = field.getBoundingClientRect();
       const style = getComputedStyle(field);
-      const hit = (x,y) => document.elementFromPoint(x,y) === field;
+      const hit = (x,y) => visualHit(x,y) === field;
       if (inside(bounds) && hit(bounds.x + bounds.width/2, bounds.y + bounds.height/2)) {
-        const focused = document.activeElement === field && field.matches(':focus-visible') && style.boxShadow !== 'none';
-        controls.push({bounds:rect(bounds), label:'', disabled:field.disabled, text_entry:true, focused});
+        const points = keyboard ? outlinePoints(field, bounds) : [];
+        const focused = keyboard ? points.length > 0
+          : document.activeElement === field && field.matches(':focus-visible') && style.boxShadow !== 'none';
+        controls.push({bounds:rect(bounds), label:'', disabled:field.disabled, text_entry:true, focused,
+          ...(keyboard ? {focus_points:points} : {})});
         if (focused && !field.disabled) focus = field;
         // Input placeholders have no text nodes. Estimate the visible, single-line
         // placeholder's CSS bounds from its font, field padding and canvas metrics.
@@ -161,7 +268,7 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     if (window.perceptCsvSources) scene.csv_template_sources = window.perceptCsvSources.templateSourceIds(root);
     return retainFocus ? {scene, focus} : scene;
   };
-  const options = {entry, keyboard, retainFocus, fieldSelector:SEARCH_FIELD};
+  const options = {entry, keyboard, retainFocus, fieldSelector:SEARCH_FIELD, contrastSelector, foregroundSelector};
   if (!retainFocus) return page.evaluate(sample, options);
   const observed = await page.evaluateHandle(sample, options);
   let sceneHandle;
@@ -181,9 +288,9 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
 // The saved handle belongs to the capture that produced the projected focus.
 // Playwright's page keyboard dispatch preserves native traversal and scrolling.
 // Never focus a locator (which would silently move focus to a stale target).
-async function pressKey(page, chord, field, scene) {
+async function pressKey(page, chord, field, scene, {entry = false} = {}) {
   if (!['Tab', 'Shift+Tab', 'Escape', 'Enter', 'Space'].includes(chord)) return false;
-  const fresh = await snapshot(page, {keyboard:true, retainFocus:true});
+  const fresh = await snapshot(page, {keyboard:true, retainFocus:true, entry});
   let guard;
   try {
     if (JSON.stringify(fresh.scene) !== JSON.stringify(scene)) return false;
@@ -417,7 +524,8 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
-  const broker = process.env.PERCEPT_CONFORMANCE === '1'
+  const broker = hooks.keyboard ? ['percept.commander_keyboard_policy', mode, ...(hooks.obscured ? ['--probe-obscured'] : [])]
+    : process.env.PERCEPT_CONFORMANCE === '1'
     ? ['percept.conformance_policy', '--app', 'decklab', '--task', review.report.task,
        '--profile', mode, '--scan-strategy', strategy]
     : ['percept.browser_policy', mode, review.report.task, strategy];
@@ -440,10 +548,10 @@ async function policyRun(review, page, mode, hooks) {
   let n = 0;
   const reply = (v) => child.stdin.write(JSON.stringify({ok:true,value:v})+'\n');
   const capture = async () => {
-    if (!hooks.typed) return snapshot(page);
+    if (!hooks.typed && !hooks.keyboard) return snapshot(page);
     await field?.dispose();
     field = null;
-    const observed = await snapshot(page, {entry:true, retainFocus:true});
+    const observed = await snapshot(page, {entry:true, keyboard:!!hooks.keyboard, retainFocus:true});
     field = observed.field;
     return observed.scene;
   };
@@ -455,6 +563,12 @@ async function policyRun(review, page, mode, hooks) {
       if (req.operation === 'capture') {
         current = await capture();
         reply(current);
+      } else if (req.operation === 'key' && hooks.keyboard) {
+        const accepted = await hooks.key(req.chord, field, current);
+        const next = await capture();
+        const changed = JSON.stringify(next) !== JSON.stringify(current);
+        current = next;
+        reply({accepted, changed, scene:current});
       } else if (req.operation === 'type_text') {
         const text = req.text;
         const before = hooks.typed && field && typeof text === 'string' && text.length > 0
@@ -474,6 +588,7 @@ async function policyRun(review, page, mode, hooks) {
         current = await capture();
         reply({accepted, changed, scene:current});
       } else if (req.operation === 'click' || req.operation === 'scroll') {
+        assert(!hooks.keyboard, 'Keyboard episodes accept only native key input');
         assert(Number.isFinite(req.x) && Number.isFinite(req.y) && current
           && req.x >= 0 && req.y >= 0 && req.x < current.width && req.y < current.height);
         let moved = false;
@@ -826,11 +941,15 @@ async function openMarwynPreview(page, build, capture, name, phase) {
 }
 
 async function qualify(review) {
+  if (process.env.PERCEPT_TASK === 'commander-keyboard') {
+    return require('./commander_keyboard_worker.cjs').qualify(review,
+      {installDiscoveryFixture, editorState, snapshot, pressKey, policyRun});
+  }
   if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
   const task = process.env.PERCEPT_TASK;
   const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
   const discovering = task === 'commander-discovery' || entryComparison;
-  review.report.task = discovering ? task : 'marwyn';
+  review.report.task = task || 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
   report.page_errors = [];
@@ -969,7 +1088,16 @@ async function qualify(review) {
       const preview = await openMarwynPreview(page, build, capture, name, 'preview');
       saveStart(review, preview);
       report.milestones.open_slots_observed = 98;
-      if (mode) {
+      if (task === 'status-contrast') {
+        const {measure} = require('./status_contrast.cjs');
+        report.mode = 'trusted capture of the preview for the offline status reader';
+        report.limits = ['The status contrast measurement covers opaque text on a uniform backing.',
+          'The policy reads the static preview after the disposable fixture closes.'];
+        report.treatment = await measure(page, review.out, snapshot, layout, preview);
+        const current = await editorState(page);
+        assert.deepEqual(current, {...before, dialog_open:true});
+        report.milestones.original_editor_preserved = true;
+      } else if (mode) {
         report.mode = 'live coordinate-only observation-policy trial';
         let recovery = null;
         if (process.env.PERCEPT_RECOVERY_CONDITION) {

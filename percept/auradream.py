@@ -15,7 +15,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 from zipfile import ZipFile
 
-from .auradream_tasks import TASKS
+from .auradream_tasks import GALLERY_RENDERING, TASKS
 from .core import ROOT
 from .demo import BASELINE, NARROW, load_persona
 
@@ -36,10 +36,12 @@ def argument_parser():
     parser.add_argument("--task", choices=tuple(TASKS), required=True)
     parser.add_argument("--layout", default="native")
     profiles = sorted({profile for task in TASKS.values() for profile in task.profiles})
-    renderings = sorted({rendering for task in TASKS.values() for rendering in task.renderings})
+    renderings = sorted({rendering for task in (*TASKS.values(), GALLERY_RENDERING) for rendering in task.renderings})
     strategies = sorted({strategy for task in TASKS.values() for strategy in task.strategies})
     parser.add_argument("--policy", choices=profiles, required=True)
     parser.add_argument("--rendering", choices=renderings, default="default")
+    parser.add_argument("--viewport-width", choices=(640, 960), type=int,
+                        help="measure gallery Restore at this CSS-pixel width and a fixed height of 720")
     parser.add_argument("--scan-strategy", choices=strategies, default="coverage")
     parser.add_argument("--max-looks", type=int)
     parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted"),
@@ -195,6 +197,11 @@ def run_episode(args, *, on_ready=None):
         raise ValueError("Choose a fresh evidence directory outside AuraDream without directory links")
     task = TASKS[args.task]
     condition = getattr(args, "recovery_condition", None)
+    width = getattr(args, "viewport_width", None)
+    if width is not None:
+        if width not in (640, 960) or args.task != "gallery-restore" or args.conformance or condition is not None:
+            raise ValueError("--viewport-width requires an uninterrupted deterministic gallery-restore task")
+        task = GALLERY_RENDERING
     if condition is not None and (args.task != "gallery-restore" or args.conformance
                                   or condition not in ("uninterrupted", "interrupted")):
         raise ValueError("--recovery-condition requires the deterministic gallery-restore task")
@@ -248,6 +255,8 @@ def run_episode(args, *, on_ready=None):
                            PERCEPT_SCRATCH=str(scratch))
                 if args.max_looks is not None:
                     env["PERCEPT_MAX_LOOKS"] = str(args.max_looks)
+                if width is not None:
+                    env["PERCEPT_VIEWPORT_WIDTH"] = str(width)
                 if condition is not None:
                     env["PERCEPT_RECOVERY_CONDITION"] = condition
                 if args.conformance:

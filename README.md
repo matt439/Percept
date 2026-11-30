@@ -17,7 +17,7 @@ python -m percept.demo
 
 The synthetic demonstration applies a temporary setting, reads the new status, and finds Undo. Only Undo's placement differs. The CLI runs an identical rule-based scan policy across each layout with reference, narrow-field and full-structured engineering conditions. Use `--seed 17` to choose a reproducible trace identity; the policy itself is deterministic and this flag does not randomize the scene. Use `--trace <new-file>` for structured evidence. Prefer the ignored `artifacts/` directory.
 
-The profiles are engineering apertures in CSS pixels. This experiment does not predict human behaviour, represent glaucoma, or test a person. The synthetic keyboard, scroll, typed input and external policy adapters are deliberately not enabled. The model of reading uses synthetic word boxes and cumulative acquisition under explicit looks, not measured glyph visibility. The full-structured control is intentionally allowed immediate text. Colour and contrast simulation beyond coarse cues and a text legibility threshold is not implemented.
+The profiles are engineering apertures in CSS pixels. This experiment does not predict human behaviour, represent glaucoma, or test a person. The synthetic keyboard, scroll, typed input and external policy adapters are deliberately not enabled. The model of reading uses synthetic word boxes and cumulative acquisition under explicit looks, not measured glyph visibility. The full-structured control is intentionally allowed immediate text. The browser contrast experiment measures opaque text on a uniform background and applies the selected profile's legibility threshold.
 
 The [Validation notes](docs/VALIDATION.md) cover the screenshot-free DeckLab fixture, Commander discovery, paired Undo experiments with deterministic and local LLM policies, and the CSV guidance benchmark. Constrained profiles pay for a new look before reading newly exposed text.
 
@@ -83,7 +83,7 @@ Run the perception and navigation benchmark with a local DeckLab checkout that h
 python -m percept.benchmark --decklab C:\Projects\DeckLab --output artifacts\perception-navigation
 ```
 
-Open `artifacts/perception-navigation/index.html` to compare the original, changed and restored layouts. Each finding links to its projected observation, action and receipt. The [benchmark results](docs/VALIDATION.md#perception-and-navigation-benchmark) cover clipping, sticky covers, keyboard focus, viewport reflow, reading limits and interrupted search.
+Open `artifacts/perception-navigation/index.html` to compare the original, changed and restored layouts. Each finding links to its projected observation, action and receipt. The [benchmark results](docs/VALIDATION.md#perception-and-navigation-benchmark) cover clipping, sticky covers, keyboard focus, viewport reflow, reading limits and interrupted search. For the overlay, contrast, Restore placement and keyboard decisions, see [Viewing and input conditions](docs/VALIDATION.md#viewing-and-input-conditions).
 
 ## Documentation
 

@@ -317,7 +317,7 @@ All three Marwyn pairs matched starting conditions and qualified the placement a
 
 ### Measurement limits
 
-The sticky-cover fixture uses an opaque, pointer-intercepting rectangle. The production extractor samples a word at its midline center and checks its ends for an intercepting sticky or fixed element. The independent fixture measures rectangle intersections and records the recipient of a real pointer event. Unsampled slivers, transparent overlays, overlays that pass pointer input through, complex paint order and individual glyph visibility remain unqualified. The keyboard fixture uses a painted solid inset outline whose sampled points must reach the projection before the policy can activate the focused control. Other focus styles require their own controls.
+The original sticky-cover fixture uses an opaque, pointer-intercepting rectangle. Its extractor samples a word at its midline center and checks its ends for an intercepting sticky or fixed element. The independent fixture measures rectangle intersections and records the recipient of a real pointer event. The [later overlay experiment](#viewing-and-input-conditions) crosses opacity with pointer interception. Each result applies to its declared paint model, word geometry and click point. The keyboard fixture uses a painted solid inset outline whose sampled points must reach the projection before the policy can activate the focused control. Other focus styles require their own controls.
 
 The task wording comparison uses two prompts recognized by the deterministic policy's small declared vocabulary. The interruption is a temporary modal presented after a specified paid look. The settings and results describe these policies on this browser. Participant evidence remains [deferred](#deferred-human-validation-pilot).
 
@@ -511,6 +511,78 @@ The qualified runs used DeckLab `f2ec34ac8aba`, AuraDream `59c4bc4f68d0`, Chrome
 The four portable HTML files were moved away from the fixture outputs and opened in offline Chrome at 390 and 1280 CSS pixels. At each width, all 5,106 links resolved and all 207 distinct cited steps opened. The 1,627 displayed steps matched the projected views, actions and receipts in the 55 exported episodes. The pages fit both viewport widths. Chrome recorded no page errors or requests outside the relocated files.
 
 The six centered or uninterrupted Resume controls, twelve original or restored CSV runs, six native Commander entry runs and two native AuraDream setup runs reproduced the earlier projected traces and evaluator outcomes. The two earlier portability suites and the earlier interruption brief also rebuilt byte-for-byte, including their offline replays. These comparisons used deterministic policies in disposable pinned fixtures. No participant sessions were run.
+
+## Viewing and input conditions
+
+These four experiments cover roadmap milestones 12–15. Each fixes a design priority before comparing the layouts. The evidence records what the fixture rendered, what the policy observed and whether the evaluator verified the task outcome. Step numbers refer to the view immediately before the action, so the words acquired by a look appear in the following step.
+
+### Overlay and text contrast
+
+Run the local perception benchmark from the repository root with a new output directory. It exercises the two controlled scenes alongside the earlier reading, navigation and search controls. The runner records the offset prediction before opening the development fixtures and checks input hashes before opening the held-back positions.
+
+```powershell
+python -m percept.benchmark --decklab C:\Projects\DeckLab --output artifacts\viewing-benchmark
+```
+
+Open `index.html` in the output directory. The overlay compares the same Undo button under an opaque or fully transparent rectangle, with pointer interception switched on or off. A separate browser probe always clicks the same coordinates, including when the policy cannot read Undo. The contrast scene keeps the label at the same location and changes a single gray level across the reference reader's threshold.
+
+For a centered transparent banner, let pointer input pass through if Undo beneath it must work. At (200, 300) the reference policy read the whole label after one look. When the banner intercepted its click, the receipt was `no_effect` and the temporary edit remained. Making the banner opaque removed both words. Passing the click through then restored the item for the coordinate probe, but the policy had no reading to justify a click. Move an opaque banner clear of Undo if the task requires discovering it. With the banner shifted 112 CSS px right, opaque paint still covered 9.03% of `change`, but all three policies read `Undo` and restored the item. Removing the banner reproduced both original traces and outcomes at both positions. This capture path measures one explicitly registered foreground rectangle at zero or full opacity.
+
+The reference reader's threshold was 3:1. With identical word boxes on white, gray 148 measured 3.033:1 and gray 149 measured 2.995:1. The former let the reader cite `98 open slots` after one look. The latter left it without a supported answer. Restoring the original gray reproduced the trace. Black on white passed the exact 21:1 equality control. A gradient returned unknown contrast and the same paid look produced different readings under the two declared unknown-contrast policies.
+
+All nine components qualified in `artifacts/viewing-input-release`. For the reference opaque pass-through miss, open `index.html#component-7-run-7-3`. Compare the transparent blocking click at `#component-7-run-10-2` and the offset opaque-blocking recovery at `#component-9-run-4-2`. The above- and below-threshold answers are at `#component-6-run-1-2` and `#component-6-run-2-2`. All 36 overlay policy episodes and 12 independent probes passed their evidence checks. All 48 contexts closed.
+
+### Status contrast in DeckLab
+
+Start the pinned fixture with a temporary Marwyn preview at 125% text. The comparison uses the same two fixations from the earlier enlarged status-reading task in both layouts. The deterministic reader answers from the saved browser capture. Its evaluator requires the count and qualifier in the projected evidence.
+
+```powershell
+python -m percept.status_contrast --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --output artifacts\decklab-status-contrast
+```
+
+**Use the stronger foreground for this preview and reader.** On the planted white backing, changing the status text from gray 170 (2.323:1) to gray 68 (9.740:1) gained a verified answer of 98. The muted run finished after two paid looks without acquiring the count or its qualifier. With the stronger foreground the first look exposed `98 open` and the second exposed `open slots`. In `artifacts/m13-app-03/index.html`, open `#component-1-run-1-3` for the muted result and `#component-1-run-2-2` and `#component-1-run-2-3` for the cited fragments. The paired first-reading difference is unset.
+
+The preview measured 393 × 852 CSS px at DPR 2, with 20 CSS px status text. Both fixtures represented the sheet's generated grab handle with an equivalent empty element so its non-overlapping bounds could be measured. Captured words, source positions and geometry, including the control bounds, matched the untreated enlarged preview. The two treated captures differed only in the status foreground and its ratio. The original editor state survived both runs and both fixtures cleaned up.
+
+### AuraDream Restore across widths and text sizes
+
+The two explicit gallery scenarios hold height at 720 CSS px and use the same reference coverage search and pointer input for each placement. Previewing both scenarios lists four pairs and eight fresh application fixtures.
+
+```powershell
+python -m percept.suite preview --app auradream --scenario gallery-restore-960 --scenario gallery-restore-640
+python -m percept.suite run --app auradream --scenario gallery-restore-960 --scenario gallery-restore-640 --auradream C:\Projects\AuraDream --fixture-python C:\Projects\AuraDream\.venv\Scripts\python.exe --playwright C:\Projects\DeckLab\decklab\ui_review\node_modules\playwright-core --jobs 2 --output artifacts\gallery-width-text
+```
+
+Both placements restored the correct image in all four qualified renderings. To minimize this reference search's looks to first reading, use the native position at 960 px. At 640 px the choice depends on text size. Each cell below gives paid looks followed by the decisive replay step in parentheses. Open `artifacts/m14-gallery-release/replay/index.html` and select the corresponding pair.
+
+| Pair | Width | Restore font | Native | Upper-left | Fewer looks |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 960 px | 14 px | 14 (step 15) | 17 (step 18) | Native by 3 |
+| 2 | 960 px | 17.5 px | 14 (step 15) | 17 (step 18) | Native by 3 |
+| 3 | 640 px | 14 px | 35 (step 36) | 17 (step 18) | Upper-left by 18 |
+| 4 | 640 px | 17.5 px | 15 (step 16) | 17 (step 18) | Native by 2 |
+
+Narrowing the viewport changed the lightbox from a row to a column and reduced the measured aperture from 672 × 360 to 448 × 360 CSS px. The Restore label wrapped from one line to two at the narrower width. It stayed unclipped and its center hit the button in every cell.
+
+The two native 640 px trials explain the reversal. At step 16 both fixations were at (544, 648), with the reading area starting at x=454.4. The default-size word ended at x=449.09, outside that area. After enlargement and reflow it spanned x=455.11–513.06, entirely inside. The upper-left placement took 17 looks at both sizes. Compare `#pair-3-baseline-16` with `#pair-4-baseline-16`. All eight browsers closed and their fixture data was removed.
+
+### Keyboard entry to Commander search
+
+The task starts at default text with keyboard focus on **Build from my cards** in the empty editor. After opening the build options and choosing **Find commanders**, the policy must observe the focused search input, close the sheet and find focus back on the original Build button. One treatment focuses search when its sheet opens. Both arms use the same instrumented focus outline and visual order.
+
+```powershell
+python -m percept.commander_keyboard run --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --jobs 2 --output artifacts\commander-keyboard
+```
+
+**Focus search on entry to save one Tab for the full structured policy. The focus-order decision remains open for the reference reader.** The full control reached observed search in three forward Tabs on native and two with search focused on entry. Escape closed the sheet, focus returned to the same Build button and the editor matched its original state in both trials. In `artifacts/m15-commander-keyboard-01/replay/index.html`, compare `#keyboard-run-3-6` and `#keyboard-run-4-5`, then advance one step to inspect the return.
+
+Both reference policies read and activated Build at step 3 and Find commanders at step 15. On the changed sheet the browser focused the search field, but the policy never identified it in its projected reading. On native the field never took focus. Both stopped after 40 paid looks at step 45. The separate indicator test left the original Build button focused and its label readable, then covered its outline. The proposed Enter was rejected at `#keyboard-run-5-10` and the browser received no key event. All five fixtures qualified. Their independent pointer checks reached the intended four recipients and left the editor intact. No key changed a measured scroll offset. The results apply from the declared Build-focused start with the common solid inset indicator.
+
+### Release verification
+
+The runs used Chrome 158.0.8127.37 and Playwright 1.65.0 with DeckLab `f2ec34ac8aba` and AuraDream `59c4bc4f68d0`. All six original benchmark components reproduced their earlier summaries and all 93 projected trial and probe traces. Eight fresh reference-policy application fixtures reproduced the previous outcomes, all 244 projected steps, actions and receipts, including both expected misses. They closed their browsers and removed temporary data. The older 38-pair DeckLab and four-pair AuraDream reports rebuilt byte-for-byte.
+
+Each of the four new reports opened as a renamed standalone file in offline Chrome at 390 and 1280 CSS px. All 2,793 links resolved. Across the four files, 163 cited steps resolved and 950 displayed steps matched their 134 source traces. The reports made zero off-file requests. The AuraDream and Commander keyboard reports also rebuilt byte-for-byte from saved evidence. The offline validator passed 83 contract checks, the unit suite passed 231 tests and all six synthetic demo episodes verified recovery. These outcomes describe the declared deterministic policies in local fixtures.
 
 ## Deferred human validation pilot
 

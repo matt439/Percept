@@ -228,6 +228,8 @@ class CommanderPolicy(DraftPolicy):
     """Find and query the Commander search before following the temporary draft."""
 
     SEARCH_FIELD = "Find a commander by name"
+    ENTRY_FRAGMENTS = {"Build from my cards": ("Build from my", "from my cards"),
+                       "Find commanders": ("commanders",)}
 
     def __init__(self, *, sheet_open=False):
         entry_steps = [] if sheet_open else ["Build from my cards", "Find commanders"]
@@ -241,8 +243,7 @@ class CommanderPolicy(DraftPolicy):
         if goal == "Marwyn, the Nurturer":
             return label == goal or label.startswith("Marwyn,")
         partials = {
-            "Build from my cards": ("Build from my", "from my cards"),
-            "Find commanders": ("commanders",),
+            **self.ENTRY_FRAGMENTS,
             "Build from cards free tonight": ("Build from cards", "from cards free", "free tonight"),
         }
         return label in partials.get(goal, ()) or super().matches_button(label, goal)

@@ -43,6 +43,18 @@ def look(ep, num):
 
 
 class KeyboardTest(unittest.TestCase):
+    def test_sampled_text_field_requires_a_visible_painted_point(self):
+        app = KeyboardAdapter()
+        app.scene = capture("Search", [(126, 315), (274, 315)])
+        app.scene["controls"][0]["text_entry"] = True
+        ep = Episode(app, load_persona(BASELINE))
+        self.assertIsNone(ep.view["focus_ref"])
+        self.assertEqual("rejected", ep.apply(action(ep, 1, "type_text", text="Marwyn"))["status"])
+        app.scene["controls"][0]["focus_points"].append(dict(x=200, y=296))
+        ep = Episode(app, load_persona(BASELINE))
+        self.assertEqual(ep.view["observed_regions"][0]["ref"], ep.view["focus_ref"])
+        self.assertNotIn("Enter", ep.view["allowed_key_chords"])
+
     def test_traversal_updates_focus_without_granting_reading(self):
         for full in (False, True):
             with self.subTest(full=full):

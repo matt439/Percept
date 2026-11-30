@@ -33,6 +33,7 @@ class Scenario:
     task: TaskDefinition
     candidate: str
     control: str | None = None
+    viewport_width: int | None = None
 
 
 @dataclass(frozen=True)

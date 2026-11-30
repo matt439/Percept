@@ -110,9 +110,12 @@ TASKS = {task.id: task for task in (GALLERY, SETUP)}
 # This comparison requires a usable native baseline as well as a usable candidate.
 # A revision-history run can still measure a native button that has moved offscreen.
 PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
+GALLERY_RENDERING = replace(GALLERY, renderings=("default", "enlarged"), profiles=("reference",))
 SCENARIOS = {s.id: s for s in (
     Scenario(GALLERY.id, "Restore in the image lightbox", GALLERY, "restore-first"),
     Scenario(SETUP.id, "Undo after loading a setup", SETUP, "undo-first"),
     Scenario("setup-prompt-undo", "Undo beside the changed prompt", PROMPT_RECOVERY, "undo-beside-prompt"),
+    *(Scenario(f"gallery-restore-{width}", f"Restore at {width} CSS pixels wide", GALLERY_RENDERING,
+               "restore-first", viewport_width=width) for width in (960, 640)),
 )}
 PRIMARY_SCENARIOS = (GALLERY.id, SETUP.id)

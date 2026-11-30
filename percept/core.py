@@ -78,6 +78,7 @@ class Region:
     word_sources: tuple = ()    # trusted (text node, token index) per measured word, when available
     focus_points: tuple = ()    # trusted CSS-pixel samples of a visible button outline
     segment_starts: frozenset = frozenset()  # word offsets of separate measured runs inside this control
+    word_contrasts: tuple = ()  # per-word ratios for compound browser controls with several painted labels
 
     def continues_chunk(self, index):
         """Keep measured gaps and line breaks when capture rows share a control."""
@@ -120,6 +121,23 @@ def word_boxes(label, x, y, font=16):
         out.append((word, Box(x, y, w, font)))
         x += w + font / 2
     return tuple(out)
+
+
+def field_box(viewport, fixation, spec):
+    """Map a gaze-relative field from viewport fractions to CSS pixels."""
+    x, y = fixation
+    w, h = viewport.width, viewport.height
+    return Box(x + spec["x"] * w, y + spec["y"] * h, spec["width"] * w, spec["height"] * h)
+
+
+def visual_fields(viewport, fixation, aperture_spec, full_view):
+    if full_view:
+        return viewport, viewport
+    aperture = field_box(viewport, fixation, aperture_spec)
+    gx, gy = fixation
+    reading_area = Box(gx - viewport.width * .14, gy - viewport.height * .10,
+                       viewport.width * .28, viewport.height * .20)
+    return aperture, aperture.intersection(reading_area)
 
 
 class Episode:
@@ -172,23 +190,18 @@ class Episode:
         s = f"{self.seed}|{self.tick}|{prefix}|{qualifier}".encode()
         return f"{prefix}-{blake2s(s, digest_size=4).hexdigest()}"
 
-    def _field_box(self, spec):
-        x, y = self.fixation
-        w, h = self.viewport.width, self.viewport.height
-        return Box(x + spec["x"] * w, y + spec["y"] * h,
-                   spec["width"] * w, spec["height"] * h)
-
     def _project(self, *, acquire):
         field = self.sensor["field"]
         reading = self.sensor["reading"]
         grid = self.sensor["geometry_grid_css_px"]
-        aperture = self.viewport if self.full_view else self._field_box(field["aperture"])
-        gx, gy = self.fixation
-        fovea = aperture if self.full_view else aperture.intersection(
-            Box(gx - self.viewport.width * .14, gy - self.viewport.height * .10,
-                self.viewport.width * .28, self.viewport.height * .20))
-        masks = [] if self.full_view else [self._field_box(s) for s in field["occlusion_masks"]]
+        aperture, fovea = visual_fields(self.viewport, self.fixation, field["aperture"], self.full_view)
+        masks = [] if self.full_view else [field_box(self.viewport, self.fixation, s) for s in field["occlusion_masks"]]
         visible = lambda b: self.viewport.fits(b) and not any(m.overlaps(b) for m in masks)
+
+        def readable_contrast(ratio):
+            return (ratio >= reading["min_contrast_ratio"] if ratio is not None
+                    else reading["unknown_contrast_policy"] == "allow_with_uncertainty")
+
         shapes, cues, permissions = [], [], {}
         self._current_readings = {}
         focus_ref = None
@@ -209,12 +222,11 @@ class Episode:
                 continue
             if len(shapes) >= (32 if self.full_view else field["max_observed_regions"]):
                 break
-            eligible = [i for i, (_, b) in enumerate(region.words) if fovea.fits(b) and visible(b)]
-            contrast_ok = (region.contrast >= reading["min_contrast_ratio"] if region.contrast is not None
-                           else reading["unknown_contrast_policy"] == "allow_with_uncertainty")
-            legible = self.full_view or (contrast_ok and region.font_css_px >= reading["min_font_size_css_px"])
-            if not legible:
-                eligible = []
+            in_field = [i for i, (_, b) in enumerate(region.words) if fovea.fits(b) and visible(b)]
+            contrasts = region.word_contrasts or (region.contrast,) * len(region.words)
+            font_ok = region.font_css_px >= reading["min_font_size_css_px"]
+            eligible = in_field if self.full_view else [i for i in in_field if font_ok and readable_contrast(contrasts[i])]
+            legible = bool(eligible) if in_field else (self.full_view or (font_ok and readable_contrast(region.contrast)))
             old = self._text.get(region.key, set())
             if acquire:
                 unread = [i for i in eligible if i not in old]
@@ -227,6 +239,7 @@ class Episode:
             # Never reconstruct a sentence across hidden gaps.
             chunks = []
             source_words = []
+            shown_contrasts = []
             prev = -2
             for i in eligible:
                 if i not in old:
@@ -240,6 +253,7 @@ class Episode:
                     chunks.append(region.words[i][0])
                 else:
                     chunks[-1] += " " + region.words[i][0]
+                shown_contrasts.append(contrasts[i])
                 if region.word_sources and region.word_sources[i] is not None:
                     node, index = region.word_sources[i]
                     source_words.append((self._epoch, node, index, word))
@@ -268,17 +282,27 @@ class Episode:
                             or fovea.y + fovea.height >= box.y + box.height)
             outline_visible = any(fovea.contains(x, y) and self.viewport.contains(x, y)
                                   for x, y in region.focus_points)
-            focused = region.focused and (region.text_entry and edge_visible or region.button and outline_visible)
+            # A sampled indicator must actually intersect the fovea, including on
+            # fields. Older text-entry adapters capture only an unsampled halo.
+            focused = region.focused and (outline_visible or (region.text_entry and not region.focus_points
+                                                              and edge_visible))
             if focused:
                 focus_ref = ref
                 focused_button = region.button
             affordance = "text_field_like" if region.text_entry else "button_like" if region.button else "text_block"
+            # Describe the weakest contrast of the projected text. With no reading,
+            # describe the in-field words. Raw ratios and colors stay private.
+            ratios = shown_contrasts or [contrasts[i] for i in in_field]
+            appearance = dict(APPEARANCE)
+            if ratios and None not in ratios:
+                weakest = min(ratios)
+                appearance["contrast"] = "low" if weakest < 3 else "medium" if weakest < 4.5 else "high"
             shapes.append(dict(ref=ref, bounds_css_px=bounds, geometry_quality="rounded",
                                perceived_affordance=affordance,
                                observed_text_chunks=chunks or None,
                                reading_availability="readable_now" if chunks and len(old.intersection(eligible)) == len(region.words) else
                                ("look_again" if legible else "unavailable"),
-                               appearance=dict(APPEARANCE), visible_cues=["focus_ring"] if focused else [],
+                               appearance=appearance, visible_cues=["focus_ring"] if focused else [],
                                pointer_permission="click_and_hover" if clickable else "none",
                                can_type_if_focused=region.text_entry))
             if any(self.adapter.matches_target(chunk) for chunk in chunks) and self.private_metrics["looks_before_target_read"] is None:
