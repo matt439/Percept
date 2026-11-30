@@ -16,6 +16,24 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
+### Choose an Undo placement that survives text enlargement
+
+**Release goal (milestones 46–50).** Give a DeckLab developer a reproducible answer to one question. Where should Undo appear after applying a draft so that both the search from the top and the search outward from Apply can restore the editor? Each search must work for both the reference and narrow profiles. The current raised button preserved all four paths at default text and three at 125%. The enlarged narrow search from the top stopped at y = 272.64 CSS px, above the raised button at y = 444. A button beside the editor heading tests discovery from the top. A button beside Marwyn tests discovery at the content that Apply changed. [Existing measurements and replay](DRAFT_LINE_READING.md#enlarged-undo-after-apply)
+
+| Milestone | Acceptance check |
+| --- | --- |
+| **46. Qualify four layouts** | Freeze native Undo alone, native plus the current raised button, native plus a button beside the editor heading, and native plus a button beside the changed Marwyn row. In the pinned disposable fixture, measure each placement against its anchor, check native Undo stays in place, and verify an ordinary coordinate click on each installed button restores the original editor from a fresh Apply. An unchanged control must reproduce the route and an omitted button must fail placement qualification even if native Undo works. |
+| **47. Find the missing enlarged recovery** | At 393 × 852 CSS px and 125% text, use the qualified wrapped preview, line-following reader and 40-look budget. Compare all four layouts on the four required paths and run the full structured control. Match the observations and actions through Apply within each pair. Record the supported count, verified Apply, first reading of each Undo and its cost in paid looks, actual click recipient and restored editor, or the last verified step. |
+| **48. Protect the four default-text paths** | At the same width, repeat the four-layout comparison with the standard reader and default preview. Account for any change from the recorded four recoveries with native plus raised. Give each rendering its own result. Carry forward the enlarged standard reference reader's known loss on the wrapped preview when explaining who can reach Apply. |
+| **49. Test a second phone width** | Reserve 375 × 852 CSS px for a repeat at both text sizes. Freeze the placement rules, reader, searches and budgets before inspecting outcomes at this width. Check all four layouts again, including the preview and control geometry. If a search misses the count or Apply, cite that step and leave post-Apply discovery unassessed for that path. |
+| **50. Deliver the design decision** | Export one portable offline brief with reproduction commands and step links for gains, losses and ties. Verify the links in a relocated copy. Record fixture qualification, independent recovery verdicts and cleanup, then add the results to the validation notes. |
+
+Recommend a placement for a condition only when a qualified comparison shows all four paths restore the original editor and the full control recovers. Prefer native alone if it meets that requirement. Keep the current raised placement when it meets the requirement and the new placements add no required recovery. If only the new placements qualify and tie, report both. A recommendation across text sizes and widths must meet the requirement in each condition. If none does, the release still finishes with the decisive misses and the conditions where each layout worked. Leave a difference in looks to first reading unset whenever either layout missed that reading.
+
+**Delivered.** Keep the raised button for the four required default-text paths at 393 px. The heading button also recovered all four and saved 13 looks on each search from the top. Neither new placement gained the missing enlarged recovery. At 375 px and default text every policy stopped in the preview, including the full control. The brief links the relevant readings, clicks and missed prerequisites across all 104 episodes. [Decision and reproduction](UNDO_PLACEMENT.md) · [Validation](VALIDATION.md#undo-placement-at-two-phone-widths)
+
+### Completed releases
+
 Milestones 1–45 are complete. The enlarged recovery comparison found that the second Undo preserved three of four required paths with the line-following reader. The preceding release carried the chosen checklist layout into the course stylesheet and located a later loss of the reference reset. [Enlarged recovery](DRAFT_LINE_READING.md) · [Checklist release brief](VALIDATION.md#following-the-checklist-design-through-release)
 
 | Stage | Milestones | Decision or deliverable |

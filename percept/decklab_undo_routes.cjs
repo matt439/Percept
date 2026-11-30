@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 // The broker continues to send only its usual scene through the projector.
 class UndoRoutes {
   constructor(layout, inert) {
-    this.secondary = layout === 'native-plus-raised';
+    assert(['native', 'native-plus-raised', 'native-plus-heading', 'native-plus-row'].includes(layout));
+    this.layout = layout;
     this.inert = inert;
     this.pointerIndex = 0;
     this.activation = null;
@@ -14,7 +15,7 @@ class UndoRoutes {
   }
 
   async place(page) {
-    this.controls = await page.evaluateHandle(({add, inert}) => {
+    this.controls = await page.evaluateHandle(({layout, inert}) => {
       const native = editor.dom.barParts.undo;
       if (native.disabled || !native.isConnected) throw Error('Expected enabled native Undo');
       const rect = button => {
@@ -23,12 +24,71 @@ class UndoRoutes {
       };
       const before = rect(native);
       let secondary = null;
-      if (add) {
+      let anchor = null, restoreAnchor = () => {};
+      if (layout !== 'native') {
+        let x = before.x, y = before.y - 300;
+        if (layout === 'native-plus-heading' || layout === 'native-plus-row') {
+          const gap = 8;
+          const kind = layout === 'native-plus-heading' ? 'heading' : 'row';
+          let container, label;
+          if (kind === 'heading') {
+            container = editor.dom.page.querySelector('.edit-head');
+            label = container?.querySelector('h1');
+            if (label?.innerText.trim() !== 'New deck') throw Error('Expected the new editor heading');
+          } else {
+            const commander = editor.lists.Commander[0];
+            container = [...editor.dom.page.querySelectorAll('.edit-row[data-uid]')]
+              .find(row => row.dataset.uid === String(commander?.uid));
+            label = container?.querySelector('.edit-card');
+            if (commander?.name !== 'Marwyn, the Nurturer'
+                || label?.querySelector('.nm-text')?.textContent.trim() !== commander.name) {
+              throw Error('Expected the changed Marwyn card row');
+            }
+          }
+          const oldStyle = label.getAttribute('style');
+          restoreAnchor = () => {
+            if (oldStyle === null) label.removeAttribute('style');
+            else label.setAttribute('style', oldStyle);
+          };
+          if (kind === 'heading') {
+            Object.assign(label.style, {width:'fit-content', minHeight:before.height+'px',
+              display:'flex', alignItems:'center'});
+          } else {
+            // Reserve an actual slot after the card control, as on the single-Undo row layout.
+            label.style.marginRight = (before.width + gap)+'px';
+          }
+          const box = rect(label);
+          x = box.x + box.width + gap;
+          y = box.y + (box.height - before.height) / 2;
+          const right = x + before.width, bottom = y + before.height;
+          const bounds = rect(container);
+          const intersects = r => r.width > 0 && r.height > 0 && r.left < right && r.right > x
+            && r.top < bottom && r.bottom > y;
+          const controls = container.querySelectorAll('button, input, a[href], select, textarea, summary');
+          const occupied = [...controls].some(control => intersects(control.getBoundingClientRect()));
+          const words = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          let coveredText = false;
+          while (words.nextNode() && !coveredText) {
+            if (!words.currentNode.textContent.trim()) continue;
+            range.selectNodeContents(words.currentNode);
+            coveredText = [...range.getClientRects()].some(intersects);
+          }
+          const uncovered = [2, before.width / 2, before.width - 2].every(dx =>
+            [2, before.height / 2, before.height - 2].every(dy =>
+              container.contains(document.elementFromPoint(x+dx, y+dy))));
+          const unobstructed = uncovered && !occupied && !coveredText
+            && x >= bounds.x - 1 && y >= bounds.y - 1
+            && right <= bounds.x + bounds.width + 1 && bottom <= bounds.y + bounds.height + 1;
+          if (!unobstructed) throw Error('No clear Undo slot beside '+kind+': '+JSON.stringify({
+            x, y, right, bottom, bounds, occupied, coveredText, uncovered}));
+          anchor = {kind, box, container:bounds, gap, unobstructed};
+        }
         secondary = native.cloneNode(true);
         secondary.removeAttribute('data-focus');
         secondary.removeAttribute('onclick');
         secondary.classList.remove('bar-undo');
-        Object.assign(secondary.style, {position:'fixed', left:before.x+'px', top:(before.y-300)+'px',
+        Object.assign(secondary.style, {position:'fixed', left:x+'px', top:y+'px',
           width:before.width+'px', height:before.height+'px', margin:'0', zIndex:'3'});
         // Use DeckLab's ordinary guarded Undo on the same draft and editor instance.
         if (!inert) secondary.addEventListener('click', () => native.click());
@@ -53,28 +113,32 @@ class UndoRoutes {
       }
       document.addEventListener('click', observe, true);
       return {
-        before, boxes,
-        takeEvent() {
+        before, boxes, anchor,
+        takeEvent(restored) {
           const event = received;
           received = null;
+          if (restored) restoreAnchor();
           return event;
         },
         dispose() {
           document.removeEventListener('click', observe, true);
           secondary?.remove();
+          restoreAnchor();
           return !secondary?.isConnected;
         },
       };
-    }, {add:this.secondary, inert:this.inert});
-    const measured = await this.controls.evaluate(c => ({before:c.before, boxes:c.boxes}));
+    }, {layout:this.layout, inert:this.inert});
+    const measured = await this.controls.evaluate(c => ({before:c.before, boxes:c.boxes, anchor:c.anchor}));
     this.boxes = measured.boxes;
-    return {before:measured.before, after:this.boxes.secondary || this.boxes.native};
+    this.anchor = measured.anchor;
+    return {before:measured.before, after:this.boxes.secondary || this.boxes.native,
+      ...(this.anchor && {anchor:this.anchor})};
   }
 
   async clicked(point, restored) {
     this.pointerIndex++;
     if (!this.controls) return null;
-    const event = await this.controls.evaluate(c => c.takeEvent());
+    const event = await this.controls.evaluate((c, done) => c.takeEvent(done), restored);
     if (!event) return null;
     // Chromium click client coordinates can be rounded to an integer CSS pixel.
     assert(Math.abs(event.x-point.x) < 1 && Math.abs(event.y-point.y) < 1);
@@ -97,11 +161,20 @@ function sameBox(left, right, dy = 0) {
     Math.abs(right[key] - left[key] - (key === 'y' ? dy : 0)) < 1);
 }
 
+function matchesLayout(layout, original, boxes, anchor) {
+  if (!sameBox(original, boxes.native)) return false;
+  if (layout === 'native') return !boxes.secondary && !anchor;
+  if (layout === 'native-plus-raised') return sameBox(original, boxes.secondary, -300) && !anchor;
+  if (!anchor || !anchor.unobstructed || anchor.gap !== 8 || layout !== 'native-plus-'+anchor.kind) return false;
+  const {box} = anchor;
+  return sameBox({x:box.x + box.width + anchor.gap, y:box.y + (box.height - original.height) / 2,
+    width:original.width, height:original.height}, boxes.secondary);
+}
+
 async function proveRoutes({layout, actualLayout, inert, before, openProof, openPreview, editorState, trial}) {
-  const dual = layout === 'native-plus-raised';
   const probes = {};
   let firstPlacement = null, boxes = null;
-  for (const route of actualLayout === 'native-plus-raised' ? ['native','secondary'] : ['native']) {
+  for (const route of actualLayout === 'native' ? ['native'] : ['native','secondary']) {
     // Each probe starts at a pristine editor and applies the same draft itself.
     const proof = await openProof();
     const routes = new UndoRoutes(actualLayout, inert);
@@ -140,17 +213,17 @@ async function proveRoutes({layout, actualLayout, inert, before, openProof, open
       }
     }
   }
-  const {before:original, after} = firstPlacement;
+  const {before:original, after, anchor} = firstPlacement;
   const policyBoxesMatch = !trial.boxes || (Object.keys(trial.boxes).length === Object.keys(boxes).length
-    && Object.entries(boxes).every(([name, b]) => sameBox(trial.boxes[name], b)));
-  const geometry = sameBox(original, boxes.native)
-    && (dual ? sameBox(original, boxes.secondary, -300) : !boxes.secondary);
+    && Object.entries(boxes).every(([name, b]) => sameBox(trial.boxes[name], b))
+    && JSON.stringify(trial.anchor ?? null) === JSON.stringify(anchor ?? null));
+  const geometry = matchesLayout(layout, original, boxes, anchor);
   const restored = Object.entries(probes).every(([name, proof]) =>
     proof.recipient === name && proof.restored && proof.controls_retired && proof.control_removed);
   const qualified = Boolean(policyBoxesMatch && geometry && restored);
   return {
-    treatment:{layout, before:original, after, route_probes:probes, qualified, restored,
-      reason:qualified ? null : dual && !boxes.secondary ? 'requested-placement-absent'
+    treatment:{layout, ...firstPlacement, route_probes:probes, qualified, restored,
+      reason:qualified ? null : layout !== 'native' && !boxes.secondary ? 'requested-placement-absent'
         : !restored ? 'route-recovery-failed' : 'unexpected-placement'},
     recovery_routes:{boxes:trial.boxes || boxes, activation:trial.activation},
   };

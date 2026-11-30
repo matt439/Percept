@@ -25,6 +25,32 @@ def summary(task="undo-routes", dual=True, omitted=False):
 
 
 class RecoveryFixtureTests(TestCase):
+    def test_heading_and_row_require_the_requested_unobstructed_anchor(self):
+        for kind in ("heading", "row"):
+            record = summary()
+            proof = record["treatment"]
+            record["layout"] = proof["layout"] = f"native-plus-{kind}"
+            # The synthetic secondary button spans (700, 250) to (764, 282).
+            anchor = dict(kind=kind, box=dict(x=600, y=245, width=92, height=42),
+                          container=dict(x=590, y=240, width=200, height=60),
+                          gap=8, unobstructed=True)
+            proof["anchor"] = anchor
+            self.assertTrue(route_fixture_evidence(record, None))
+            for changes in (dict(kind="row" if kind == "heading" else "heading"),
+                            dict(unobstructed=False), dict(gap=4),
+                            dict(box=dict(anchor["box"], x=604)), dict(box=dict(anchor["box"], y=250)),
+                            dict(container=dict(anchor["container"], width=170))):
+                proof["anchor"] = {**anchor, **changes}
+                with self.subTest(kind=kind, changes=changes):
+                    self.assertFalse(route_fixture_evidence(record, None))
+            del proof["anchor"]
+            self.assertFalse(route_fixture_evidence(record, None))
+            missing = summary(omitted=True)
+            missing["layout"] = missing["treatment"]["layout"] = f"native-plus-{kind}"
+            self.assertTrue(route_fixture_evidence(missing, None))
+            missing["treatment"]["qualified"] = True
+            self.assertFalse(route_fixture_evidence(missing, None))
+
     def test_native_dual_and_declared_omission_keep_their_own_probe_requirements(self):
         for task in ("undo-routes", "gallery-routes"):
             for dual, omitted in ((False, False), (True, False), (True, True)):

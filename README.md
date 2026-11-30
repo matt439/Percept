@@ -6,6 +6,7 @@ Percept's goal is to explain which design to choose and why. A developer should 
 
 | What do you want to decide? | Worked example |
 | --- | --- |
+| Where should a second Undo go when both text size and phone width can change? | [Compare the editor heading, the changed card row and the current raised button](docs/UNDO_PLACEMENT.md). Follow each search from the draft count to the click that restored the editor or the step where it stopped. |
 | Does a second Undo help when reading the enlarged preview consumes most of the search budget? | [Follow the draft count through Apply and Undo](docs/DRAFT_LINE_READING.md). The second button gained a reference recovery. The narrow search from the top had eleven looks left and reached neither button. |
 | Did the chosen design work in the app's stylesheet, and which revision first lost it? | [Follow the checklist design through release](docs/VALIDATION.md#following-the-checklist-design-through-release). Compare the fixture prediction with the implemented button, inspect a missed reset and verify the revert. |
 | Which of three layouts helps the main task and still preserves a neighbouring task? | [Compare three checklist buttons](docs/NEIGHBOURING_TASK.md) for clearing all ticks or unticking just one item. See which requirement decides the choice and follow the click that changed the saved checklist. |

@@ -17,8 +17,11 @@ async function applyDraftWrap(page, layout) {
         const {x, y, width, height} = range.getBoundingClientRect();
         return {text:match[0], x, y, width, height};
       });
+      const start = parseFloat(style.paddingInlineStart);
+      const end = parseFloat(style.paddingInlineEnd);
       return {words, font:style.font, font_css_px:parseFloat(style.fontSize),
-        padding_inline_css_px:parseFloat(style.paddingInlineStart)};
+        padding_inline_css_px:start, padding_inline_end_css_px:end,
+        content_width_css_px:node.clientWidth - start - end};
     };
     const original = sample();
     if (layout === 'after-open') node.style.paddingInline = '3em';
@@ -31,11 +34,17 @@ async function applyDraftWrap(page, layout) {
     const baseline = sameLine(oldCount, oldSlots);
     const nextLine = slots.y > open.y && slots.x < count.x
       && actual.words.find(word => sameLine(word, slots)) === slots;
-    const qualified = baseline && labels(original) === labels(actual)
+    const originalArrangement = baseline && sameLine(count, open) && (layout === 'native' || nextLine);
+    const expectedPadding = 3 * actual.font_css_px;
+    // At the original width qualify the exact historical line break. At the
+    // held-back width the line breaks are an outcome of the frozen CSS.
+    const qualified = (innerWidth !== 393 || originalArrangement) && labels(original) === labels(actual)
       && /^98 open slots$/.test([count,open,slots].map(word => word.text).join(' '))
-      && original.font === actual.font && actual.font_css_px === 20 && sameLine(count, open)
+      && original.font === actual.font && actual.font_css_px === 20 && actual.content_width_css_px > 0
       && (layout === 'native' ? JSON.stringify(original) === JSON.stringify(actual)
-        : layout === 'after-open' && nextLine && actual.padding_inline_css_px === 3 * actual.font_css_px);
+        : layout === 'after-open' && actual.padding_inline_css_px === expectedPadding
+          && actual.padding_inline_end_css_px === expectedPadding
+          && actual.content_width_css_px < original.content_width_css_px);
     return {layout, qualified, original, actual};
   }, layout);
 }

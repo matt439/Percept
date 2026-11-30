@@ -32,7 +32,9 @@ UNDO_ROUTES = replace(
     UNDO, id="undo-routes", title="Two ways to undo a temporary draft",
     question="Does keeping Undo at its native position and adding a raised Undo preserve both searches?",
     priority="Preserve verified default-text recovery for outward and top-to-bottom search in both constrained profiles.",
-    layouts={"native": "Native Undo", "native-plus-raised": "Native Undo and a second Undo 300 CSS pixels higher"},
+    layouts={"native": "Native Undo", "native-plus-raised": "Native Undo and a second Undo 300 CSS pixels higher",
+             "native-plus-heading": "Native Undo and a second Undo beside the editor heading",
+             "native-plus-row": "Native Undo and a second Undo beside Marwyn"},
     fixture_checks={**UNDO.fixture_checks, "route_probes_verified": True},
     evidence=decklab_route_evidence, fixture_evidence=route_fixture_evidence,
 )

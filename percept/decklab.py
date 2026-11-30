@@ -20,7 +20,7 @@ WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 LAYOUTS = {
     "marwyn": ("native", "raised-undo", "row-undo"),
-    "undo-routes": ("native", "native-plus-raised"),
+    "undo-routes": ("native", "native-plus-raised", "native-plus-heading", "native-plus-row"),
     "status-contrast": ("muted-status", "strong-status"),
     "csv-guidance": ("native", "entry-guidance", "entry-field-together", "entry-wrap-restored"),
     "csv-template": ("entry-template-below", "entry-template-beside"),
@@ -86,6 +86,8 @@ def main():
                         help="leave Resume centered in an Apply-point fixture to test the placement check")
     parser.add_argument("--rendering", choices=RENDERINGS, default="default",
                         help="default text or 125%% root font size at the same viewport")
+    parser.add_argument("--viewport-width", type=int, choices=(375, 393), default=393,
+                        help="browser viewport width in CSS pixels (default: 393)")
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
@@ -121,9 +123,9 @@ def main():
         parser.error("The CSV template comparison requires a deterministic --policy profile")
     if args.task == "undo-routes" and (not args.policy or settings):
         parser.error("The Undo routes comparison requires a deterministic --policy profile")
-    if args.inert_secondary and (args.task != "undo-routes" or args.layout != "native-plus-raised"
+    if args.inert_secondary and (args.task != "undo-routes" or args.layout == "native"
                                  or args.broken_fixture):
-        parser.error("--inert-secondary requires undo-routes with the native-plus-raised layout")
+        parser.error("--inert-secondary requires undo-routes with a second Undo installed")
     if args.search_case and (args.task not in ("marwyn", "commander-entry") or args.policy != "reference"
                              or args.rendering != "default" or args.recovery_condition or settings
                              or args.broken_fixture or args.conformance):
@@ -235,6 +237,7 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_FIXTURE_LAYOUT"] = fixture_layout
         env["PERCEPT_INERT_SECONDARY"] = "1" if args.inert_secondary else "0"
         env["PERCEPT_RENDERING"] = args.rendering
+        env["PERCEPT_VIEWPORT_WIDTH"] = str(args.viewport_width)
         env["PERCEPT_TASK"] = args.task
         if args.task == "commander-pending":
             from .pending_schedules import CHECKPOINTS, SCHEDULES

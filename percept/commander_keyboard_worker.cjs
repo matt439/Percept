@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 
 const BUILD = 'Build from my cards';
 const FIELD = 'dialog[open] form[role=search] input[type=search]';
-const VIEWPORT = {width:393, height:852};
 
 async function instrument(page, variant, fieldLabels) {
   const path = '/percept-commander-keyboard.css';
@@ -242,7 +241,8 @@ async function pointerProof(page, original, editorState) {
     hits,recipients:actual,editor_unchanged:JSON.stringify(final)===JSON.stringify(original)};
 }
 
-async function qualify(review, helpers) {
+async function qualify(review, helpers, viewportWidth) {
+  const viewport = {width:viewportWidth, height:852};
   const report = review.report;
   const declared = process.env.PERCEPT_LAYOUT;
   const variant = process.env.PERCEPT_FIXTURE_LAYOUT;
@@ -254,7 +254,7 @@ async function qualify(review, helpers) {
   const disallowed = [];
   const telemetry = [];
   async function open(evidence) {
-    const context = await review.context({...VIEWPORT,coarse:false,theme:'light'});
+    const context = await review.context({...viewport,coarse:false,theme:'light'});
     const page = await context.newPage();
     review.observe(page,report.page_errors,report.http_errors);
     page.on('request', req => {
@@ -292,7 +292,7 @@ async function qualify(review, helpers) {
   }));
   const paint = live.episode.initial.focus_paint;
   report.rendering={name:'default',...rendering,focus_indicator:'solid inset 3px #112255 outline, offset -3px',
-    qualified:rendering.viewport.width===VIEWPORT.width && rendering.viewport.height===VIEWPORT.height
+    qualified:rendering.viewport.width===viewport.width && rendering.viewport.height===viewport.height
       && rendering.dpr===2 && rendering.root_font_css_px===16 && rendering.visual_scale===1
       && rendering.build_font_css_px>0 && paint.style==='solid' && paint.color==='rgb(17, 34, 85)'
       && paint.width==='3px' && paint.offset==='-3px'};

@@ -1,9 +1,41 @@
 import unittest
+from unittest.mock import patch
 
-from percept.draft_wrap import decision_findings, recommendation, status_words
+from percept.draft_wrap import decision_findings, qualified_route_preview, recommendation, status_words
 
 
 class DraftWrapEvidenceTests(unittest.TestCase):
+    def test_reflow_is_an_outcome_at_the_second_width_and_padding_is_still_required(self):
+        # This synthetic status folds after "98". The frozen treatment is identical.
+        def sample(points, padding):
+            words = [dict(text=text, x=x, y=y, width=20, height=24)
+                     for text, (x, y) in zip(("98", "open", "slots"), points)]
+            measured = dict(font="20px test", font_css_px=20, words=words,
+                            padding_inline_css_px=padding, padding_inline_end_css_px=padding,
+                            content_width_css_px=343 - 2 * padding)
+            scene = dict(width=375, height=852, dpr=2, text=[dict(source_node=5, words=[
+                dict(text=w["text"], source_index=i, box={k: w[k] for k in ("x", "y", "width", "height")})
+                for i, w in enumerate(words)])])
+            return measured, scene
+
+        before, original = sample([(140, 40), (170, 40), (200, 40)], 0)
+        after, capture = sample([(200, 40), (76, 70), (106, 70)], 60)
+        proof = dict(layout="after-open", original=before, actual=after, qualified=True)
+        summary = dict(draft_wrap={"preview": proof, "route-proof-native-preview": proof},
+                       treatment=dict(route_probes={"native": {}}))
+        files = {"draft-wrap-original.json": original, "preview.json": capture,
+                 "route-proof-native-preview.json": capture, "summary.json": summary}
+        with patch("percept.draft_wrap.read", side_effect=lambda directory, name: files[name]):
+            result = qualified_route_preview(".", 375)
+            self.assertEqual(["98", "open slots"], result["actual_lines"])
+            after["padding_inline_end_css_px"] = 0
+            with self.assertRaisesRegex(ValueError, "padding"):
+                qualified_route_preview(".", 375)
+            after["padding_inline_end_css_px"] = 60
+            original["width"] = capture["width"] = 393
+            with self.assertRaisesRegex(ValueError, "status lines"):
+                qualified_route_preview(".", 393)
+
     def test_word_geometry_must_match_three_consecutive_words_in_one_status(self):
         words = [dict(text=text, x=x, y=y, width=20, height=24)
                  for text, x, y in (("98", 223, 556), ("open", 252, 556), ("slots", 76, 586))]

@@ -1,15 +1,26 @@
 """Recheck the independent point-click probes for each installed recovery control."""
 
 from .core import Box
+from .decklab import LAYOUTS
 from .matrix import measured_box, shifted
+
+
+def _beside_anchor(layout, anchor, before, secondary):
+    label = {"native-plus-heading": "heading", "native-plus-row": "row"}[layout]
+    box, container = measured_box(anchor["box"]), measured_box(anchor["container"])
+    if (anchor["kind"] != label or anchor["gap"] != 8 or anchor["unobstructed"] is not True
+            or not box or not container or not container.fits(box) or not container.fits(secondary)):
+        return False
+    expected = Box(box.x + box.width + 8, box.centre()[1] - before.height / 2, before.width, before.height)
+    return shifted(expected, secondary, 0)
 
 
 def route_fixture_evidence(summary, directory):
     """An omitted candidate is intact only when its remaining native route was proven."""
     try:
         task, layout, proof = summary["task"], summary["layout"], summary["treatment"]
-        candidate = {"undo-routes": "native-plus-raised", "gallery-routes": "dual-restore"}[task]
-        if layout not in ("native", candidate) or proof["layout"] != layout:
+        layouts = {"undo-routes": LAYOUTS["undo-routes"], "gallery-routes": ("native", "dual-restore")}[task]
+        if layout not in layouts or proof["layout"] != layout:
             return False
         boxes = {name: measured_box(raw) for name, raw in summary["recovery_routes"]["boxes"].items()}
         probes = proof["route_probes"]
@@ -38,11 +49,14 @@ def route_fixture_evidence(summary, directory):
             if layout == "native":
                 return proof["qualified"] is True
             return proof["qualified"] is False and proof["reason"] == "requested-placement-absent"
-        if layout != candidate or proof["qualified"] is not True or not shifted(secondary, after, 0):
+        if (layout == "native" or proof["qualified"] is not True or not shifted(secondary, after, 0)
+                or boxes["native"].overlaps(secondary)):
             return False
+        if layout == "native-plus-raised":
+            return shifted(before, secondary, -300)
         if task == "undo-routes":
-            return shifted(before, secondary, -300) and not boxes["native"].overlaps(secondary)
+            return _beside_anchor(layout, proof["anchor"], before, secondary)
         expected = Box(.16 * viewport.width, .18 * viewport.height, before.width, before.height)
-        return shifted(expected, secondary, 0) and not boxes["native"].overlaps(secondary)
+        return shifted(expected, secondary, 0)
     except (ValueError, KeyError, TypeError, AttributeError):
         return False

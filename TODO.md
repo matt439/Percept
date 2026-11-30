@@ -4,11 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**Open design question.** Which secondary Undo placement would preserve the three enlarged recoveries and also reach the narrow top-to-bottom search? After Apply it had eleven looks left. Its last fixation was at y = 272.64 CSS px, above the tested secondary button at y = 444. The wrapped preview and four required searches are now available for a matched placement comparison. [Measured paths and replay](docs/DRAFT_LINE_READING.md#enlarged-undo-after-apply)
+**Open design question.** Can the default-text reader verify the count when the line ends with `98` and the next begins with `open slots`? At 375 CSS px even the full structured control saw both fragments and stopped before Apply. Qualify this reading in a controlled scene with a second count and an unrelated adjacent label, then repeat the ordinary preview before comparing Undo placements at that width. [Measured paths and reproduction](docs/UNDO_PLACEMENT.md)
 
 ## Completed
 
-Milestones 1–45 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+Milestones 1–50 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **46–50. Choose Undo across two phone widths.** At 393 px and default text, the heading and raised buttons preserved all four recoveries. Heading saved 13 looks on each search from the top. At 125% the raised button preserved three paths at 393 px and two at 375 px. At 375 px and default text, every policy ended before Apply. [Four-layout decision and offline brief](docs/UNDO_PLACEMENT.md)
 
 - **28. Compare Undo after the enlarged preview.** The line-following narrow reader verified the wrapped count and applied at step 30. The second Undo gained the reference top-to-bottom recovery, giving three of four required paths. The narrow top-to-bottom search missed both controls. At default text the second Undo again preserved all four paths. [Measurements, commands and replay](docs/DRAFT_LINE_READING.md)
 

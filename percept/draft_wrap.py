@@ -60,6 +60,56 @@ def status_words(capture, measurement):
     raise ValueError("The same visible status did not supply the measured words")
 
 
+def qualified_route_preview(directory, width, layout="after-open"):
+    """Read the enlarged preview and recheck its CSS and independent per-button captures."""
+    evidence = Path(directory) / SUITE
+    case = read(evidence, "summary.json")
+    proofs = case["draft_wrap"]
+    proof = proofs["preview"]
+    routes = case["treatment"]["route_probes"]
+    phases = {f"route-proof-{route}-preview" for route in routes}
+    if "native" not in routes or set(proofs) != {"preview", *phases}:
+        raise ValueError("Missing route preview measurements")
+    capture = read(evidence, "preview.json")
+    if any(proofs[phase] != proof or read(evidence, phase + ".json") != capture for phase in phases):
+        raise ValueError("A fresh Undo probe used a different preview")
+    before, after = proof["original"], proof["actual"]
+    original = read(evidence, "draft-wrap-original.json")
+    if any((scene["width"], scene["height"], scene["dpr"]) != (width, 852, 2)
+           for scene in (original, capture)):
+        raise ValueError("Preview viewport differs from the requested condition")
+    if (proof["qualified"] is not True or proof["layout"] != layout
+            or before["font_css_px"] != 20 or after["font_css_px"] != 20 or before["font"] != after["font"]
+            or [w["text"] for w in before["words"]] != [w["text"] for w in after["words"]]):
+        raise ValueError("Unqualified enlarged draft status or changed wording or font")
+    if layout == "after-open":
+        if not (after["padding_inline_css_px"] == after["padding_inline_end_css_px"] == 60
+                and 0 < after["content_width_css_px"] < before["content_width_css_px"]):
+            raise ValueError("The enlarged status did not receive the frozen three-em padding")
+    elif layout != "native" or before != after:
+        raise ValueError("Unexpected status layout or changed native geometry")
+
+    def lines(words):
+        groups = []
+        for word in words:
+            if not groups or abs(word["y"] - groups[-1][-1]["y"]) >= .5:
+                groups.append([])
+            groups[-1].append(word)
+        return [" ".join(word["text"] for word in group) for group in groups]
+
+    original_lines = lines(status_words(original, before))
+    phrase = status_words(capture, after)
+    actual_lines = lines(phrase)
+    if width == 393:
+        expected = ["98 open", "slots"] if layout == "after-open" else ["98 open slots"]
+        slots = phrase[-1]
+        first_on_line = next(w for w in after["words"] if abs(w["y"] - slots["y"]) < .5)
+        if (original_lines != ["98 open slots"] or actual_lines != expected
+                or layout == "after-open" and (first_on_line != slots or slots["x"] >= phrase[0]["x"])):
+            raise ValueError("The original width did not reproduce the qualified status lines")
+    return dict(original_lines=original_lines, actual_lines=actual_lines)
+
+
 def measure(directory, profile, search, wrap, code):
     evidence = directory / SUITE
     case, trace = read(evidence, "summary.json"), read(evidence, "policy-trace.json")

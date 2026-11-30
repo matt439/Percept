@@ -914,7 +914,7 @@ function csvHooks(review, page, treatment) {
   };
 }
 
-async function qualifyCsv(review) {
+async function qualifyCsv(review, viewportWidth) {
   const treatment = require('./csv_treatment.cjs');
   const report = review.report;
   report.task = process.env.PERCEPT_TASK;
@@ -930,7 +930,7 @@ async function qualifyCsv(review) {
     sha256:'a'.repeat(64),warnings:[],filters:{},spaces:[{id:'home',name:'Home'}]};
   let collectionReads = 0;
   review.select('matt');
-  const context = await review.context({width:393,height:900,coarse:true,theme:'light',acceptDownloads:false});
+  const context = await review.context({width:viewportWidth,height:900,coarse:true,theme:'light',acceptDownloads:false});
   const page = await context.newPage();
   await treatment.install(page,fixtureLayout);
   review.observe(page,report.page_errors,report.http_errors);
@@ -1025,11 +1025,13 @@ async function openMarwynPreview(page, build, capture, name, phase) {
 }
 
 async function qualify(review) {
+  const viewportWidth = Number(process.env.PERCEPT_VIEWPORT_WIDTH ?? 393);
+  assert([375, 393].includes(viewportWidth), 'Unsupported DeckLab viewport width');
   if (['commander-keyboard','commander-field'].includes(process.env.PERCEPT_TASK)) {
     return require('./commander_keyboard_worker.cjs').qualify(review,
-      {installDiscoveryFixture, editorState, snapshot, pressKey, editFocusedField, policyRun});
+      {installDiscoveryFixture, editorState, snapshot, pressKey, editFocusedField, policyRun}, viewportWidth);
   }
-  if (['csv-guidance', 'csv-template', 'csv-guidance-sheet'].includes(process.env.PERCEPT_TASK)) return qualifyCsv(review);
+  if (['csv-guidance', 'csv-template', 'csv-guidance-sheet'].includes(process.env.PERCEPT_TASK)) return qualifyCsv(review, viewportWidth);
   const task = process.env.PERCEPT_TASK;
   const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
   const correction = task === 'commander-correction';
@@ -1061,7 +1063,7 @@ async function qualify(review) {
   // DeckLab restores locally saved drafts on reload. The private oracle opens an
   // independently guarded context so an unfinished trial can retain its actual verdict.
   const openEditor = async (evidence, extraLeader) => {
-    const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
+    const context = await review.context({width:viewportWidth, height:852, coarse:true, theme:'light'});
     const page = await context.newPage();
     review.observe(page, report.page_errors, report.http_errors);
     if (searchPlacement && !entryComparison) await searchPlacement.install(page,fixtureLayout);
@@ -1110,6 +1112,8 @@ async function qualify(review) {
         assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);
       }
       const data = await snapshot(page, {entry:discovering});
+      assert.deepEqual([data.width, data.height, data.dpr], [viewportWidth, 852, 2],
+        'Editor capture differs from the requested viewport');
       if (phase === 'applied' || phase === 'layout-proof-applied') {
         const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
         report.undo_box = control?.bounds || null;
