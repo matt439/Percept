@@ -1,12 +1,12 @@
 """Compare three DeckLab Undo placements against explicitly required policy outcomes."""
 import argparse
 from collections import defaultdict
-from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .candidate_choice import evaluate_condition, provenance, verdict
 from .decklab_tasks import UNDO
 from .history_store import build_snapshot
 from .suite_report import replay_step_anchor
@@ -18,10 +18,6 @@ OUTCOMES = {"recovery": "Original editor restored", "undo-read": "Undo read afte
 SCENARIOS = {"raised-undo", "undo-recovery"}
 DEFAULT_REQUIREMENTS = ("default/reference/coverage", "default/narrow/coverage")
 PREREQUISITE_CHECKS = ("enlarged/narrow/coverage", "enlarged/narrow/top-to-bottom")
-
-
-def _digest(data):
-    return sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
 def _condition_key(condition):
@@ -41,14 +37,6 @@ def _requirements(requirements):
 
 def _milestone(row, label):
     return next(m for m in row["milestones"] if m["label"] == label)
-
-
-def _identity(row):
-    # Independently repeated natives must match their projection and evaluation,
-    # not just the resulting booleans. Paths and ordinals identify exports only.
-    return _digest({key: row[key] for key in ("history_inputs", "start_sha256", "original_box",
-                   "displacement_css_px", "evaluation_sha256", "milestones", "verified_success",
-                   "first_read_step", "first_read_looks", "steps")})
 
 
 def _result(row, replay, outcome):
@@ -85,49 +73,8 @@ def _pairs(sources):
             native, candidate = pair["baseline"], pair["candidate"]
             condition = "/".join(native[key] for key in ("rendering", "profile", "scan_strategy"))
             inputs = native["history_inputs"]
-            provenance = _digest(dict(application=snapshot["application_revision"], hashes=snapshot["input_sha256"],
-                                      source=inputs.get("application_source"), toolchain=inputs.get("toolchain")))
-            grouped[condition].append((native, candidate, provenance, replay))
+            grouped[condition].append((native, candidate, provenance(snapshot, inputs), replay))
     return grouped
-
-
-def _condition(condition, pairs, outcome):
-    issues, sources, native_ids = [], set(), set()
-    seen, layouts = {}, {}
-    links = []
-    for native, candidate, provenance, replay in pairs:
-        links.append(f'{replay}#pair-{native["ordinal"]}')
-        layout = candidate["layout"]
-        if (not native["comparable"] or not candidate["comparable"] or not native["history_inputs"]
-                or native["history_inputs"] != candidate["history_inputs"]):
-            issues.append(f"The native and {layout} pair lacks matching, qualified inputs.")
-            continue
-        sources.add(provenance)
-        native_ids.add(_identity(native))
-        for row in (native, candidate):
-            name = row["layout"]
-            signature = _identity(row)
-            if name in seen:
-                if seen[name] != signature and name != "native":
-                    issues.append(f"Repeated {name} measurements disagree.")
-                continue
-            seen[name] = signature
-            layouts[name] = _result(row, replay, outcome)
-    if len(sources) > 1:
-        issues.append("The paired comparisons use incompatible application, implementation or toolchain inputs.")
-    if len(native_ids) > 1:
-        issues.append("The repeated native baseline differs in measured inputs, geometry, projected steps or evaluation.")
-    missing = [layout for layout in LAYOUTS if layout not in seen]
-    if missing:
-        issues.append("Missing qualified evidence for " + ", ".join(missing) + ".")
-    if not issues:
-        baseline_looks = layouts["native"]["first_read_looks"]
-        for name in LAYOUTS[1:]:
-            count = layouts[name]["first_read_looks"]
-            layouts[name]["look_delta_from_native"] = (None if count is None or baseline_looks is None
-                                                      else count - baseline_looks)
-    return dict(condition=condition, issues=sorted(set(issues)), pair_links=sorted(set(links)),
-                layouts={} if issues else layouts), sources
 
 
 def decide(sources, requirements=DEFAULT_REQUIREMENTS, outcome="recovery"):
@@ -136,24 +83,22 @@ def decide(sources, requirements=DEFAULT_REQUIREMENTS, outcome="recovery"):
         raise ValueError(f"Unknown Undo outcome {outcome!r}")
     required = _requirements(requirements)
     grouped = _pairs(sources)
-    conditions, provenance = [], set()
+    conditions, required_sources = [], set()
+
+    def result(row, replay):
+        return _result(row, replay, outcome)
+
     for name in sorted(set(grouped) | set(required) | set(PREREQUISITE_CHECKS), key=_condition_key):
-        row, sources_used = _condition(name, grouped[name], outcome)
+        row, sources_used = evaluate_condition(name, grouped[name], baseline="native", layouts=LAYOUTS, result=result)
         row["required"] = name in required
         if row["required"]:
-            provenance.update(sources_used)
+            required_sources.update(sources_used)
         conditions.append(row)
     issues = []
-    if len(provenance) > 1:
+    if len(required_sources) > 1:
         issues.append("The required conditions span incompatible frozen inputs.")
     required_rows = [row for row in conditions if row["required"]]
-    missed = {layout: [row["condition"] for row in required_rows
-                       if not row["issues"] and not row["layouts"][layout]["met"]] for layout in LAYOUTS}
-    if issues or any(row["issues"] for row in required_rows):
-        status, selected = "inconclusive", []
-    else:
-        selected = [layout for layout in LAYOUTS if not missed[layout]]
-        status = "recommend" if len(selected) == 1 else "tie" if selected else "unmet"
+    status, selected, missed = verdict(required_rows, LAYOUTS, issues)
     return dict(version=1, status=status, selected=selected, outcome=outcome, requirements=required,
                 missed=missed, issues=issues, conditions=conditions)
 

@@ -1,6 +1,7 @@
 # Percept documentation
 
 - The [long-term roadmap](ROADMAP.md#next-release-sequence) leads from comparing layouts in an externally registered app to checking the chosen design across releases. [Current work](../TODO.md#now)
+- [Choosing a checklist layout across two tasks](VALIDATION.md#choosing-a-checklist-layout-across-two-tasks) records the three-design choice, the single-item edit, and how the decision reproduced after interrupting the eight-pair comparison. [Author the evidence](EXTERNAL_CITATIONS.md) · [Declare the choices](EXTERNAL_CHOICES.md) · [Resume a suite](SUITE_RESUME.md)
 - [Keeping context as the screen changes](VALIDATION.md#keeping-context-as-the-screen-changes) covers stale search results in DeckLab Commander, the return position in a long list and AuraDream's bin, and the placement of a correction on a two-field form. Each comparison includes a reproduction command and a standalone replay.
 - Six local decisions cover adding Restore at 640 pixels, wrapping the enlarged draft count, sizing the checklist button, placing image captions and the CSV template, and labelling the focused Commander field. [Measurements, reproduction commands and conditional Undo comparison](VALIDATION.md#recovery-and-finding-the-intended-action)
 - [Two routes to recovery](RECOVERY_ROUTES.md) compares keeping one control with adding a second Undo in DeckLab or a second Restore in AuraDream.

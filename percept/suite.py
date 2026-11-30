@@ -37,6 +37,14 @@ def print_catalog(adapter):
         print(f"  {task.layouts[task.baseline]} / {task.layouts[scenario.candidate]}")
         print(f"  {task.question}")
         print(f"  Renderings: {', '.join(task.renderings)}. Strategies: {', '.join(task.strategies)}.")
+    if adapter.choices:
+        print("\nDesign choices for saved comparisons (python -m percept.candidate_choice)")
+        for name, choice in adapter.choices.items():
+            print(f"  --choice {name}   {choice.title}")
+            for task in choice.tasks:
+                role = "Required" if task.task in choice.required_tasks else "Also reported"
+                scenarios = " ".join(f"--scenario {scenario}" for scenario in task.scenarios)
+                print(f"    {role} | {task.outcome} | {scenarios}")
 
 
 def main(argv=None):
@@ -47,22 +55,25 @@ def main(argv=None):
     add_selection(preview)
     run = commands.add_parser("run", help="execute comparisons and generate a portable replay")
     add_selection(run)
-    for command in (catalog, preview, run):
+    resume = commands.add_parser("resume", help="continue a frozen suite in a fresh directory")
+    resume.add_argument("previous", type=Path, help="directory containing the earlier frozen-inputs.json")
+    for command in (catalog, preview, run, resume):
         registration = command.add_mutually_exclusive_group()
-        registration.add_argument("--app", choices=APPLICATIONS, default=DEFAULT_APPLICATION,
-                                  help="choose the built-in application catalog (default: %(default)s)")
+        registration.add_argument("--app", choices=APPLICATIONS, default=None if command is resume else DEFAULT_APPLICATION,
+                                  help="choose the built-in application catalog")
         registration.add_argument("--adapter", type=Path, help="load a trusted local Python registration file")
-    checkout = run.add_mutually_exclusive_group(required=True)
-    checkout.add_argument("--source", type=Path, help="local application checkout containing the pinned source")
-    for app in APPLICATIONS:
-        checkout.add_argument(f"--{app}", type=Path, help=f"local {app} checkout containing the pinned source")
-    run.add_argument("--revision", help="full application commit for an adapter supporting revision comparisons")
-    run.add_argument("--max-looks", type=int, help="reduce the configured look limit for a budget control")
-    run.add_argument("--playwright", type=Path, help="installed playwright-core package for adapters using an external driver")
-    run.add_argument("--output", type=Path, required=True, help="fresh directory for measurements and replay")
-    run.add_argument("--fixture-python", default=sys.executable, help="Python with the selected fixture dependencies")
-    run.add_argument("--browser", help="path to a Chromium executable")
-    run.add_argument("--jobs", type=int, default=1, help="number of independent fixtures to run concurrently (default: 1)")
+    for command in (run, resume):
+        checkout = command.add_mutually_exclusive_group(required=True)
+        checkout.add_argument("--source", type=Path, help="local application checkout containing the pinned source")
+        for app in APPLICATIONS:
+            checkout.add_argument(f"--{app}", type=Path, help=f"local {app} checkout containing the pinned source")
+        command.add_argument("--revision", help="full application commit (must match the frozen revision on resume)")
+        command.add_argument("--max-looks", type=int, help="look limit (must match the frozen budget on resume)")
+        command.add_argument("--playwright", type=Path, help="installed playwright-core package for an external driver")
+        command.add_argument("--output", type=Path, required=True, help="fresh directory for measurements and replay")
+        command.add_argument("--fixture-python", default=sys.executable, help="Python with the selected fixture dependencies")
+        command.add_argument("--browser", help="path to a Chromium executable")
+        command.add_argument("--jobs", type=int, default=1, help="number of independent fixtures to run concurrently (default: 1)")
     replay = commands.add_parser("replay", help="rebuild the portable report from a saved matrix and its episodes")
     replay.add_argument("matrix", type=Path, help="path to matrix.json")
     replay.add_argument("--output", type=Path, required=True, help="fresh directory for the portable report")
@@ -75,15 +86,20 @@ def main(argv=None):
             options = {"adapter": load_registration(args.adapter)} if args.adapter else {}
             print(f"Open {write_report(args.matrix, args.output, **options)}")
             return 0
+        if args.command == "resume" and not args.app and not args.adapter:
+            from .suite_resume import load_frozen
+            args.app = load_frozen(args.previous)["application"]
         adapter = load_registration(args.adapter) if args.adapter else get_adapter(args.app)
         if args.command == "list":
             print_catalog(adapter)
             return 0
-        cases = selected_cases(args, adapter)
-        if not cases:
-            parser.error("No comparison supports the selected conditions")
-        noun = "pair" if len(cases) == 1 else "pairs"
-        print(f"{len(cases)} matched {noun}, {2 * len(cases)} fresh fixtures", flush=True)
+        cases = None
+        if args.command != "resume":
+            cases = selected_cases(args, adapter)
+            if not cases:
+                parser.error("No comparison supports the selected conditions")
+            noun = "pair" if len(cases) == 1 else "pairs"
+            print(f"{len(cases)} matched {noun}, {2 * len(cases)} fresh fixtures", flush=True)
         if args.command == "preview":
             for case in cases:
                 print(f"  {case.scenario.id}   {case.scenario.task.baseline} / {case.scenario.candidate}"
@@ -100,7 +116,8 @@ def main(argv=None):
         from .suite_report import write_report
         matrix = run_suite(args.output, checkout_path, cases, fixture_python=args.fixture_python,
                            browser=args.browser, jobs=args.jobs, adapter=adapter, revision=args.revision,
-                           max_looks=args.max_looks, playwright=args.playwright)
+                           max_looks=args.max_looks, playwright=args.playwright,
+                           resume_from=args.previous if args.command == "resume" else None)
         report = write_report(args.output / "matrix.json", args.output / "replay", adapter=adapter)
         print(f"Suite qualified: {matrix['qualified_suite']}. Open {report}")
         return 0 if matrix["qualified_suite"] else 1

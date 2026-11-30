@@ -18,11 +18,12 @@ from .matrix import measured_box, shifted
 from .recovery_evidence import recovery_evidence
 from .replay import _valid_steps
 from .suite_adapters import DEFAULT_APPLICATION, get_adapter
+from .suite_resume import SIDES, case_plan, finish_episode, frozen_cases, inventory, load_frozen, pair_directory
 
 
 def _role_patterns(adapter, recovery=False):
     projection = ("percept/core.py", "percept/browser_adapter.py", "contracts/*.schema.json", "contracts/personas/*.json")
-    shared = ("step_evidence.py", "suite_matrix.py", "suite_types.py", "suite_tasks.py", "suite_adapters.py", "suite.py",
+    shared = ("step_evidence.py", "suite_matrix.py", "suite_resume.py", "suite_types.py", "suite_tasks.py", "suite_adapters.py", "suite.py",
               "matrix.py", "replay.py", "benchmark.py")
 
     def source_files(names):
@@ -70,6 +71,19 @@ def input_hashes(adapter=None, *, recovery=False):
 
 def _digest(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
+
+
+def _role_versions(adapter, inputs, recovery):
+    patterns = _role_patterns(adapter, recovery)
+    if adapter.id == "decklab" and "percept/csv_template_evidence.py" not in inputs:
+        # Before the CSV template comparison, this script belonged only to the
+        # fixture. Reconstruct that release's roles from its frozen file set.
+        patterns["evaluator_version"] = tuple(
+            p for p in patterns["evaluator_version"] if p != "percept/csv_treatment.cjs"
+        )
+    return {role: _digest({path: digest for path, digest in inputs.items()
+                          if any(fnmatchcase(path, pattern) for pattern in group)})
+            for role, group in patterns.items()}
 
 
 def _read(path):
@@ -251,9 +265,7 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
             raise ValueError("The fixture ran an undeclared recovery condition")
         if input_sha256 is not None and toolchain is not None:
             persona = _persona(spec.profile, max_looks)
-            roles = {role: _digest({path: digest for path, digest in input_sha256.items()
-                                    if any(fnmatchcase(path, pattern) for pattern in patterns)})
-                     for role, patterns in _role_patterns(adapter, spec.recovery_condition is not None).items()}
+            roles = _role_versions(adapter, input_sha256, spec.recovery_condition is not None)
             row["history_inputs"] = dict(
                 version=1, application_revision=envelope["source"]["pinned_archive_commit"],
                 application_source=envelope["source"]["digest"], **roles,
@@ -357,14 +369,27 @@ def _toolchain(fixture_python):
                 node=runtime(["node", "--version"]), jsonschema=version("jsonschema"))
 
 
-def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=None, jobs=1,
-              application=DEFAULT_APPLICATION, revision=None, max_looks=None, playwright=None, adapter=None):
+def run_suite(output, decklab, cases=None, *, fixture_python=sys.executable, browser=None, jobs=1,
+              application=DEFAULT_APPLICATION, revision=None, max_looks=None, playwright=None, adapter=None,
+              resume_from=None):
     # The second parameter retains its original keyword for existing Python callers.
     output, checkout = Path(output).absolute(), Path(decklab).resolve()
-    adapter = adapter or get_adapter(application)
+    previous = Path(resume_from).resolve(strict=True) if resume_from is not None else None
+    prior = load_frozen(previous) if previous is not None else None
+    adapter = adapter or get_adapter(prior["application"] if prior else application)
+    if prior is not None:
+        if output.resolve().is_relative_to(previous):
+            raise ValueError("Choose a new output outside the previous suite directory")
+        if revision is not None and prior.get("application_revision") != revision:
+            raise ValueError("The requested revision differs from the frozen suite")
+        if max_looks is not None and prior.get("max_looks") != max_looks:
+            raise ValueError("The requested look budget differs from the frozen suite")
+        revision, max_looks = prior["application_revision"], prior["max_looks"]
+        if cases is None:
+            cases = frozen_cases(prior, adapter)
     revision = adapter.pin if revision is None else revision
     adapter.validate(revision, max_looks, playwright)
-    cases = tuple(cases)
+    cases = tuple(cases or ())
     if not cases or type(jobs) is not int or jobs < 1:
         raise ValueError("Select at least one comparison and a positive number of jobs")
     for spec in cases:
@@ -378,36 +403,62 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
     recovery = any(spec.recovery_condition is not None for spec in cases)
     inputs = input_hashes(adapter, recovery=recovery)
     toolchain = _toolchain(fixture_python)
-    output.mkdir(exist_ok=False, parents=True)
-    plan = [dict(scenario=c.scenario.id, task=c.task.id, baseline=c.task.baseline, candidate=c.candidate,
-                 profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control,
-                 **({"route_priority": c.scenario.route_priority} if c.scenario.route_priority else {}),
-                 **({"control_for": c.scenario.control_for} if c.scenario.control_for else {}),
-                 **({"recovery_condition": c.recovery_condition} if c.recovery_condition else {}))
-            for c in cases]
     manifest = dict(version=2, application=adapter.id, application_revision=revision, input_sha256=inputs,
                     toolchain=toolchain, max_looks=max_looks)
-    save(output / "frozen-inputs.json", dict(**manifest, pairs=plan))
+    launch = {key: str(Path(value).resolve()) if value is not None else None for key, value in
+              (("fixture_python", fixture_python), ("browser", browser), ("playwright", playwright))}
+    frozen = dict(**manifest, pairs=[case_plan(c) for c in cases], launcher_sha256=_digest(launch))
+    if prior is not None and _digest(prior) != _digest(frozen):
+        raise ValueError("The frozen application, conditions, implementation, launcher or toolchain differs. "
+                         "Start a fresh suite for changed inputs.")
+    output.mkdir(exist_ok=False, parents=True)
+    save(output / "frozen-inputs.json", frozen)
+    frozen_sha256 = _digest(frozen)
+
+    def read(path, relative, spec, side, status):
+        layout = spec.task.baseline if side == "baseline" else spec.candidate
+        return read_episode(path, relative, spec, layout, status, adapter=adapter, revision=revision,
+                            max_looks=max_looks, input_sha256=inputs, toolchain=toolchain)
+
+    episodes = inventory(previous, output, cases, frozen_sha256, read) if previous is not None else {}
 
     def measure(item):
         number, side = item
         spec = cases[number]
         layout = spec.task.baseline if side == "baseline" else spec.candidate
-        condition_suffix = f"-{spec.recovery_condition}" if spec.recovery_condition else ""
-        relative = f"pair-{number+1:03}-{spec.scenario.id}{condition_suffix}/{side}"
+        relative = f"{pair_directory(number, spec)}/{side}"
         destination = output / relative
         cmd = adapter.command(checkout, destination, spec, layout, fixture_python=fixture_python, browser=browser,
                               revision=revision, max_looks=max_looks, playwright=playwright,
                               omit_placement=(spec.control == "broken" and side == "candidate"))
         status = subprocess.run(cmd, cwd=ROOT, check=False).returncode
-        return read_episode(destination, relative, spec, layout, status, adapter=adapter, revision=revision,
-                            max_looks=max_looks, input_sha256=inputs, toolchain=toolchain)
+        row = read(destination, relative, spec, side, status)
+        if inputs == input_hashes(adapter, recovery=recovery) and toolchain == _toolchain(fixture_python):
+            finish_episode(destination, relative, status, frozen_sha256)
+        return item, row
 
-    work = [(number, side) for number in range(len(cases)) for side in ("baseline", "candidate")]
-    with ThreadPoolExecutor(max_workers=jobs) as executor:
-        episodes = list(executor.map(measure, work))
+    work = [(number, side) for number in range(len(cases)) for side in SIDES if (number, side) not in episodes]
+    if previous is not None:
+        print(f"Reused {len(episodes) // 2} complete pairs. Running {len(work)} fresh fixtures.", flush=True)
+    if jobs == 1:
+        episodes.update(map(measure, work))
+    else:
+        executor = ThreadPoolExecutor(max_workers=jobs)
+        try:
+            episodes.update(executor.map(measure, work))
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
     stable = inputs == input_hashes(adapter, recovery=recovery) and toolchain == _toolchain(fixture_python)
-    pairs = [compare(spec, episodes[i * 2], episodes[i * 2 + 1], stable) for i, spec in enumerate(cases)]
+    if previous is not None and len(work) < len(episodes):
+        # A browser or fixture dependency can update in place between runs.
+        # Compare the actual runtimes from the old and new fixtures before
+        # claiming they belong to the same experiment.
+        measured_tools = {_digest(row["history_inputs"]["toolchain"]) for row in episodes.values()
+                          if row["history_inputs"] is not None}
+        if len(measured_tools) > 1:
+            print("The measured browser, Playwright or fixture dependencies differ across resumed pairs.", flush=True)
+            stable = False
+    pairs = [compare(spec, episodes[i, "baseline"], episodes[i, "candidate"], stable) for i, spec in enumerate(cases)]
     qualified = all(pair["control_expectation_met"] if pair["control"] else pair["comparable"] for pair in pairs)
     report = dict(kind="percept-suite", **manifest,
                   unchanged_inputs=stable, qualified_suite=qualified, pairs=pairs)

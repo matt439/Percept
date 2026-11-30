@@ -2,6 +2,8 @@ from copy import deepcopy
 import unittest
 
 from percept.design_choice import decide
+from percept.suite_adapters import get_adapter
+from percept.suite_matrix import _digest, _role_versions
 
 
 OUTWARD = "default/reference/coverage"
@@ -54,11 +56,22 @@ class DesignChoiceTests(unittest.TestCase):
         self.assertEqual("unmet", both["status"])
         self.assertEqual({"native": [TOP], "raised-undo": [OUTWARD], "row-undo": [OUTWARD, TOP]}, both["missed"])
         reverse = self.result(list(reversed(self.rows)), TOP, OUTWARD)
-        for key in ("requirements", "status", "selected", "missed"):
-            self.assertEqual(both[key], reverse[key])
+        self.assertEqual(both, reverse)
         tied = self.result(self.rows, OUTWARD, TOP, outcome="apply")
         self.assertEqual("tie", tied["status"])
         self.assertEqual(3, len(tied["selected"]))
+
+    def test_csv_treatment_evaluator_membership_follows_the_frozen_release(self):
+        adapter = get_adapter("decklab")
+        treatment = {"percept/csv_treatment.cjs": "a" * 64}
+        worker = {"percept/decklab_worker.cjs": "b" * 64}
+        template = {"percept/csv_template_evidence.py": "c" * 64}
+        old = _role_versions(adapter, {**treatment, **worker}, False)
+        new = _role_versions(adapter, {**treatment, **worker, **template}, False)
+        self.assertEqual(_digest({**treatment, **worker}), old["fixture_version"])
+        self.assertEqual(old["fixture_version"], new["fixture_version"])
+        self.assertEqual(_digest(worker), old["evaluator_version"])
+        self.assertEqual(_digest({**treatment, **worker, **template}), new["evaluator_version"])
 
     def test_missing_condition_cannot_support_a_three_way_decision(self):
         result = self.result(self.rows[:-2], OUTWARD, TOP)
@@ -74,9 +87,18 @@ class DesignChoiceTests(unittest.TestCase):
             with self.subTest(field=field):
                 rows = deepcopy(self.rows)
                 rows[2][field] = "different"
+                if field == "start_sha256":
+                    rows[3][field] = "different"
                 result = self.result(rows, OUTWARD)
                 self.assertEqual("inconclusive", result["status"])
                 self.assertIn("native baseline differs", str(result["conditions"]))
+
+    def test_candidate_started_in_a_different_state(self):
+        self.rows[1]["start_sha256"] = "changed seed"
+        result = self.result(self.rows, OUTWARD)
+        self.assertEqual("inconclusive", result["status"])
+        required = next(row for row in result["conditions"] if row["required"])
+        self.assertIn("lacks matching, qualified inputs", " ".join(required["issues"]))
 
     def test_frozen_provenance_is_required_within_and_across_paths(self):
         for split in (2, 4):

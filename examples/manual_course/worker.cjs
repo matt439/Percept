@@ -10,6 +10,7 @@ const {setTimeout: delay} = require('node:timers/promises');
 const env = process.env;
 const {capture: capturePage, settle, measureRendering} = require(path.join(env.PERCEPT_ROOT, 'percept/auradream_capture.cjs'));
 const {chromium} = require(env.PERCEPT_PLAYWRIGHT);
+const selective = require('./selective.cjs');
 const origin = 'http://manual-course.test';
 const target = '#clearChecks';
 const viewport = {width: 960, height: 720};
@@ -21,20 +22,26 @@ const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const save = (name, value) => fs.writeFileSync(path.join(env.PERCEPT_OUTPUT, name),
   JSON.stringify(value, null, 2) + '\n', {flag: 'wx'});
 
-async function capture(page) {
-  const scene = await capturePage(page, target);
-  const additional = await page.evaluate(() => {
+async function capture(page, readingTarget = target) {
+  const scene = await capturePage(page, readingTarget);
+  // Both goals in the three-design comparison expose the same native label controls.
+  const includeItems = ['clear-design', 'untick-design'].includes(env.PERCEPT_TASK);
+  const additional = await page.evaluate(includeItems => {
     const visible = [];
-    for (const el of document.querySelectorAll('a[href],input[type="checkbox"]')) {
+    const controls = 'a[href],input[type="checkbox"]' + (includeItems ? ',.checks label .what' : '');
+    for (const el of document.querySelectorAll(controls)) {
       const {x, y, width, height} = el.getBoundingClientRect();
       if (width > 0 && height > 0 && x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight
           && el.checkVisibility({opacityProperty:true, visibilityProperty:true})
           && el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) {
-        visible.push({bounds:{x, y, width, height}, disabled:el.disabled === true});
+        const control = {bounds:{x, y, width, height}, disabled:el.disabled === true};
+        // A visible checkbox changing its checkmark is an observable input effect.
+        if (includeItems && el.matches('input[type="checkbox"]')) control.checked = el.checked;
+        visible.push(control);
       }
     }
     return visible;
-  });
+  }, includeItems);
   scene.controls.push(...additional);
   return scene;
 }
@@ -162,7 +169,10 @@ async function interruptCheckpoint(browser) {
 
 async function runPolicy(page, report) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY || 'coverage';
-  const args = [path.join(__dirname, 'policy.py'), '--profile', profile, '--scan-strategy', strategy];
+  const edit = report.task === 'untick-design';
+  const readingTarget = edit ? selective.target : target;
+  const script = edit ? 'selective_policy.py' : 'policy.py';
+  const args = [path.join(__dirname, script), '--profile', profile, '--scan-strategy', strategy];
   if (env.PERCEPT_CONFORMANCE === '1') args.push('--conformance');
   const policyEnv = {PYTHONPATH:env.PERCEPT_ROOT, PYTHONUTF8:'1', PYTHONDONTWRITEBYTECODE:'1'};
   for (const key of ['PATH', 'SystemRoot', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'LOCALAPPDATA']) {
@@ -190,11 +200,22 @@ async function runPolicy(page, report) {
         break;
       }
       if (req.operation === 'capture') {
-        current = await capture(page);
+        current = await capture(page, readingTarget);
+        if (edit && !report.selective.positions.length) {
+          report.selective.positions.push(await selective.position(page, 0));
+        }
         reply(current);
         continue;
       }
       if (req.operation === 'evaluate') {
+        if (edit) {
+          const result = await selective.evaluate(page, state, report.input_witnesses.item_unticked,
+            req.claimed_complete === true);
+          report.selective.after = result.after;
+          report.selective.reloaded = result.reloaded;
+          reply(result.evaluation);
+          continue;
+        }
         const after = await state(page);
         const checks = {checklist_cleared:!!report.input_witnesses.checklist_cleared &&
           after.total === seededState.total && equal(after.checked, []),
@@ -205,7 +226,7 @@ async function runPolicy(page, report) {
       assert(['click', 'scroll'].includes(req.operation));
       const {x, y} = req;
       assert(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < viewport.width && y < viewport.height);
-      const fresh = await capture(page);
+      const fresh = await capture(page, readingTarget);
       if (!equal(current, fresh)) {
         current = fresh;
         reply({accepted:false, changed:false, moved:false, scene:current});
@@ -213,11 +234,15 @@ async function runPolicy(page, report) {
       }
       let moved = false;
       if (req.operation === 'click') {
-        const click = {x, y, recipient:await recipient(page, req), pointer_index:++pointerIndex};
+        const hit = edit ? await selective.hit(page, req) : {x, y, recipient:await recipient(page, req)};
+        const click = {...hit, pointer_index:++pointerIndex};
         const start = await state(page);
         await page.mouse.click(x, y);
         await settle(page);
-        if (click.recipient === 'clearChecks' && equal(start, seededState) && equal(await state(page), clearedState)) {
+        const after = await state(page);
+        if (edit && selective.edited(start, click, after)) {
+          report.input_witnesses.item_unticked = click;
+        } else if (click.recipient === 'clearChecks' && equal(start, seededState) && equal(after, clearedState)) {
           report.input_witnesses.checklist_cleared = click;
         }
       } else {
@@ -228,8 +253,11 @@ async function runPolicy(page, report) {
         await page.mouse.wheel(req.dx, req.dy);
         await settle(page);
         moved = !equal(start, await offset());
+        if (edit && moved) {
+          report.selective.positions.push(await selective.position(page, report.selective.positions.length));
+        }
       }
-      const next = await capture(page);
+      const next = await capture(page, readingTarget);
       reply({accepted:true, changed:!equal(current, next), moved, scene:next});
       current = next;
     }
@@ -292,6 +320,21 @@ async function main() {
     report.milestones.ordinary_clear_verified = checklist.probe_click.recipient === 'clearChecks'
       && equal(checklist.probe_after, clearedState);
     assert(report.milestones.ordinary_clear_verified);
+    if (task === 'untick-design') {
+      report.selective = {positions:[]};
+      report.input_witnesses.item_unticked = null;
+      for (const [name, id] of [['right', 'radio'], ['wrong', 'shoes']]) {
+        await reset(page);
+        assert.deepEqual(await place(page, layout, broken, original), placement);
+        report.selective[name] = await selective.probe(page, id, state, settle);
+      }
+      report.milestones.ordinary_item_verified = report.selective.right.evaluation.verified_success;
+      const wrong = report.selective.wrong;
+      const wrongState = {checked:['radio'], stored:['radio'], count:'1 OF 13 TICKED', total:13};
+      report.milestones.wrong_item_rejected = !wrong.evaluation.verified_success
+        && equal(wrong.after, wrongState) && equal(wrong.reloaded, wrongState);
+      assert(report.milestones.ordinary_item_verified && report.milestones.wrong_item_rejected);
+    }
     await reset(page);
     assert.deepEqual(await capture(page), start, 'Probe did not restore pre-treatment scene');
     assert.deepEqual(await place(page, layout, broken, original), placement);

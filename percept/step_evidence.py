@@ -4,7 +4,7 @@ import re
 
 def _accepted(step, kind):
     view, action, receipt = (step[key] for key in ("view", "action", "receipt"))
-    return (action.get("type") == kind and receipt.get("status") == "applied"
+    return (isinstance(action, dict) and action.get("type") == kind and receipt.get("status") == "applied"
             and action.get("action_id") is not None and action["action_id"] == receipt.get("action_id")
             and view["view_id"] == action.get("view_id") == receipt.get("view_id"))
 

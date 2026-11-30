@@ -16,14 +16,14 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-**Start with milestone 38**, shared public evidence for the external checklist and form tasks. Milestones 26–27 and 29–37 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 38–45 are open. [Recovery and finding the intended action](VALIDATION.md#recovery-and-finding-the-intended-action) · [Keeping context as the screen changes](VALIDATION.md#keeping-context-as-the-screen-changes)
+**Start with milestone 42**, selecting required release paths from a saved baseline. Milestones 26–27 and 29–41 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 42–45 are open. [Choosing a checklist layout across two tasks](VALIDATION.md#choosing-a-checklist-layout-across-two-tasks)
 
 | Stage | Milestones | Decision or deliverable |
 | --- | --- | --- |
 | [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–27 complete, 28 conditional | The extra Restore helped at 640 pixels and default text. Wrapping the enlarged draft count left the narrow policy short of Apply. |
 | [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 complete | The comparisons established the checklist type size, where to put the CSV button at each text size, and where to label the Commander field. The gallery caption choice remains open across image orders. |
 | [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 complete | Clearing cached rows preserved the intended selection. List return depended on the search and image order. Inline corrections were read sooner. |
-| [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 | Author evidence outside Percept, compare three designs, recover an interrupted suite and account for a neighbouring task. |
+| [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 complete | The larger native Clear preserved both checklist tasks. Resuming an interrupted comparison reproduced the same decisions and cited steps. |
 | [Follow a decision through release](#follow-a-decision-through-release) | 42–45 | Declare a required path and its discovery cost, locate a regression across revisions and reproduce a decision in the app's own source. |
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
@@ -95,6 +95,8 @@ Apply 35 to a disposable bin long enough to scroll. The task is to inspect Harbo
 Add a local two-field form to the external examples. Seed one valid edit and one invalid value. Compare showing the same correction text above the form or beside the invalid field. Hold focus, validation timing and the valid value fixed. From an ordinary rejected submission, require the policy to acquire the reason, edit only the intended field and submit the correct pair. Independently check the saved values after a reload. A wrong-field edit and a false completion claim must fail. Swap which field fails in a held-back case and report which placement preserves the valid edit in both cases. [External task authoring](EXTERNAL_APP.md) · [Focused editing precedent](VALIDATION.md#correcting-a-commander-search)
 
 ### Help another developer compare designs
+
+The course comparison selected the 12-pixel native Clear for reset alone and for reset plus a selective edit. Eight matched pairs, independently checked state changes and two relocated briefs support those decisions. [Results, interruption checks and reproduction commands](VALIDATION.md#choosing-a-checklist-layout-across-two-tasks)
 
 #### 38. Let an external task cite a reading and the action it caused
 

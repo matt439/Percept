@@ -3,7 +3,7 @@
 from percept.core import Box
 from percept.navigation_benchmark import passive_reading_check
 from percept.replay import _valid_steps
-from percept.step_evidence import _looks_before
+from percept.task_evidence import control_path, paid_looks_before, projected_reading
 
 STORED = {"bay": "B1", "zone": "Z1"}
 DRAFTS = {"bay": {"bay": "B", "zone": "Z9"}, "zone": {"bay": "B3", "zone": "Z"}}
@@ -69,11 +69,6 @@ def fixture_qualified(record, layout, invalid):
             and _reloaded(probe["reloaded"], expected))
 
 
-def _regions(step, text):
-    return [region for region in step["view"]["observed_regions"]
-            if text in (region["observed_text_chunks"] or ())]
-
-
 def _native_steps(events, trace, geometry):
     """Bind actual event order, point, receiver and payload to admitted input in the trace."""
     index = 0
@@ -89,11 +84,12 @@ def _native_steps(events, trace, geometry):
             event = events[index]
             point, target = action["point_css_px"], event["target"]
             regions = [r for r in view["observed_regions"] if r["ref"] == action.get("perceived_ref")]
-            if (event["type"] != "click" or target not in geometry or len(regions) != 1
+            if (action.get("operation") != "click" or event["type"] != "click"
+                    or target not in geometry or len(regions) != 1
                     or not Box(**regions[0]["bounds_css_px"]).contains(**point)
                     or not Box(**geometry[target]).contains(**point)
                     or any(abs(event[key] - point[key]) >= 1 for key in ("x", "y"))
-                    or (target == "save" and regions[0] not in _regions(step, "Save"))):
+                    or (target == "save" and "Save" not in (regions[0]["observed_text_chunks"] or ()))):
                 raise ValueError("The projected point or control differs from the form's actual click")
             clicks[index] = number
             index += 1
@@ -122,6 +118,21 @@ def _native_steps(events, trace, geometry):
     return clicks, edits
 
 
+def _save_path(trace, events, clicks, geometry, submit, *, after, persisted):
+    """Use the native submission's click and independently reloaded values."""
+    witness = None
+    if persisted:
+        index = submit["event_index"]
+        event = events[index]
+        # Native MouseEvent coordinates can be integral. _native_steps already
+        # matched this event to the dispatched fractional point and recipient.
+        point = trace[clicks[index] - 1]["action"]["point_css_px"]
+        witness = dict(pointer_index=sum(e["type"] == "click" for e in events[:index + 1]),
+                       **point, recipient=event["target"])
+    return control_path(trace, bounds=Box(**geometry["save"]), label="Save", recipient="save",
+                        changed=persisted, witness=witness, after=after)
+
+
 def evaluate(record, trace, invalid, layout, profile, control):
     if not trace or not _valid_steps(trace) or any(not step["action"] for step in trace):
         raise ValueError("Incomplete form correction trace")
@@ -134,13 +145,11 @@ def evaluate(record, trace, invalid, layout, profile, control):
     submits_at = [clicks[i] for i in save_clicks]
     rejected = bool(submits and _rejection(submits[0], invalid)
                     and _placement(submits[0]["geometry"], layout, invalid))
-    reason_read = None
+    reason = None
     if rejected:
-        actual_box = Box(**submits[0]["geometry"]["message"])
-        reason_read = next((i for i, step in enumerate(trace, 1) if i > submits_at[0]
-                            and any(r["perceived_affordance"] == "text_block"
-                                    and Box(**r["bounds_css_px"]).overlaps(actual_box)
-                                    for r in _regions(step, _reason(invalid)))), None)
+        reason = projected_reading(trace, bounds=Box(**submits[0]["geometry"]["message"]),
+                                   label=_reason(invalid), after=submits_at[0], affordance="text_block")
+    reason_read = reason.step if reason else None
     expected = expected_values(invalid)
     accepted = (len(submits) == 2 and submits[-1]["accepted"] is True
                 and submits[-1]["values"] == submits[-1]["stored"] == expected)
@@ -148,7 +157,11 @@ def evaluate(record, trace, invalid, layout, profile, control):
                   and edits[0][1:] == (invalid, REPLACEMENTS[invalid])
                   and len(submits_at) == 2 and reason_read <= edits[0][0] < submits_at[1])
     saved = _reloaded(restored, expected)
-    success = bool(rejected and accepted and good_edits and saved)
+    save_path = _save_path(trace, final["events"], clicks, initial["geometry"], submits[-1] if submits else None,
+                           after=edits[-1][0] if edits else len(trace), persisted=accepted and saved)
+    if save_path.action_step is not None and save_path.action_step != submits_at[-1]:
+        raise ValueError("The admitted Save action differs from the persisted submission")
+    success = bool(rejected and good_edits and save_path.action_step is not None)
     stop = trace[-1]["action"]
     claimed = stop.get("report_status") == "complete"
     intact = final["values"] == final["stored"] == expected if success else final["stored"] == STORED
@@ -166,7 +179,9 @@ def evaluate(record, trace, invalid, layout, profile, control):
         checked = checked and claimed == success and not any(e[1] != invalid for e in edits)
     return dict(qualified=fixture_qualified(record, layout, invalid), checked=bool(checked),
                 verified_success=success, claimed_complete=claimed, rejected=rejected, saved=saved,
-                look_count=_looks_before(trace, len(trace) + 1),
-                looks_to_reason=_looks_before(trace, reason_read) if reason_read else None,
+                look_count=paid_looks_before(trace, len(trace) + 1),
+                looks_to_reason=reason.looks if reason else None,
                 submit_steps=submits_at, reason_step=reason_read, edits=[list(edit) for edit in edits],
+                save_read_step=save_path.reading.step if save_path.reading else None,
+                save_action_step=save_path.action_step,
                 final_step=len(trace))

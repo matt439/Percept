@@ -28,6 +28,8 @@ python -m percept.design_choice $matrix @outward @downward --outcome recovery --
 
 Open each output's `index.html` and follow a step link to inspect what the policy read, the action it proposed and its receipt. Keep the report directory together when moving it. `decision.json` records the selected designs, requirements and status for a program reading the same results.
 
+The DeckLab command uses the same comparison rules as externally registered candidates. For each required path, both alternatives must have a qualified pair against native Undo. The two native episodes must agree on their frozen inputs, starting state, geometry, projected steps and independently evaluated outcome. DeckLab supplies the meaning of Apply, Undo reading and recovery, along with their replay citations.
+
 ## Qualification on 30 November 2026
 
 The saved v2 suite at `artifacts/decklab-portability-release` contains 24 qualified Undo pairs across two renderings, three profiles and two search strategies, with one native comparison per candidate. Its 48 fixtures produced 25 independently verified recoveries. The source commit was `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f` and the frozen manifest SHA-256 was `8af872a9cfde3c9d38249241bfea43e27ee792fd966da6671b7abfe91ce0fa9b`. [Source suite and browser measurements](VALIDATION.md#decklab-after-the-port)
@@ -57,3 +59,15 @@ The demonstration extracts complete episode directories and their matching froze
 | Incompatible native evidence | Replacing that pair with a separately qualified raised comparison from the earlier suite also makes the decision inconclusive. The matching native outcome alone cannot establish identical experiment inputs. |
 
 **Offline replay.** Each of the five report directories was copied to a new location and opened in offline Chrome at a 390 CSS-pixel viewport. All 20,161 links across the 16 HTML files resolved locally. All 494 cited views, actions and receipts matched their original policy-trace steps. A citation clicked from each brief opened its visible replay step, and Chrome made zero HTTP requests.
+
+## Reproducing DeckLab decisions with the shared candidate comparison
+
+Running the demonstration above with the shared comparison produced six reports in `artifacts/m39-decklab-controls-02`. All 21 files across the five previously recorded cases matched the archived briefs, decisions and replays byte-for-byte. The additional `apply-tie` report uses the same evidence and requires **Temporary draft applied** on both default-text searches in both constrained profiles. Native, raised and row-adjacent Undo all meet that requirement. Requiring recovery instead produces the outward-only and both-search outcomes above.
+
+Each report was copied to a new directory and opened in offline Chrome at a 390 CSS-pixel viewport. All 24,216 links across 19 pages resolved. All 578 citations matched a measured milestone or the final step, and all 7,428 displayed views, actions and receipts matched their source traces. Chrome opened a cited step directly from each brief and issued zero HTTP requests. The comparison reused the existing browser episodes.
+
+The older DeckLab suites predate the CSV template experiment. Their frozen inputs identify the release where `csv_treatment.cjs` belonged only to the fixture. Newer suites also use it in their evaluator. The following command reproduced the 16-pair CSV template report byte-for-byte with its newer evaluator fingerprint.
+
+```powershell
+python -m percept.suite replay artifacts/csv-template-qualified01/matrix.json --output artifacts/m39-decklab-csv-replay-01
+```

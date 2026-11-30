@@ -47,7 +47,7 @@ def inputs():
     files = {name: PACKAGE / name for name in ("form.html", "worker.cjs", "compare.py", "policy.py", "evidence.py")}
     for name in ("benchmark_io.py", "benchmark_worker.cjs", "benchmark_report.py", "suite_viewer.html",
                  "core.py", "demo.py", "browser_policy.py", "browser_adapter.py", "focused_edit.py",
-                 "navigation_benchmark.py", "step_evidence.py", "replay.py", "decklab_worker.cjs"):
+                 "navigation_benchmark.py", "task_evidence.py", "step_evidence.py", "replay.py", "decklab_worker.cjs"):
         files["percept/" + name] = ROOT / "percept" / name
     for pattern in ("contracts/*.schema.json", "contracts/personas/*.json"):
         for path in ROOT.glob(pattern):
@@ -93,6 +93,7 @@ def collect(manifest, witness, traces):
     if manifest["plan"] != plan() or set(witness["cases"]) != CASES.keys() or set(traces) != CASES.keys():
         raise ValueError("The measured form conditions differ from the declared comparison")
     rows, findings = {}, []
+    report_save_path = "percept/task_evidence.py" in manifest["input_sha256"]
     for name, (profile, invalid, layout, probe) in CASES.items():
         row = evaluate(witness["cases"][name], traces[name], invalid, layout, profile, probe)
         rows[name] = row
@@ -107,11 +108,17 @@ def collect(manifest, witness, traces):
                  f"The complete field name and replacement appeared together after {row['looks_to_reason']} paid looks.")
         for step, target, value in row["edits"]:
             cite(step, f"Edited {target.title()}", f"The focused field received {value} as native input.")
+        if report_save_path and row["save_read_step"]:
+            cite(row["save_read_step"], "Read Save after editing",
+                 "The complete label appeared on the measured Save button after the field edit.")
         persisted = reload_finding(witness["cases"][name]["reloaded"])
         if row["verified_success"]:
-            cite(row["submit_steps"][-1], "Corrected pair saved", persisted)
+            cite(row["save_action_step"], "Corrected pair saved", persisted)
         else:
             cite(row["final_step"], "No verified save" if row["checked"] else "Evidence check failed", persisted)
+        if not report_save_path:
+            # Preserve the recorded summary and portable HTML for earlier frozen comparisons.
+            del row["save_read_step"], row["save_action_step"]
     stable = witness["input_sha256_after"] == manifest["input_sha256"]
     matched, differences = {}, {}
     for profile in ("reference", "full"):

@@ -47,9 +47,9 @@ def run_demo(source, incompatible, output):
         return (row["scenario"], row["rendering"], row["profile"], row["scan_strategy"]) == (
             "raised-undo", "default", "reference", "coverage")
 
-    def exercise(name, sources, requirements, expected_status, expected_selected):
+    def exercise(name, sources, requirements, expected_status, expected_selected, *, outcome="recovery"):
         destination = output / name
-        write_choice(sources, destination, requirements=requirements, outcome="recovery")
+        write_choice(sources, destination, requirements=requirements, outcome=outcome)
         decision = json.loads((destination / "decision.json").read_bytes())
         if (decision["status"], decision["selected"]) != (expected_status, expected_selected):
             raise ValueError(f"{name} produced {decision['status']} with {decision['selected']}")
@@ -66,6 +66,8 @@ def run_demo(source, incompatible, output):
         alternate = _extract(incompatible, root / "alternate", substituted_pair)
         original = exercise("outward", [row, raised], OUTWARD, "recommend", ["native"])
         both = exercise("both-searches", [row, raised], BOTH_SEARCHES, "unmet", [])
+        exercise("apply-tie", [row, raised], BOTH_SEARCHES, "tie",
+                 ["native", "raised-undo", "row-undo"], outcome="apply")
         expected_misses = {"native": set(BOTH_SEARCHES) - set(OUTWARD),
                            "raised-undo": set(OUTWARD), "row-undo": set(BOTH_SEARCHES)}
         if any(set(both["missed"][layout]) != missed for layout, missed in expected_misses.items()):
@@ -96,7 +98,7 @@ def main(argv=None):
     parser.add_argument("--incompatible", required=True, type=Path,
                         help="a separately frozen default/reference/coverage raised-Undo comparison "
                              "with different experiment inputs")
-    parser.add_argument("--output", required=True, type=Path, help="fresh directory for five offline briefs")
+    parser.add_argument("--output", required=True, type=Path, help="fresh directory for six offline briefs")
     args = parser.parse_args(argv)
     try:
         report = run_demo(args.matrix, args.incompatible, args.output)

@@ -1,5 +1,5 @@
 """Register application-owned launchers, tasks and implementation fingerprints."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -7,7 +7,7 @@ import re
 import sys
 from uuid import uuid4
 
-from .suite_types import Scenario
+from .suite_types import DesignChoice, Scenario
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class ApplicationAdapter:
     launcher: str | None = None
     conformance_task: str | None = None
     registration: Path | None = None
+    choices: dict[str, DesignChoice] = field(default_factory=dict)
 
     @property
     def tasks(self):

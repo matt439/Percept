@@ -15,13 +15,15 @@ LABEL = "Clear the ticks"
 class ChecklistBrowser(BrowserAdapter):
     """Trusted side of the bridge, including original word provenance."""
 
+    label = LABEL
+
     def matches_target(self, chunk):
         return False  # Only the original button's own words establish a reading.
 
     def observe_target_reading(self, view_id, ref, source_words):
         sources = self.scene["target_sources"]
         words = [entry for entry in source_words if entry[1] in sources]
-        if supports_phrase(words, LABEL.split()):
+        if supports_phrase(words, self.label.split()):
             return [{"view_id": view_id, "ref": ref}]
         return None
 

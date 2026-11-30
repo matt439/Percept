@@ -36,7 +36,9 @@ The registration is trusted Python selected explicitly at each command. Rebuildi
 | [worker.cjs](../examples/manual_course/worker.cjs) | Loads the real page in a disposable browser context, seeds the checklist, measures the placement, sends ordinary input and reads the course's resulting checkboxes, tally and saved state. |
 | [policy.py](../examples/manual_course/policy.py) | Uses the shared coverage search with the label `Clear the ticks` and ties reading evidence to words from that button. The independent evaluator receives the policy's final claim. |
 
-The app repository supplies the page, its original button handler, styles and fonts. Its checklist persists in browser storage, so the comparison requires no separate application server or database. The registration supplies all three scenarios to the shared runner and report exporter.
+The app repository supplies the page, its original button handler, styles and fonts. Its checklist persists in browser storage, so the comparison requires no separate application server or database. The original placement scenario and its two controls remain available alongside the font-size and three-design comparisons.
+
+To compare the original Clear, raised Clear and a 12-pixel Clear beside the tally, use the [three-design instructions](EXTERNAL_CHOICES.md). The [single-item edit](NEIGHBOURING_TASK.md) uses the same seeded checklist. Both decisions can be generated from one matrix. The [external evidence API](EXTERNAL_CITATIONS.md) shows how a registration ties each claimed state change to a projected reading and the actual recipient of the click.
 
 ## Measured comparison
 

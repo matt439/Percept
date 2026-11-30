@@ -8,6 +8,8 @@ from .policy import LABEL
 
 
 def _supported(task, layout):
+    if task in ("clear-design", "untick-design"):
+        return layout in ("native", "raised", "native-12")
     if task == "clear-size":
         return layout in ("native", "native-12", "native-13", "restored-11")
     return any(task == f"clear-placement-{size}" and layout in (f"native-{size}", f"raised-{size}")
@@ -31,7 +33,7 @@ def classify_treatment(summary):
     matches = anchored and actual["font_css_px"] == int(size or 11)
     missing_size = (position == "native" and size in ("12", "13") and before == actual
                     and proof["reason"] == "requested-font-size-absent")
-    missing_move = (position == "raised" and not anchored and actual["font_css_px"] == int(size)
+    missing_move = (position == "raised" and not anchored and actual["font_css_px"] == int(size or 11)
                     and actual == typography["native_sized"] and proof["reason"] == "requested-placement-absent")
     omitted = missing_size or missing_move
     return matches and proof["reason"] is None, omitted

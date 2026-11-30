@@ -129,7 +129,8 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--revision", choices=(PIN,), required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--task", choices=("clear-checklist", "clear-size", "clear-placement-12", "clear-placement-13"), required=True)
+    parser.add_argument("--task", choices=("clear-checklist", "clear-size", "clear-placement-12", "clear-placement-13",
+                                           "clear-design", "untick-design"), required=True)
     parser.add_argument("--layout", choices=("native", "raised", "native-12", "raised-12", "native-13", "raised-13",
                                              "restored-11"), required=True)
     parser.add_argument("--policy", choices=("full", "reference"), required=True)

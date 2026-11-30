@@ -731,6 +731,25 @@ These comparisons follow an action that changes the screen. For search, the outc
 
 **Putting the message beside the invalid field helped the reference policy read it, but neither layout established a complete correction for that policy.** It took nine paid looks to read the message beside the field and 19 above the form, for either invalid field. It then used the remainder of its 40 looks without editing. The full structured control corrected and saved both field assignments on both layouts. Reload confirmed both the new value and the previously valid edit. A real wrong-field edit and a premature completion claim each failed the evaluator. [External example, replay and reproduction commands](FORM_CORRECTION.md)
 
+## Choosing a checklist layout across two tasks
+
+**Keep Clear beside the tally and enlarge its label from 11 to 12 CSS pixels.** This was the only one of the three layouts on which both the full structured and reference policies cleared the checklist. Requiring both policies to untick just “Radio off, phone away” and preserve shoes gave the same choice. The external course registration declared both priorities before the comparison. All eight pairs qualified at the default text setting in a 960 × 720 viewport. The fixtures started at the bottom of the same checklist with shoes and radio ticked. [Choice declarations and reproduction commands](EXTERNAL_CHOICES.md)
+
+| Required path | Native 11 px | Raised 11 px | Native 12 px |
+| --- | --- | --- | --- |
+| Clear all ticks, full structured | Cleared at step 1 | Cleared at step 1 | Cleared at step 1 |
+| Clear all ticks, reference | Both ticks remained after 40 looks | Both ticks remained after 40 looks | Cleared at step 28 after 27 looks |
+| Untick radio and keep shoes, full structured | Only shoes remained, step 12 | Same, step 12 | Same, step 12 |
+| Untick radio and keep shoes, reference | Only shoes remained, step 17 | Same, step 17 | Same, step 17 |
+
+Selecting shoes by mistake also produced a tally of one. The evaluator rejected that edit because the page and storage retained radio after reload. A separate same-label control received an admitted click on a duplicate Clear button, left both ticks in place and failed the reset requirement. The public evidence interface also verified Save on the external form against the two values read after reload. [Selective edit and wrong-item probe](NEIGHBOURING_TASK.md) · [Reading, click and state evidence](EXTERNAL_CITATIONS.md)
+
+**Reproducing the decision after interruption.** A separate run stopped after its third fixture, with one complete pair and the baseline of the next. The resume command requalified and copied the complete pair and ran 14 fresh fixtures. All 19 files in the interrupted directory retained their hashes. Both decisions, their HTML briefs and their cited replays were byte-identical to the uninterrupted eight-pair run. The dedicated controls also exercised a damaged trace, a changed revision and a changed look allowance. The integrated comparison is under `artifacts/m38-41-integration-01`. [Resume commands and controls](SUITE_RESUME.md)
+
+After moving the two finished briefs, offline Chrome at 390 and 1280 CSS pixels resolved all 941 links in each package. Each brief’s 32 citations opened the intended steps, and all 284 displayed projections, actions and receipts in its replay matched the saved suite. The external source pin was `f3a27cd30a21f58de714ec40223c8ff621eebfef`. The shared candidate comparison also reproduced the five archived DeckLab decisions, including their citations, and an Apply-only requirement tied all three Undo placements. [DeckLab compatibility checks](DESIGN_CHOICES.md#reproducing-decklab-decisions-with-the-shared-candidate-comparison)
+
+The 30 November 2026 verification also passed 412 unit tests, 86 contract checks and all six synthetic demo episodes. The final decision exporter reproduced both clean and resumed three-file packages byte for byte against the separately qualified course reports.
+
 ### Verification across the five comparisons
 
 The independent audit matched all 1,081 projected steps in 77 timelines to the five standalone reports. It checked 697 paid looks, 184 constrained passive transitions and the stale-row rejection against the public protocol. After moving the reports, all 3,294 internal links resolved in offline Chrome at widths of 390 and 1280 CSS pixels, including 166 distinct cited steps. The reports made no off-file requests.

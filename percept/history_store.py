@@ -139,7 +139,7 @@ def _verified_episodes(root, matrix, frozen, *, adapter=None):
     return episodes
 
 
-def build_snapshot(matrix_path, replay_dir, *, allow_controls_only=False, adapter=None):
+def build_snapshot(matrix_path, replay_dir, *, allow_controls_only=False, adapter=None, include_suite_budget=False):
     """Verify private run records locally, exporting hashes and the shared public replay."""
     from .suite_report import write_report
 
@@ -166,6 +166,8 @@ def build_snapshot(matrix_path, replay_dir, *, allow_controls_only=False, adapte
                         input_sha256=matrix["input_sha256"], qualified_suite=matrix["qualified_suite"],
                         unchanged_inputs=matrix["unchanged_inputs"], replay_sha256=_file_digest(replay),
                         episodes=episodes)
+        if include_suite_budget:
+            snapshot["max_looks"] = frozen["max_looks"]
         # Measurements such as font-size pairs use native tuples. Compare their
         # stored JSON representation on both sides of a revision comparison.
         return json.loads(_json_bytes(snapshot))

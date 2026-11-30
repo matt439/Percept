@@ -77,7 +77,17 @@ Regenerating the viewer from raw external evidence requires the matching trusted
 
 For each task, specify the starting state, policy-facing goal, placements, action types, supported conditions and independent completion checks. The task's `evidence(trace, evaluation, summary)` function returns milestones and their one-based trace steps, whether the policy reached the changed screen, and when it first acquired the target. Set `treatment_at_start=True` if the placement is already different in the policy's first view. The runner then matches the measured scene before treatment and the initial fixation and budgets. A scenario picks one candidate from the task's layouts. Include it in the app's `SCENARIOS` catalog to make it available to `list`, `preview` and `run`. [Task and scenario types](../percept/suite_types.py) · [Worked AuraDream tasks](../percept/auradream_tasks.py)
 
+### Choose among layouts across tasks
+
+Use a separate scenario to compare each alternative against the same baseline. For the course checklist, one pair moves Clear into the left margin and the other enlarges it beside the tally. Both start with the original 11-pixel button and the same two ticks. Repeat those pairs for each task the design must support.
+
+A `ChoiceTask` names the scenarios, required rendering/profile/search conditions and the milestone that establishes the outcome alongside independent completion. Register a `DesignChoice` in `ApplicationAdapter.choices` to name the tasks to show and which ones must pass. The course declares two choices over the same evidence. One requires reset and shows the single-item edit alongside it. The other requires both. [Course declarations](../examples/manual_course/choices.py)
+
+Run `python -m percept.suite list --adapter PATH` to see the choice IDs and their scenario flags. Use those flags in `suite preview` and `suite run`. Then pass the saved matrix, the same registration and `--choice ID` to `python -m percept.candidate_choice`. Open the resulting `index.html` and keep the replay subdirectories with it when moving the brief.
+
 ## Read the evidence
+
+For a task that changes state through a labelled control, use `control_path` to connect the first projected reading to the admitted click on that control. The app supplies the actual recipient and verifies what changed in the page or storage. The checklist and form examples cover a same-label click on the wrong button and a Save that preserved both field values after reload. [Public interface and worked examples](EXTERNAL_CITATIONS.md)
 
 A task can supply `fixture_evidence(summary, episode_directory)` to recheck its private measurements during qualification and replay. For Commander correction, this verifies the focused-edit scene, the cue geometry and the correct-card, wrong-card and unchanged-query controls. Its separate task evaluator checks what happened in the policy's own episode. [Worked fixture checks](../percept/commander_correction_checks.py)
 

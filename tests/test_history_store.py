@@ -42,7 +42,7 @@ class HistoryStoreTest(unittest.TestCase):
 
     def test_fresh_native_measurements_compare_equal_to_a_reloaded_snapshot(self):
         matrix = dict(kind="percept-suite", version=2, application="example", application_revision="a" * 40,
-                      toolchain={}, max_looks=None, input_sha256={"percept/core.py": "f" * 64},
+                      toolchain={}, max_looks=7, input_sha256={"percept/core.py": "f" * 64},
                       pairs=[{}], qualified_suite=True, unchanged_inputs=True)
         path = self.root / "matrix.json"
         path.write_text(json.dumps(matrix), encoding="utf-8")
@@ -63,7 +63,10 @@ class HistoryStoreTest(unittest.TestCase):
               patch("percept.suite_report.write_report", side_effect=replay)):
             save_baseline(self.store, "stable", build_snapshot(path, self.root / "first", adapter=registration), self.replay)
             current = build_snapshot(path, self.root / "repeat", adapter=registration)
+            choice = build_snapshot(path, self.root / "choice", adapter=registration, include_suite_budget=True)
         self.assertEqual(load_baseline(self.store, "stable")[0], current)
+        self.assertNotIn("max_looks", current)
+        self.assertEqual(dict(current, max_looks=7), choice)
 
     def test_refuses_another_replay_without_publishing_a_partial_baseline(self):
         self.replay.write_text("new replay", encoding="utf-8")

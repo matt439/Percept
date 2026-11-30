@@ -2,17 +2,17 @@
 from dataclasses import replace
 import json
 
-from percept.auradream_tasks import _state_change
 from percept.core import Box
 from percept.matrix import measured_box, shifted
-from percept.step_evidence import _accepted, _looks_before, _milestone, _one, _result
 from percept.suite_adapters import ApplicationAdapter
 from percept.suite_types import Scenario, TaskDefinition
-from percept.undo_evidence import _region
+from percept.task_evidence import admitted, control_path, milestone, task_result
 
 from .launcher import EVIDENCE_DIR, PIN
 from .policy import LABEL
 from .button_size import classify_treatment, verify_typography
+from .choices import LAYOUTS, checklist_choices
+from .selective import selective_scenarios
 
 
 READ = "Read Clear the ticks on the checklist"
@@ -21,32 +21,25 @@ COMPLETION = ("checklist_cleared", "storage_cleared", "count_cleared")
 
 def checklist_evidence(trace, evaluation, summary):
     steps = trace["trace"]
-    complete = _accepted(steps[-1], "stop") and steps[-1]["action"].get("report_status") == "complete"
+    complete = admitted(steps[-1], "stop") and steps[-1]["action"].get("report_status") == "complete"
     if evaluation["verified_success"] is not (complete and all(evaluation[key] is True for key in COMPLETION)):
         raise ValueError("The independent checklist result disagrees with the stop and app state")
-    target = measured_box(summary["treatment"]["after"])
-    first = citation = None
-    for index, step in enumerate(steps, 1):
-        view = step["view"]
-        for region in view["observed_regions"]:
-            if LABEL in (region["observed_text_chunks"] or ()) and _region(view, target, ref=region["ref"]):
-                first = index
-                citation = [{"view_id": view["view_id"], "ref": region["ref"]}]
-                break
-        if first is not None:
-            break
+    path = control_path(steps, bounds=measured_box(summary["treatment"]["after"]), label=LABEL,
+                        recipient="clearChecks", changed=evaluation["checklist_cleared"],
+                        witness=summary["input_witnesses"]["checklist_cleared"])
+    reading = path.reading
+    citation = [{"view_id": reading.view_id, "ref": reading.ref}] if reading else None
     metrics = trace["metrics"]
     if (metrics.get("target_read_evidence") != citation or
-            metrics["looks_before_target_read"] != (None if first is None else _looks_before(steps, first))):
+            metrics["looks_before_target_read"] != (reading.looks if reading else None)):
         raise ValueError("The original button reading disagrees with its projected step")
-    cleared = _state_change("checklist_cleared", "Cleared the planted ticks with the checklist button",
-                            lambda chunk: chunk == LABEL, trace, evaluation, summary)
-    if cleared["verified"] and (first is None or first > cleared["steps"][0]):
-        raise ValueError("The clear action precedes its projected label")
-    milestones = [_milestone(READ, first is not None, _one(first)), cleared,
-                  _milestone("The course saved an empty checklist", evaluation["storage_cleared"]),
-                  _milestone("The tally showed zero ticks", evaluation["count_cleared"])]
-    return _result(steps, milestones, first, summary["milestones"]["isolated_start_verified"])
+    milestones = [milestone(READ, reading is not None, [reading.step] if reading else []),
+                  milestone("Cleared the planted ticks with the checklist button", path.action_step is not None,
+                            [path.action_step] if path.action_step else []),
+                  milestone("The course saved an empty checklist", evaluation["storage_cleared"]),
+                  milestone("The tally showed zero ticks", evaluation["count_cleared"])]
+    return task_result(steps, milestones, reading.step if reading else None,
+                       summary["milestones"]["isolated_start_verified"])
 
 
 def _state(ids):
@@ -155,11 +148,20 @@ reverted = Scenario("clear-size-reverted", "Return to the original 11 px style",
                     SIZE, "restored-11", control="unchanged", control_for="clear-size-12")
 SCENARIOS[reverted.id] = reverted
 
+DESIGN = replace(TASK, id="clear-design", layouts=LAYOUTS, treatment_check=classify_treatment,
+                 question="Which of three Clear controls preserves a verified reset?")
+for scenario in (Scenario("clear-design-raised", "Move the original Clear into the left margin", DESIGN, "raised"),
+                 Scenario("clear-design-larger", "Enlarge Clear at its original position", DESIGN, "native-12")):
+    SCENARIOS[scenario.id] = scenario
+SCENARIOS.update(selective_scenarios())
+
 ADAPTER = ApplicationAdapter(
     id="manual-course", title="The Bite Point", pin=PIN, evidence_dir=EVIDENCE_DIR,
     scenarios=SCENARIOS, primary=("clear-placement",), launcher="launcher.py", conformance_task=TASK.id,
-    fixture_files=("worker.cjs", "percept/auradream.py", "percept/auradream_capture.cjs"),
-    policy_files=("policy.py", "percept/browser_policy.py", "percept/conformance_policy.py"),
-    evaluator_files=("worker.cjs", "policy.py", "button_size.py", "percept/auradream_tasks.py", "percept/undo_evidence.py"),
-    accepts_playwright=True,
+    fixture_files=("worker.cjs", "selective.cjs", "percept/auradream.py", "percept/auradream_capture.cjs"),
+    policy_files=("policy.py", "selective_policy.py", "percept/browser_policy.py", "percept/conformance_policy.py"),
+    evaluator_files=("worker.cjs", "policy.py", "button_size.py", "selective.cjs", "selective.py",
+                     "choices.py", "percept/task_evidence.py",
+                     "percept/step_evidence.py", "percept/matrix.py"),
+    accepts_playwright=True, choices=checklist_choices(),
 )

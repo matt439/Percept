@@ -50,6 +50,25 @@ class Scenario:
 
 
 @dataclass(frozen=True)
+class ChoiceTask:
+    """Compare the named scenarios against their common baseline for this outcome."""
+
+    task: str
+    scenarios: tuple[str, ...]
+    conditions: tuple[str, ...]  # rendering/profile/search strategy
+    outcome: str  # cited milestone required alongside independent completion
+
+
+@dataclass(frozen=True)
+class DesignChoice:
+    """Use the same candidate designs for each task. Only required tasks decide eligibility."""
+
+    title: str
+    tasks: tuple[ChoiceTask, ...]
+    required_tasks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SuiteCase:
     """Two fresh episodes under the same task, profile, rendering and scan strategy."""
 
