@@ -4,16 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**42. Select release requirements from a saved baseline.** Let a developer choose which verified paths and milestones the release must preserve. Export requirements for the existing review command and reproduce the verdict for both a gallery and an external course selection. [Scope and acceptance checks](docs/ROADMAP.md#42-select-release-requirements-from-a-saved-baseline)
-
-## Next
-
-- **28. Enlarged Undo remains conditional.** Both ordinary narrow searches spent 40 looks and stopped before Apply on the original and rewrapped previews. Reopen the one- versus two-Undo comparison when a narrow search can apply the full preview at 125%. The default-text regression is verified. [Measured prerequisite and replay](docs/DRAFT_WRAP.md#undo-after-the-enlarged-preview)
-- **43–45. Follow a decision through release.** Check discovery costs, locate a loss across revisions and verify the chosen design in a disposable course checkout. [Release milestones](docs/ROADMAP.md#follow-a-decision-through-release)
+**28. Enlarged Undo remains conditional.** This is the remaining numbered milestone. Both ordinary narrow searches spent 40 looks and stopped before Apply on the original and rewrapped previews. Reopen the one- versus two-Undo comparison when a narrow search can apply the full preview at 125%. The default-text regression is verified. [Measured prerequisite and replay](docs/DRAFT_WRAP.md#undo-after-the-enlarged-preview)
 
 ## Completed
 
-Milestones 1–27 and 29–41 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+Milestones 1–27 and 29–45 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **42–45. Follow the checklist choice through release.** The 12-pixel Clear button preserved all four required paths in the ordinary stylesheet. The series located the reference reset loss after an unmeasured revision, verified the revert and detected the relapse. A gallery control also detected a recovery that took one look too many. [Results, commands and offline brief](docs/VALIDATION.md#following-the-checklist-design-through-release)
 
 - **38–41. Choose a checklist layout across two tasks.** The 12-pixel Clear beside the tally preserved reset and the selective edit for both required profiles. The 11-pixel placements lost the reference reset. Resuming the interrupted comparison reproduced both decisions and their cited steps byte for byte. [Measurements, commands and replays](docs/VALIDATION.md#choosing-a-checklist-layout-across-two-tasks)
 

@@ -30,6 +30,19 @@ def episode(layout="native-12", actual_size=12):
 
 
 class ChecklistSizeTests(TestCase):
+    def test_source_layout_qualifies_measured_styles_and_rejects_a_fixture_override(self):
+        for size in (11, 12):
+            observed = sample(size)
+            summary = episode(layout="source", actual_size=size)
+            summary["task"] = "clear-source"
+            summary["typography"].update(before=observed, restored=deepcopy(observed))
+            summary["treatment"]["before"] = observed["button"]
+            with self.subTest(size=size):
+                self.assertTrue(verify_typography(summary, capture(observed), capture(observed)))
+        injected = episode(layout="source")
+        injected["task"] = "untick-source"
+        self.assertFalse(verify_typography(injected, capture(sample(11)), capture(sample(12))))
+
     def test_equal_to_threshold_at_fixed_anchor_qualifies(self):
         summary = episode()
         self.assertTrue(verify_typography(summary, capture(sample(11)), capture(sample(12))))

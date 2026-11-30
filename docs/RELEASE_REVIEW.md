@@ -7,7 +7,7 @@ python -m percept.history save artifacts\original\matrix.json --store artifacts\
 python -m percept.history review artifacts\revision\matrix.json --store artifacts\release-baselines --baseline original --expect application-revision --requirements required-paths.json --output artifacts\revision-review
 ```
 
-This `required-paths.json` asks about the final observed return of the image on the native layout. Copy the milestone label from the task's baseline replay. Omitting `milestone` selects the independent completion verdict. Add paths to require other tasks, placements, profiles, renderings or searches. An interrupted task also needs its recorded `recovery_condition`.
+Use the [baseline selector](RELEASE_SELECTION.md) to inspect verified outcomes, open their replay steps and export a requirements file. The following `required-paths.json` asks about the final observed return of the image on the native layout. Omitting `milestone` selects the independent completion verdict. Add paths to require other tasks, placements, profiles, renderings or searches. An interrupted task also needs its recorded `recovery_condition`.
 
 ```json
 {
@@ -37,6 +37,8 @@ This `required-paths.json` asks about the final observed return of the image on 
 | 2 | `inconclusive` | Inspect the listed missing conditions, qualification failures or incompatible inputs, then repeat the affected comparison. A command or input error also exits 2 and may prevent writing a report. |
 
 `review.json` and `index.html` describe the same declared paths. The HTML links separately to the earliest divergence and the evidence that decides a path. Copy the whole review directory to take its two standalone replays with it. An omitted task or a task the baseline never established cannot pass a requirement. Use `--expect unchanged` for a repeated source revision.
+
+To limit how long discovery can take on a path, add `max_first_read_looks` to its requirements. The [paid-look comparison](RELEASE_COST.md) shows how a 13-look ceiling caught a slower Restore even though the policy recovered the drawing.
 
 For an external application, pass the same trusted `--adapter PATH` used by the suite to each history command. A separate repeat of the course's full structured checklist comparison preserved the native reset under a baseline saved from the four-pair authoring run. [External application setup](EXTERNAL_APP.md)
 

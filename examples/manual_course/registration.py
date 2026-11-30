@@ -22,7 +22,8 @@ COMPLETION = ("checklist_cleared", "storage_cleared", "count_cleared")
 def checklist_evidence(trace, evaluation, summary):
     steps = trace["trace"]
     complete = admitted(steps[-1], "stop") and steps[-1]["action"].get("report_status") == "complete"
-    if evaluation["verified_success"] is not (complete and all(evaluation[key] is True for key in COMPLETION)):
+    checks = (*COMPLETION, "reload_cleared") if summary["task"] == "clear-source" else COMPLETION
+    if evaluation["verified_success"] is not (complete and all(evaluation[key] is True for key in checks)):
         raise ValueError("The independent checklist result disagrees with the stop and app state")
     path = control_path(steps, bounds=measured_box(summary["treatment"]["after"]), label=LABEL,
                         recipient="clearChecks", changed=evaluation["checklist_cleared"],
@@ -38,6 +39,8 @@ def checklist_evidence(trace, evaluation, summary):
                             [path.action_step] if path.action_step else []),
                   milestone("The course saved an empty checklist", evaluation["storage_cleared"]),
                   milestone("The tally showed zero ticks", evaluation["count_cleared"])]
+    if summary["task"] == "clear-source":
+        milestones.append(milestone("The checklist remained empty after reload", evaluation["reload_cleared"]))
     return task_result(steps, milestones, reading.step if reading else None,
                        summary["milestones"]["isolated_start_verified"])
 
@@ -96,11 +99,17 @@ def fixture_evidence(summary, directory):
             return False
         witness = summary["input_witnesses"]["checklist_cleared"]
         evaluation = summary["policy"]["evaluation"]
+        outcome = records["after"]
+        if summary["task"] == "clear-source":
+            if (records["reloaded"] != outcome or
+                    evaluation["reload_cleared"] is not (records["reloaded"] == empty)):
+                return False
+            outcome = records["before_reload"]
         if witness is None:
-            return records["after"] == seeded and all(evaluation[key] is False for key in COMPLETION)
+            return outcome == seeded and all(evaluation[key] is False for key in COMPLETION)
         return (witness["recipient"] == "clearChecks" and after.contains(witness["x"], witness["y"])
                 and type(witness["pointer_index"]) is int and witness["pointer_index"] > 0
-                and records["after"] == empty and all(evaluation[key] is True for key in COMPLETION))
+                and outcome == empty and all(evaluation[key] is True for key in COMPLETION))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
@@ -155,6 +164,16 @@ for scenario in (Scenario("clear-design-raised", "Move the original Clear into t
     SCENARIOS[scenario.id] = scenario
 SCENARIOS.update(selective_scenarios())
 
+for source_task, question in (
+    (replace(DESIGN, id="clear-source", completion_checks=(*COMPLETION, "reload_cleared")),
+     "Does this course revision preserve a saved checklist reset?"),
+    (replace(SCENARIOS["untick-design-larger"].task, id="untick-source"),
+     "Does this course revision preserve the saved single-item edit?"),
+):
+    source_task = replace(source_task, question=question, baseline="source",
+                          layouts={"source": "Clear as shipped in the course stylesheet"})
+    SCENARIOS[source_task.id] = Scenario(source_task.id, question, source_task, "source")
+
 ADAPTER = ApplicationAdapter(
     id="manual-course", title="The Bite Point", pin=PIN, evidence_dir=EVIDENCE_DIR,
     scenarios=SCENARIOS, primary=("clear-placement",), launcher="launcher.py", conformance_task=TASK.id,
@@ -163,5 +182,5 @@ ADAPTER = ApplicationAdapter(
     evaluator_files=("worker.cjs", "policy.py", "button_size.py", "selective.cjs", "selective.py",
                      "choices.py", "percept/task_evidence.py",
                      "percept/step_evidence.py", "percept/matrix.py"),
-    accepts_playwright=True, choices=checklist_choices(),
+    accepts_playwright=True, accepts_revisions=True, choices=checklist_choices(),
 )

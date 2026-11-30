@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -24,16 +25,21 @@ EVIDENCE_DIR = "percept-qualification"
 RUNTIME_FILES = ("checklist.html", "css", "fonts", "js", "manifest.webmanifest", "icon.svg")
 
 
-def snapshot(checkout, scratch):
-    git = ["git", "-C", str(checkout)]
-    revision = subprocess.check_output([*git, "rev-parse", "--verify", PIN + "^{commit}"],
-                                       text=True, timeout=15).strip()
-    if revision != PIN:
-        raise ValueError("Course checkout does not contain the pinned commit")
+def snapshot(checkout, scratch, revision=PIN):
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("--revision must be a full lowercase Git commit SHA")
+    git = ["git", "--no-replace-objects", "-C", str(checkout)]
+    commit = subprocess.run([*git, "rev-parse", "--verify", revision + "^{commit}"],
+                            capture_output=True, text=True, timeout=15)
+    if commit.returncode or commit.stdout.strip() != revision:
+        raise ValueError(f"Course checkout does not contain commit {revision}")
     archive = scratch / "course.zip"
-    subprocess.run([*git, "archive", "-o", archive, PIN, "--", *RUNTIME_FILES], check=True, timeout=30)
+    subprocess.run([*git, "archive", "--format=zip", "-o", archive, revision, "--", *RUNTIME_FILES],
+                   check=True, timeout=30)
     destination = scratch / "source"
     with ZipFile(archive) as package:
+        if package.comment != revision.encode("ascii"):
+            raise ValueError("Git archive does not identify the requested course commit")
         package.extractall(destination)
     return destination
 
@@ -57,7 +63,7 @@ def run_fixture(args):
     evidence = output / EVIDENCE_DIR
     evidence.mkdir()
     cleanup = dict(complete=False, browsers_closed=False, fixture_temporary_data_removed=False)
-    envelope = dict(source=dict(pinned_archive_commit=PIN), completed=False, interrupted=False,
+    envelope = dict(source=dict(requested_revision=args.revision), completed=False, interrupted=False,
                     source_changed_during_run=None, cleanup=cleanup,
                     toolchain=dict(node=node_version, playwright=PLAYWRIGHT_VERSION))
     scratch = None
@@ -66,9 +72,9 @@ def run_fixture(args):
     try:
         with TemporaryDirectory(prefix="percept-manual-course-") as temporary:
             scratch = Path(temporary)
-            course = snapshot(source, scratch)
+            course = snapshot(source, scratch, args.revision)
             digest = _source_digest(course)
-            envelope["source"]["digest"] = digest
+            envelope["source"].update(pinned_archive_commit=args.revision, digest=digest)
             env = _environment(scratch)
             if os.name == "nt":
                 # Chromium uses USERPROFILE to identify its default Windows profile.
@@ -127,12 +133,12 @@ def run_fixture(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--revision", choices=(PIN,), required=True)
+    parser.add_argument("--revision", required=True, help="full lowercase commit SHA in the course checkout")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--task", choices=("clear-checklist", "clear-size", "clear-placement-12", "clear-placement-13",
-                                           "clear-design", "untick-design"), required=True)
+                                           "clear-design", "untick-design", "clear-source", "untick-source"), required=True)
     parser.add_argument("--layout", choices=("native", "raised", "native-12", "raised-12", "native-13", "raised-13",
-                                             "restored-11"), required=True)
+                                             "restored-11", "source"), required=True)
     parser.add_argument("--policy", choices=("full", "reference"), required=True)
     parser.add_argument("--scan-strategy", choices=("coverage",), required=True)
     parser.add_argument("--rendering", choices=("default",), required=True)

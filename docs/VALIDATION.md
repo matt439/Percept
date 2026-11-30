@@ -758,6 +758,51 @@ A second run of the 18 Commander fixtures reproduced all 376 projected steps, in
 
 The integrated checkout passed 392 unit tests, 86 contract checks and all six synthetic recovery episodes. The five experiment pages link each measured decision to its reproduction instructions and cite steps from the corresponding portable replay.
 
+## Following the checklist design through release
+
+**Keep the 12 CSS px Clear label beside the tally, with its ordinary word spacing.** It was the only tested design that supported both reset and the selective edit for both required policies. The disposable implementation changed the actual rule for `#clearChecks` in `css/lesson.css`. The source fixtures used the shipped rule and independently checked the page and storage after reload.
+
+| Required path | Fixture prediction | Implemented source |
+| --- | --- | --- |
+| Reset, full structured | Read Clear immediately, then cleared both ticks | Same, click at step 1 |
+| Reset, reference | Read Clear after 27 paid looks, then cleared both ticks | Same, click at step 28 |
+| Untick radio and keep shoes, full structured | Read the named item after 10 paid looks and preserved shoes | Same, click at step 12 |
+| Untick radio and keep shoes, reference | Read the named item after 15 paid looks and preserved shoes | Same, click at step 17 |
+
+**The source button was one CSS pixel higher than predicted.** Both measured 174.8125 × 39 CSS px at x=216, with a 12 px label. The fixture applied the style after the page had scrolled to y=1268. The source page opened at the bottom at y=1269. The measured button top in viewport coordinates was 411.265625 in the fixture and 410.265625 in the source. Both selective policies preserved the same item on all three original layouts. If the single-item edit were the only required outcome, all three would qualify. [Three-layout decision](NEIGHBOURING_TASK.md)
+
+### Find the first measured loss
+
+The release requirements preserve independent completion and the four first-reading costs in the table. Each source matrix ran eight fresh fixtures at default text in a 960 × 720 CSS px viewport. All 40 fixtures across the five measured commits qualified and recorded cleanup. The adapter, policy, evaluator, projection, toolchain and budgets stayed fixed. A separate set of eight fixtures on the original 11 px commit reproduced the reference reset miss.
+
+| Course revision | Required outcomes |
+| --- | --- |
+| Implemented `171e32054788` | All four paths passed using the ordinary stylesheet. This became the named baseline. |
+| Print styling changed `f83ebc8a7c10` | All four passed. The reference reset read Clear at step 28. |
+| Intermediate `58f8a1c8de75` | Unmeasured. The report retains this gap between the last verified pass and earliest verified failure. |
+| Wider word spacing `acc9e5eb9e19` | The 12 px Clear button widened to 366.8125 CSS px. The reference reset stopped at step 41 after 40 looks with both ticks still set. The other three paths passed. |
+| Revert `3c901837f533` | All four passed again. Accepting the revert under a new name preserved all three original baseline files byte for byte. |
+| Relapse `9e727dd79bf3` | Reintroducing the word spacing reproduced the reference reset loss and preserved the other paths. The series ends with exit 1. |
+
+The earlier gallery and course selections exported the same requirements and verdicts as their hand-written equivalents. A separate AuraDream recovery still completed after 14 paid looks. That revision passed ceilings of 14 and 15 and lost the path at a ceiling of 13. A qualified miss also lost the path. Missing trace evidence, a changed look allowance and a broken placement each produced an inconclusive review. All seven prior uncapped review cases reproduced byte for byte. [Select baseline requirements](RELEASE_SELECTION.md) · [Gallery cost controls](RELEASE_COST.md) · [Ordered revision review](RELEASE_SERIES.md)
+
+### Reproduce the course release
+
+From the Percept checkout, use a local course containing commit `f3a27cd30a21f58de714ec40223c8ff621eebfef`, the pinned Playwright installation, Chrome and a fresh output directory. The first command runs the three-layout prediction and the ordinary source trials. It retains a Git bundle of the disposable revisions. The second command rebuilds the decision from the saved evidence and writes a standalone brief.
+
+```powershell
+$pw = 'C:/Projects/DeckLab/decklab/ui_review/node_modules/playwright-core'
+$runs = 'artifacts/course-release-measurements'
+python -m percept.course_release_demo --course C:/Projects/ManualTransmissionCourse --playwright $pw --output $runs
+python -m percept.course_release_report --measurements $runs --prediction "$runs/prediction/matrix.json" --prediction-adapter "$runs/adapter/registration.py" --output artifacts/course-release-review
+```
+
+For the recorded run, the first command reused the eight-pair prediction at `artifacts/m38-41-integration-01/clean/matrix.json` with its original trusted registration at `artifacts/m38-41-integration-01/course/percept_adapter/registration.py`. Pass these as `--prediction` and `--prediction-adapter` to both commands to reproduce that route. The source matrices and Git bundle are in `artifacts/m45-course-source-01`. [External course revision support](EXTERNAL_APP.md#review-the-course-stylesheet-at-a-local-revision)
+
+Open `artifacts/m45-release-01/brief/index.html` for the recorded decision. Copy the whole `brief` directory to take the requirements, geometry comparison, decision history and projected steps with it. After relocation, offline Chrome at 390 and 1280 CSS pixels resolved all 3,186 links and opened all 60 distinct cited steps at each width. All 952 displayed projections, actions and receipts matched the source episodes. All 14 files retained their hashes. The check recorded zero HTTP requests and no viewport overflow.
+
+A second run regenerated the prediction from scratch in `artifacts/m45-course-fresh-01`. All 56 fixtures qualified and recorded cleanup. All five source matrices reproduced byte for byte, including the 1 px difference and all four independent outcomes. The new prediction matrix records the updated adapter fingerprint. The release brief is in `artifacts/m45-course-fresh-review-01/brief`. The integrated checkout passed 430 unit tests, 86 contract checks and all six synthetic demo episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

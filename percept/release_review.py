@@ -18,13 +18,18 @@ def validate_requirements(document):
     required = {"name", *CONDITION}
     for path in document["paths"]:
         if (not isinstance(path, dict) or not required.issubset(path)
-                or set(path) - required - {"milestone", "recovery_condition"}
+                or set(path) - required - {"milestone", "recovery_condition", "max_first_read_looks"}
                 or not all(_text(path[key]) for key in required)
                 or path["side"] not in ("baseline", "candidate")
                 or any(path.get(key) is not None and not _text(path[key])
                        for key in ("milestone", "recovery_condition"))):
             raise ValueError("Each named path needs a scenario, task, layout, side (baseline or candidate), "
-                             "profile, rendering and scan_strategy, with optional milestone and recovery_condition")
+                             "profile, rendering and scan_strategy. Optional fields are milestone, "
+                             "recovery_condition and max_first_read_looks")
+        if "max_first_read_looks" in path:
+            limit = path["max_first_read_looks"]
+            if type(limit) is not int or limit < 0:
+                raise ValueError("max_first_read_looks must be a nonnegative integer")
         if path["name"] in names:
             raise ValueError(f"Duplicate path name {path['name']!r}")
         names.add(path["name"])
@@ -49,6 +54,19 @@ def _witness(episode, milestone, prefix):
     return (verified, href) if href else (None, None)
 
 
+def _reading(episode, prefix):
+    """Use the task's verified first reading, or the final projected step for a qualified miss."""
+    if (episode and episode["policy_valid"] and episode["steps"]
+            and "first_read_step" in episode and "first_read_looks" in episode):
+        step, looks = episode["first_read_step"], episode["first_read_looks"]
+        if step is None and looks is None:
+            return dict(state="unread", looks=None, href=_link(prefix, episode, len(episode["steps"])))
+        href = _link(prefix, episode, step)
+        if href and type(looks) is int and 0 <= looks < step:
+            return dict(state="read", looks=looks, href=href)
+    return dict(state="unavailable", looks=None, href=None)
+
+
 def _review_path(requirement, old, new, global_issues, revisions):
     milestone = requirement.get("milestone")
     row = dict(requirement, milestone=milestone, status="inconclusive", reason_codes=[], issues=[],
@@ -56,12 +74,20 @@ def _review_path(requirement, old, new, global_issues, revisions):
     for side, episode in (("baseline", old), ("current", new)):
         row[f"{side}_fixture_qualified"] = episode["fixture_qualified"] if episode else None
         row[f"{side}_verified_success"] = episode["verified_success"] if episode and episode["policy_valid"] else None
-    before, baseline_href = _witness(old, milestone, "baseline")
-    after, current_href = _witness(new, milestone, "current")
-    witness = dict(label=milestone or "Independent completion", change="inconclusive",
-                   baseline_verified=before, baseline_href=baseline_href,
-                   current_verified=after, current_href=current_href)
-    row["driving_milestones"].append(witness)
+    ceiling = requirement.get("max_first_read_looks")
+    milestones = [milestone]
+    if ceiling is not None:
+        episode = old or new or {}
+        row["reading_cost"] = dict(target_label=episode.get("target_label", "Task target"),
+                                   baseline=_reading(old, "baseline"), current=_reading(new, "current"))
+        if milestone is not None:
+            milestones.append(None)  # Cost requirements also require independent task completion.
+    for selected in milestones:
+        before, baseline_href = _witness(old, selected, "baseline")
+        after, current_href = _witness(new, selected, "current")
+        row["driving_milestones"].append(dict(label=selected or "Independent completion", change="inconclusive",
+                                              baseline_verified=before, baseline_href=baseline_href,
+                                              current_verified=after, current_href=current_href))
     if old is None or new is None:
         for label, episode in (("Baseline", old), ("Current", new)):
             if episode is None:
@@ -69,6 +95,11 @@ def _review_path(requirement, old, new, global_issues, revisions):
         row["reason_codes"].append("missing-condition")
         return row
 
+    if ceiling is not None and any(row["reading_cost"][side]["state"] == "unavailable"
+                                   for side in ("baseline", "current")):
+        row["issues"].append("The first-reading measurement lacks verified projected trace evidence.")
+        row["reason_codes"].append("missing-reading-evidence")
+        return row
     comparison = _compare_condition(old, new, global_issues, *revisions, allow_trace_change=True)
     for key, code in (("fixture_issues", "broken-fixture"), ("incompatibilities", "incompatible-inputs")):
         if comparison[key]:
@@ -77,16 +108,36 @@ def _review_path(requirement, old, new, global_issues, revisions):
     row["first_divergence"] = comparison["first_divergence"]
     if row["issues"]:
         return row
-    if before is None or after is None:
+    witnesses = row["driving_milestones"]
+    if any(w[f"{side}_verified"] is None for w in witnesses for side in ("baseline", "current")):
         row["reason_codes"].append("missing-milestone")
         row["issues"].append("The required outcome is absent or lacks its supporting evidence.")
-    elif not before:
+        return row
+    if not all(w["baseline_verified"] for w in witnesses):
         row["reason_codes"].append("baseline-unverified")
         row["issues"].append("The accepted baseline did not verify the outcome requested for preservation.")
-    elif not after:
-        row["status"] = witness["change"] = "lost"
+        return row
+    if ceiling is not None:
+        baseline = row["reading_cost"]["baseline"]
+        if baseline["state"] != "read" or baseline["looks"] > ceiling:
+            row["reason_codes"].append("baseline-unverified")
+            row["issues"].append(f"The accepted baseline did not establish a first reading within {ceiling} paid looks.")
+            return row
+        current = row["reading_cost"]["current"]
+        if current["state"] == "unread":
+            row["reason_codes"].append("target-unread")
+            row["issues"].append("The policy ended without reading the required target.")
+        elif current["looks"] > ceiling:
+            row["reason_codes"].append("reading-ceiling-exceeded")
+            row["issues"].append(f'The first reading took {current["looks"]} paid looks, above the maximum of {ceiling}.')
+        if not new["verified_success"]:
+            row["reason_codes"].append("completion-lost")
+            row["issues"].append("The independent evaluator did not verify task completion.")
+    for witness in witnesses:
+        witness["change"] = "preserved" if witness["current_verified"] else "lost"
+    if row["reason_codes"] or any(w["change"] == "lost" for w in witnesses):
+        row["status"] = "lost"
     else:
-        witness["change"] = "preserved"
         row["status"] = "trace-changed" if old["steps"] != new["steps"] else "preserved"
     return row
 

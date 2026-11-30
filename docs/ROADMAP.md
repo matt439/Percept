@@ -16,7 +16,7 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-**Start with milestone 42**, selecting required release paths from a saved baseline. Milestones 26–27 and 29–41 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 42–45 are open. [Choosing a checklist layout across two tasks](VALIDATION.md#choosing-a-checklist-layout-across-two-tasks)
+Milestones 1–27 and 29–45 are complete. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. The most recent release carried the chosen checklist layout into the course stylesheet and located a later loss of the reference reset. [Measurements and release brief](VALIDATION.md#following-the-checklist-design-through-release)
 
 | Stage | Milestones | Decision or deliverable |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 | [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 complete | The comparisons established the checklist type size, where to put the CSV button at each text size, and where to label the Commander field. The gallery caption choice remains open across image orders. |
 | [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 complete | Clearing cached rows preserved the intended selection. List return depended on the search and image order. Inline corrections were read sooner. |
 | [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 complete | The larger native Clear preserved both checklist tasks. Resuming an interrupted comparison reproduced the same decisions and cited steps. |
-| [Follow a decision through release](#follow-a-decision-through-release) | 42–45 | Declare a required path and its discovery cost, locate a regression across revisions and reproduce a decision in the app's own source. |
+| [Follow a decision through release](#follow-a-decision-through-release) | 42–45 complete | The course stylesheet reproduced all four required outcomes and reading costs. The release history bracketed a regression, verified its revert and detected a relapse. |
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
@@ -115,6 +115,8 @@ Let a developer continue a frozen suite in a fresh output directory after an int
 Use the course designs from 29 and 39 for two goals on the same checklist. One path clears all ticks. The other unticks only the named item while preserving its neighbour. Verify the final set in the page and storage for each goal. Deliberately untick the wrong item to prove that a tally of one can still fail the selective task. Declare which paths must survive before comparing layouts. From the same saved runs, show the recommendation when reset alone is required and when both goals matter. A loss on the selective edit must appear beside any gain on reset. If no design satisfies both, cite the failed requirement for each. [Course task and seeded state](EXTERNAL_APP.md#measured-comparison)
 
 ### Follow a decision through release
+
+The [worked release](VALIDATION.md#following-the-checklist-design-through-release) implements the 12-pixel Clear label in a disposable course revision and tests the outcome against the earlier fixture prediction. The original acceptance checks follow.
 
 #### 42. Select release requirements from a saved baseline
 

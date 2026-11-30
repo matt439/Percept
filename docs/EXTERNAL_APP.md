@@ -27,6 +27,17 @@ python -m percept.suite replay "$lab/suite/matrix.json" --adapter $adapter --out
 
 The registration is trusted Python selected explicitly at each command. Rebuilding the report checks the original episodes against the adapter. To read the finished report on another computer, copy `rebuilt/index.html` and open it directly in a browser. Its projected views, actions, receipts and milestone links are embedded in the file.
 
+## Review the course stylesheet at a local revision
+
+To check the ordinary course stylesheet across releases, keep the same adapter and select both source tasks. Supply the full lowercase commit ID from the local course checkout for each run. The launcher verifies the commit embedded in the Git archive and fingerprints the extracted runtime assets. The working tree can stay on another revision.
+
+```powershell
+$revision = git -C $course rev-parse HEAD
+python -m percept.suite run --adapter $adapter --source $course --revision $revision --playwright $pw --scenario clear-source --scenario untick-source --output "$lab/source-review"
+```
+
+Each task runs two fresh copies of the archived page for both the full and reference policies. The worker measures Clear's computed font, button and word boxes before input and again after restoring the checklist. The adjacent Print button, root font, viewport and device scale track the rendering settings across revisions. Reset and single-item edit both check the visible and persisted checklist after reload. The original fixture-placement scenarios above still use the default course pin when the revision is omitted.
+
 ## What the course author supplied
 
 | File | Course-specific work |

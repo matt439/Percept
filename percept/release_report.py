@@ -57,6 +57,15 @@ def _path(row):
         fixture = {True: "qualified", False: "unqualified", None: "unavailable"}[row.get(f"{side}_fixture_qualified")]
         policy = {True: "passed", False: "missed", None: "unavailable"}[row.get(f"{side}_verified_success")]
         parts.append(f'<p><strong>{side.capitalize()}</strong> · Fixture {fixture} · Independent policy verdict {policy}</p>')
+    if "reading_cost" in row:
+        cost = row["reading_cost"]
+        parts.append(f'<h3>First reading of {escape(cost["target_label"])}</h3>'
+                     f'<p>The requirement allows up to {row["max_first_read_looks"]} paid looks.</p>')
+        for side in ("baseline", "current"):
+            reading = cost[side]
+            detail = {"unread": "target unread at episode end", "unavailable": "trace evidence unavailable",
+                      "read": f'{reading["looks"]} paid looks before first reading'}[reading["state"]]
+            parts.append(f'<p>{_step(reading["href"], side.capitalize())} · {detail}</p>')
     divergence = row["first_divergence"]
     if divergence:
         parts.append(f'<h3>First divergence</h3><p>{escape(divergence["description"])} '

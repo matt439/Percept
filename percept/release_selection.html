@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Select release requirements · Percept</title>
+  <style>
+    :root { color-scheme: light; font: 1rem/1.5 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #18302e; background: #f5f7f4; }
+    * { box-sizing: border-box; }
+    main { max-width: 62rem; margin: auto; padding: .75rem clamp(.4rem, 3vw, 2rem) 2rem; overflow-wrap: anywhere; }
+    h1, h2 { line-height: 1.2; margin: 0; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.7rem); }
+    header, fieldset { background: white; border: 0; border-top: .2rem solid #24705a; margin: 1.25rem 0; padding: clamp(1rem, 3vw, 2rem); }
+    .baseline { margin: .6rem 0 1.5rem; }
+    #release-name { font: inherit; width: 100%; margin-top: .25rem; padding: .5rem; border: 1px solid #73847e; border-radius: .2rem; }
+    .export { display: flex; gap: 1rem; flex-wrap: wrap; align-items: end; }
+    .name { flex: 1 1 18rem; }
+    .action { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+    button { font: inherit; font-weight: 600; color: white; background: #1e6654; border: 0; border-radius: .2rem; cursor: pointer; padding: .65rem .95rem; }
+    button:disabled { color: #45544e; background: #e2e9e5; cursor: default; }
+    fieldset { min-inline-size: 0; }
+    fieldset h2 { font-size: 1.25rem; }
+    .condition { margin: .35rem 0 .9rem; }
+    .option { border-top: 1px solid #d0ded7; padding: .55rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: start; }
+    .option label { display: flex; gap: .65rem; align-items: baseline; padding: .25rem 0; }
+    input[type=checkbox] { accent-color: #1e6654; width: 1.15rem; height: 1.15rem; flex-shrink: 0; margin: 0; align-self: start; margin-top: .2rem; }
+    .reason { margin: .15rem 0 .2rem 1.8rem; grid-column: 1 / -1; }
+    a { color: #145975; text-underline-offset: .18em; }
+    .option a { padding: .25rem 0; }
+    :focus-visible { outline: .18rem solid #146356; outline-offset: .2rem; }
+    @media (max-width: 34rem) {
+      .option { grid-template-columns: 1fr; }
+      .option a { margin-left: 1.8rem; justify-self: start; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <form id="selector">
+      <header id="export">
+        <h1>Select release requirements</h1>
+        <p class="baseline"><span id="baseline-name"></span> · <code id="revision"></code></p>
+        <p>Choose the outcomes your release must preserve. Each replay link opens the evidence in a new tab.</p>
+        <div class="export">
+          <label class="name">Requirements name
+            <input id="release-name" type="text" required>
+          </label>
+          <div class="action">
+            <span id="selected-count" role="status">0 selected</span>
+            <button id="download" type="submit" disabled>Download requirements</button>
+          </div>
+        </div>
+      </header>
+      <noscript>Enable JavaScript to select requirements in this page, or use the release selection command.</noscript>
+      <div id="conditions"></div>
+    </form>
+    <a href="#release-name">Return to export</a>
+  </main>
+  <script type="application/json" id="selection-data">__SELECTION_DATA__</script>
+  <script>
+    const data = JSON.parse(document.getElementById('selection-data').textContent);
+    const form = document.getElementById('selector');
+    const nameInput = document.getElementById('release-name');
+    const download = document.getElementById('download');
+    const choices = [];
+    document.getElementById('baseline-name').textContent = data.application + ' · Baseline ' + data.baseline_name;
+    document.getElementById('revision').textContent = data.application_revision;
+    nameInput.value = data.baseline_name + ' release requirements';
+
+    function element(tag, text) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      return node;
+    }
+
+    function addCondition(path, index) {
+      const fieldset = document.createElement('fieldset');
+      const heading = element('h2', path.scenario + ' · ' + path.layout + ' (' + path.side + ')');
+      heading.id = 'condition-' + index;
+      fieldset.setAttribute('aria-labelledby', heading.id);
+      const details = [path.task + ' task', path.profile + ' profile', path.rendering + ' rendering', path.scan_strategy + ' search'];
+      if (path.recovery_condition) details.push(path.recovery_condition + ' recovery');
+      const description = element('p', details.join(' · '));
+      description.className = 'condition';
+      description.id = heading.id + '-details';
+      fieldset.setAttribute('aria-describedby', description.id);
+      fieldset.append(heading, description);
+      document.getElementById('conditions').append(fieldset);
+      return fieldset;
+    }
+
+    const groups = new Map();
+    for (const option of data.options) {
+      const path = option.path;
+      const key = JSON.stringify([path.scenario, path.task, path.layout, path.side, path.profile,
+        path.rendering, path.scan_strategy, path.recovery_condition]);
+      if (!groups.has(key)) groups.set(key, addCondition(path, groups.size + 1));
+      const row = document.createElement('div');
+      row.className = 'option';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = option.id;
+      input.disabled = !option.established;
+      const label = document.createElement('label');
+      label.append(input, element('span', path.milestone || 'Independent completion'));
+      row.append(label);
+      if (option.href) {
+        const number = option.href.split('-').pop();
+        const link = element('a', 'Replay step ' + number);
+        link.href = option.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        row.append(link);
+      }
+      if (!option.established) {
+        const reason = element('p', option.reason || 'The baseline did not establish this outcome.');
+        reason.className = 'reason';
+        reason.id = 'reason-' + choices.length;
+        input.setAttribute('aria-describedby', reason.id);
+        row.append(reason);
+      }
+      groups.get(key).append(row);
+      choices.push({input, path});
+    }
+
+    function selectedPaths() {
+      return choices.filter(choice => choice.input.checked && !choice.input.disabled).map(choice => choice.path);
+    }
+
+    function update() {
+      const count = selectedPaths().length;
+      document.getElementById('selected-count').textContent = count + ' selected';
+      download.disabled = !count || !nameInput.value.trim();
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = nameInput.value.trim();
+      const paths = selectedPaths();
+      if (!name || !paths.length) return;
+      const requirements = {name, application: data.application, paths};
+      const blob = new Blob([JSON.stringify(requirements, null, 2) + '\n'], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'release-requirements.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    update();
+  </script>
+</body>
+</html>

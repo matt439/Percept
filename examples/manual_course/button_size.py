@@ -8,6 +8,8 @@ from .policy import LABEL
 
 
 def _supported(task, layout):
+    if task in ("clear-source", "untick-source"):
+        return layout == "source"
     if task in ("clear-design", "untick-design"):
         return layout in ("native", "raised", "native-12")
     if task == "clear-size":
@@ -24,8 +26,12 @@ def classify_treatment(summary):
     typography = summary["typography"]
     before, actual = typography["before"], typography["actual"]
     box, native = measured_box(actual["button"]), measured_box(before["button"])
-    if (not box or not native or before["font_css_px"] != 11 or proof["after"] != actual["button"]
+    if (not box or not native or proof["after"] != actual["button"]
             or proof["before"] != before["button"] or proof["center_receives_input"] is not True):
+        return False, False
+    if layout == "source":
+        return before == typography["native_sized"] == actual and proof["reason"] is None, False
+    if before["font_css_px"] != 11:
         return False, False
     position, _, size = layout.partition("-")
     x, y = (24, (proof["viewport"]["height"] - box.height) / 2) if position == "raised" else (native.x, native.y)
@@ -41,7 +47,8 @@ def classify_treatment(summary):
 
 def _measured(sample, viewport):
     box = measured_box(sample["button"])
-    return (sample["label"] == LABEL and sample["font_css_px"] in (11, 12, 13)
+    font = sample["font_css_px"]
+    return (sample["label"] == LABEL and type(font) in (float, int) and isfinite(font) and font > 0
             and box and viewport.fits(box) and type(sample["scroll_y"]) in (int, float) and isfinite(sample["scroll_y"])
             and all(measured_box(sample[key]) for key in ("toolbar", "print", "tally"))
             and [word["text"] for word in sample["words"]] == LABEL.split()

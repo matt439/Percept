@@ -13,6 +13,8 @@ const {chromium} = require(env.PERCEPT_PLAYWRIGHT);
 const selective = require('./selective.cjs');
 const origin = 'http://manual-course.test';
 const target = '#clearChecks';
+const sourceLayout = env.PERCEPT_LAYOUT === 'source';
+const editItem = ['untick-design', 'untick-source'].includes(env.PERCEPT_TASK);
 const viewport = {width: 960, height: 720};
 const seed = ['shoes', 'radio'];
 const storageKey = 'bite-point-checklist';
@@ -25,7 +27,7 @@ const save = (name, value) => fs.writeFileSync(path.join(env.PERCEPT_OUTPUT, nam
 async function capture(page, readingTarget = target) {
   const scene = await capturePage(page, readingTarget);
   // Both goals in the three-design comparison expose the same native label controls.
-  const includeItems = ['clear-design', 'untick-design'].includes(env.PERCEPT_TASK);
+  const includeItems = sourceLayout || ['clear-design', 'untick-design'].includes(env.PERCEPT_TASK);
   const additional = await page.evaluate(includeItems => {
     const visible = [];
     const controls = 'a[href],input[type="checkbox"]' + (includeItems ? ',.checks label .what' : '');
@@ -108,6 +110,16 @@ async function typography(page) {
 }
 
 async function place(page, layout, broken, original) {
+  if (layout === 'source') {
+    // Read the ordinary stylesheet on every visit without applying a treatment.
+    const actual = await typography(page);
+    const after = actual.button;
+    const center = {x:after.x + after.width / 2, y:after.y + after.height / 2};
+    const hit = await recipient(page, center) === 'clearChecks';
+    const qualified = !broken && hit && equal(original, actual) && actual.label === 'Clear the ticks';
+    return {actual, nativeSized:actual, treatment:{layout, before:original.button, after, viewport,
+      expected_anchor:null, center_receives_input:hit, qualified, reason:qualified ? null : 'unexpected-source-layout'}};
+  }
   const [position, requestedSize] = layout.split('-');
   const before = original.button;
   const raised = position === 'raised';
@@ -169,7 +181,7 @@ async function interruptCheckpoint(browser) {
 
 async function runPolicy(page, report) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY || 'coverage';
-  const edit = report.task === 'untick-design';
+  const edit = editItem;
   const readingTarget = edit ? selective.target : target;
   const script = edit ? 'selective_policy.py' : 'policy.py';
   const args = [path.join(__dirname, script), '--profile', profile, '--scan-strategy', strategy];
@@ -220,6 +232,12 @@ async function runPolicy(page, report) {
         const checks = {checklist_cleared:!!report.input_witnesses.checklist_cleared &&
           after.total === seededState.total && equal(after.checked, []),
           storage_cleared:equal(after.stored, []), count_cleared:after.count === clearedState.count};
+        if (sourceLayout) {
+          report.checklist.before_reload = after;
+          await page.reload({waitUntil:'load'});
+          report.checklist.reloaded = await state(page);
+          checks.reload_cleared = equal(report.checklist.reloaded, clearedState);
+        }
         reply({...checks, verified_success:req.claimed_complete === true && Object.values(checks).every(Boolean)});
         continue;
       }
@@ -275,9 +293,10 @@ async function runPolicy(page, report) {
 
 async function main() {
   const layout = env.PERCEPT_LAYOUT;
-  assert(layout === 'restored-11' || /^(?:native|raised)(?:-1[23])?$/.test(layout));
+  assert(sourceLayout || layout === 'restored-11' || /^(?:native|raised)(?:-1[23])?$/.test(layout));
   const broken = env.PERCEPT_BROKEN === '1';
   const task = env.PERCEPT_TASK || 'clear-checklist';
+  assert.equal(sourceLayout, ['clear-source', 'untick-source'].includes(task));
   const browser = await chromium.launch({headless:true, executablePath:env.PERCEPT_BROWSER});
   const report = {task, layout, completed:false, browser_version:browser.version(),
     playwright_core_version:require(path.join(env.PERCEPT_PLAYWRIGHT, 'package.json')).version,
@@ -301,7 +320,8 @@ async function main() {
     if (env.PERCEPT_INTERRUPT === '1') await interruptCheckpoint(browser);
     const start = await capture(page);
     save('suite-start.json', start);
-    report.rendering = await measureRendering(page, target, 'default');
+    // The Print button measures the surrounding rendering while source revisions change Clear.
+    report.rendering = await measureRendering(page, sourceLayout ? '.checktools [data-print]' : target, 'default');
     const original = await typography(page);
     const placement = await place(page, layout, broken, original);
     report.treatment = placement.treatment;
@@ -320,7 +340,7 @@ async function main() {
     report.milestones.ordinary_clear_verified = checklist.probe_click.recipient === 'clearChecks'
       && equal(checklist.probe_after, clearedState);
     assert(report.milestones.ordinary_clear_verified);
-    if (task === 'untick-design') {
+    if (editItem) {
       report.selective = {positions:[]};
       report.input_witnesses.item_unticked = null;
       for (const [name, id] of [['right', 'radio'], ['wrong', 'shoes']]) {

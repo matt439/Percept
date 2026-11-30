@@ -288,6 +288,92 @@ class RequiredPathsTest(unittest.TestCase):
     def review(self, current, expected="application-revision"):
         return review_paths(self.original, current, expected, self.requirements)
 
+    def test_paid_first_reading_ceiling_is_inclusive_and_requires_a_cited_reading(self):
+        from percept.release_report import render as render_release
+        self.path["max_first_read_looks"] = 2
+        changed = revision(self.original, "b" * 40, "later reading")
+        self.assertEqual("preserved", self.review(changed)["verdict"])
+        current = changed["episodes"][0]
+        current["steps"].insert(2, digest("one more paid look"))
+        current.update(first_read_step=4, first_read_looks=3)
+        current["milestones"][1]["steps"] = [4]
+        current["milestones"][2]["steps"] = [5]
+        report = self.review(changed)
+        [row] = report["paths"]
+        self.assertEqual(("lost", 1), (report["verdict"], report["exit_code"]))
+        self.assertEqual(["reading-ceiling-exceeded"], row["reason_codes"])
+        self.assertEqual({"state": "read", "looks": 3, "href": "current/index.html#pair-1-baseline-4"},
+                         row["reading_cost"]["current"])
+        self.assertTrue(row["current_verified_success"])
+        self.assertEqual("preserved", row["driving_milestones"][0]["change"])
+        self.assertIn("3 paid looks before first reading", render_release(report))
+        self.path["max_first_read_looks"] = 4
+        self.assertEqual("trace-changed", self.review(changed)["verdict"])
+        del self.path["max_first_read_looks"]
+        self.assertNotIn("reading_cost", self.review(changed)["paths"][0])
+        self.assertEqual("trace-changed", self.review(changed)["verdict"])
+
+    def test_cost_requires_completion_even_when_a_selected_milestone_passes(self):
+        self.path.update(max_first_read_looks=2, milestone="Edit applied")
+        changed = revision(self.original, "b" * 40, "unsaved edit")
+        current = changed["episodes"][0]
+        current["verified_success"] = False
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("lost", row["status"])
+        self.assertEqual(["completion-lost"], row["reason_codes"])
+        self.assertEqual(["preserved", "lost"], [m["change"] for m in row["driving_milestones"]])
+        self.assertTrue(row["driving_milestones"][1]["current_href"].endswith("-4"))
+        lose_recovery(current)
+        [row] = self.review(changed)["paths"]
+        self.assertEqual(["target-unread", "completion-lost"], row["reason_codes"])
+        self.assertEqual({"state": "unread", "looks": None, "href": "current/index.html#pair-1-baseline-3"},
+                         row["reading_cost"]["current"])
+
+    def test_ceiling_baseline_and_both_traces_must_support_the_requirement(self):
+        changed = revision(self.original, "b" * 40, "other revision")
+        self.path["max_first_read_looks"] = 1
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("inconclusive", row["status"])
+        self.assertEqual(["baseline-unverified"], row["reason_codes"])
+        self.path["max_first_read_looks"] = 2
+        current = changed["episodes"][0]
+        current.update(first_read_step=None, first_read_looks=0)
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("inconclusive", row["status"])
+        self.assertEqual(["missing-reading-evidence"], row["reason_codes"])
+        self.assertIsNone(row["reading_cost"]["current"]["href"])
+        del current["first_read_looks"]
+        [row] = self.review(changed)["paths"]
+        self.assertEqual(["missing-reading-evidence"], row["reason_codes"])
+        current.update(steps=[], policy_valid=False, verified_success=None, first_read_looks=None)
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("inconclusive", row["status"])
+        self.assertIn("missing-reading-evidence", row["reason_codes"])
+        self.assertTrue(row["current_fixture_qualified"])
+        self.assertIsNone(row["current_verified_success"])
+
+    def test_ceiling_requires_matching_budgets_and_qualified_fixtures(self):
+        self.path["max_first_read_looks"] = 2
+        changed = revision(self.original, "b" * 40, "other revision")
+        current = changed["episodes"][0]
+        lose_recovery(current)
+        current["history_inputs"]["budgets"]["looks_remaining"] = 1
+        [row] = self.review(changed)["paths"]
+        self.assertEqual(("inconclusive", ["incompatible-inputs"]), (row["status"], row["reason_codes"]))
+        current["history_inputs"]["budgets"]["looks_remaining"] = 40
+        current["fixture_qualified"] = False
+        [row] = self.review(changed)["paths"]
+        self.assertEqual(("inconclusive", ["broken-fixture"]), (row["status"], row["reason_codes"]))
+
+    def test_zero_look_reading_and_invalid_limits(self):
+        self.path["max_first_read_looks"] = 0
+        self.original["episodes"][0].update(first_read_step=1, first_read_looks=0)
+        self.assertEqual("preserved", self.review(self.original, "unchanged")["verdict"])
+        for value in (-1, True, False, 1.5, None, "2"):
+            self.path["max_first_read_looks"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_requirements(self.requirements)
+
     def test_preserved_path_reports_verified_citations_on_both_sides(self):
         review = self.review(self.original, "unchanged")
         self.assertEqual(("preserved", 0), (review["verdict"], review["exit_code"]))
@@ -381,6 +467,52 @@ class RequiredPathsTest(unittest.TestCase):
         [outcome] = row["driving_milestones"]
         self.assertEqual("Independent completion", outcome["label"])
         self.assertTrue(outcome["current_href"].endswith("-4"))
+
+
+class BaselineSelectionTest(unittest.TestCase):
+    def test_selects_specific_conditions_for_same_label_and_cites_matching_witnesses(self):
+        from percept.release_selection import catalog, select_requirements
+
+        interrupted = dict(episode(), ordinal=2, recovery_condition="interrupted")
+        baseline = snapshot(episode(), interrupted)
+        options = {option["id"]: option for option in catalog(baseline)}
+        self.assertEqual("baseline/index.html#pair-1-baseline-3", options["1-baseline:m2"]["href"])
+        self.assertEqual("baseline/index.html#pair-2-baseline-4", options["2-baseline:complete"]["href"])
+        picks = ["2-baseline:m2=Read after resuming", "1-baseline:m2=Read normally", "2-baseline:complete"]
+        document = select_requirements(baseline, "Both searches", picks)
+        resumed, ordinary, completion = document["paths"]
+        self.assertEqual(resumed["milestone"], ordinary["milestone"])
+        self.assertEqual("interrupted", resumed["recovery_condition"])
+        self.assertNotIn("recovery_condition", ordinary)
+        self.assertNotIn("milestone", completion)
+        self.assertEqual("Read after resuming", resumed["name"])
+        self.assertEqual("preserved", review_paths(baseline, baseline, "unchanged", document)["verdict"])
+
+    def test_lists_qualified_miss_but_refuses_to_export_it_or_a_missing_citation(self):
+        from percept.release_selection import catalog, select_requirements
+
+        row = episode()
+        lose_recovery(row)
+        row["milestones"][0]["steps"] = []
+        baseline = snapshot(row)
+        options = {option["id"]: option for option in catalog(baseline)}
+        self.assertFalse(options["1-baseline:complete"]["established"])
+        self.assertEqual("baseline/index.html#pair-1-baseline-3", options["1-baseline:complete"]["href"])
+        self.assertIsNone(options["1-baseline:m1"]["href"])
+        for pick in ("1-baseline:complete", "1-baseline:m1", "1-baseline:m2", "2-candidate:complete"):
+            with self.subTest(pick=pick), self.assertRaises(ValueError):
+                select_requirements(baseline, "Reset", [pick])
+
+    def test_refuses_duplicate_picks_names_and_a_broken_pair(self):
+        from percept.release_selection import select_requirements
+
+        baseline = snapshot(episode())
+        for picks in ([], ["1-baseline:m1", "1-baseline:m1=another name"], ["1-baseline:m1=x", "1-baseline:m2=x"]):
+            with self.subTest(picks=picks), self.assertRaises(ValueError):
+                select_requirements(baseline, "Reset", picks)
+        baseline["episodes"][0]["comparable"] = False
+        with self.assertRaisesRegex(ValueError, "qualif"):
+            select_requirements(baseline, "Reset", ["1-baseline:complete"])
 
 
 if __name__ == "__main__":
