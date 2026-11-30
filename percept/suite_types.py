@@ -23,6 +23,7 @@ class TaskDefinition:
     profiles: tuple[str, ...] = ("full", "reference", "narrow")
     baseline: str = "native"
     treatment_at_start: bool = False
+    diagnostic_scope: str | None = None
 
 
 @dataclass(frozen=True)

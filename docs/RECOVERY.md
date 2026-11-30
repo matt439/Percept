@@ -38,3 +38,18 @@ Open `artifacts/recovery-comparison/report/index.html`. Copy the whole `report` 
 ```powershell
 python -m percept.recovery replay artifacts\recovery-comparison --output artifacts\recovery-replay
 ```
+
+## Compare Resume at the Apply point
+
+The centered notice cost the outward reference search 23 looks before dismissal and the top-to-bottom search 18. To test whether those looks would help recover the editor, keep Undo at its native position and center the same 112 × 44 CSS-pixel Resume button on the preceding Apply click. The comparison uses default text, pointer input, a 393 × 852 viewport, and the original 40-look and 60-action limits.
+
+Run the centered and Apply-point notices under full structured coverage, reference outward search and reference top-to-bottom search. Each has its own fresh no-notice control. A tenth fixture requests the Apply-point placement and intentionally leaves Resume centered. Its ordinary Apply and Resume clicks must work and its requested placement must fail qualification.
+
+```powershell
+$deck = 'C:\Projects\DeckLab'
+python -m percept.resume preview
+python -m percept.resume run --decklab $deck --fixture-python "$deck\.venv\Scripts\python.exe" --output artifacts\resume-at-apply
+python -m percept.resume replay artifacts\resume-at-apply --output artifacts\resume-at-apply-replay
+```
+
+Open `artifacts/resume-at-apply/report/index.html` for the decision and cited steps. The portable page shows looks spent through Apply, on the notice, and in the editor after dismissal. Opening the editor and restoring its original state are separate milestones. A missed Resume stays visible in the comparison, and a difference in looks to first reading requires a reading on both layouts. Prefer moving Resume if it gains an independently verified editor recovery and loses none across the three interrupted comparisons.

@@ -1,4 +1,6 @@
 """AuraDream task definitions and links between projected steps and fixture evidence."""
+from dataclasses import replace
+
 from .core import Box
 from .step_evidence import _accepted, _looks_before, _milestone, _one, _result, _word_steps
 from .suite_types import Scenario, TaskDefinition
@@ -95,7 +97,8 @@ SETUP = TaskDefinition(
     priority="Try a saved setup and recover the original composer settings without queuing generation.",
     start="A synthetic saved setup is selected in the open setups dialog over a different composer draft.",
     goal="Restore the selected saved setup, then use Undo to return the composer to its original settings.",
-    layouts={"native": "Native Undo placement", "undo-first": "Undo near the upper left of the composer"},
+    layouts={"native": "Native Undo placement", "undo-first": "Undo near the upper left of the composer",
+             "undo-beside-prompt": "Undo beside the changed prompt field"},
     strategies=("coverage",), actions=("look", "pointer", "stop"),
     target_label="Undo read after loading the setup", start_scope="saved setup dialog",
     fixture_checks={"isolated_start_verified": True},
@@ -104,8 +107,12 @@ SETUP = TaskDefinition(
 )
 
 TASKS = {task.id: task for task in (GALLERY, SETUP)}
+# This comparison requires a usable native baseline as well as a usable candidate.
+# A revision-history run can still measure a native button that has moved offscreen.
+PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
 SCENARIOS = {s.id: s for s in (
     Scenario(GALLERY.id, "Restore in the image lightbox", GALLERY, "restore-first"),
     Scenario(SETUP.id, "Undo after loading a setup", SETUP, "undo-first"),
+    Scenario("setup-prompt-undo", "Undo beside the changed prompt", PROMPT_RECOVERY, "undo-beside-prompt"),
 )}
-PRIMARY_SCENARIOS = tuple(SCENARIOS)
+PRIMARY_SCENARIOS = (GALLERY.id, SETUP.id)

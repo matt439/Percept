@@ -2,9 +2,10 @@ from copy import deepcopy
 import unittest
 
 from percept.auradream_policy import AuraPolicy
+from percept.browser_policy import DraftPolicy
 from percept.core import Box, Region, word_boxes
 from percept.demo import BASELINE, run
-from percept.recovery_evidence import recovery_evidence
+from percept.recovery_evidence import recovery_evidence, resume_phases
 from percept.recovery_policy import ResumeNotices
 
 
@@ -105,6 +106,59 @@ class RecoveryEvidenceTest(unittest.TestCase):
                 altered["recovery_condition"]["resume_button_bounds"] = vars(box)
                 with self.assertRaises(ValueError):
                     self.evidence(trace, altered)
+
+    def test_apply_point_requires_measured_geometry_and_an_observed_apply_click(self):
+        class DraftScene(GalleryScene):
+            button = Box(424, 438, 112, 44)
+            applied = False
+
+            def capture(self):
+                label = "Use this draft" if not self.applied else "Resume" if self.paused else "Undo"
+                words = word_boxes(label, self.button.x + 5, self.button.y + 12)
+                regions = [] if self.restored else [Region("button", self.button, words, button=True)]
+                return self.revision, regions
+
+            def click(self, x, y):
+                if self.applied:
+                    return super().click(x, y)
+                self.applied = True
+                self.apply_click = dict(x=int(x), y=int(y))
+                self.button = Box(x - 56, y - 22, 112, 44)
+                self.revision += 1
+                return True
+
+            def evaluate(self, report, proof):
+                return dict(applied=self.applied, restored=self.restored)
+
+        scene = DraftScene("interrupted")
+        policy = ResumeNotices(DraftPolicy(["Use this draft", "Undo"], "slots", ""))
+        trace = run(scene, BASELINE, full_view=True, policy=policy)
+        summary = scene.summary()
+        proof = summary["recovery_condition"]
+        proof.update(name="apply-point", apply_click=scene.apply_click)
+        result = recovery_evidence("apply-point", "marwyn", trace, summary)
+        self.assertEqual((1, 2, 3), (result["checkpoint_step"], result["dismiss_step"], result["resume_step"]))
+        self.assertEqual(dict(first_resume_step=2, phase_looks=dict(through_apply=0, on_notice=0, after_dismiss=0)),
+                         resume_phases(trace, result))
+        for mutation in (dict(resume_button_bounds=vars(GalleryScene.button)),
+                         dict(apply_click=None), dict(apply_click=dict(x=480, y=360))):
+            with self.subTest(mutation=mutation):
+                altered = deepcopy(summary)
+                altered["recovery_condition"].update(mutation)
+                with self.assertRaises(ValueError):
+                    recovery_evidence("apply-point", "marwyn", trace, altered)
+
+    def test_look_accounting_with_and_without_a_dismissal(self):
+        trace, _ = self.episode()
+        recovery = dict(checkpoint_step=1, modal_step=2, dismiss_step=2)
+        self.assertEqual(dict(through_apply=1, on_notice=0, after_dismiss=1),
+                         resume_phases(trace, recovery)["phase_looks"])
+        recovery["dismiss_step"] = None
+        self.assertEqual(dict(through_apply=1, on_notice=1, after_dismiss=0),
+                         resume_phases(trace, recovery)["phase_looks"])
+        trace["metrics"]["looks"] += 1
+        with self.assertRaisesRegex(ValueError, "episode look total"):
+            resume_phases(trace, recovery)
 
     def test_comparison_without_a_notice(self):
         trace, summary = self.episode("uninterrupted")

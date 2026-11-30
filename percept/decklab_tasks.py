@@ -1,6 +1,7 @@
 """DeckLab workflows and controlled placements."""
+from dataclasses import replace
 from .browser_policy import UNDO_TASK
-from .suite_evidence import commander_evidence, csv_evidence, undo_evidence
+from .suite_evidence import commander_evidence, commander_entry_evidence, csv_evidence, undo_evidence
 from .suite_types import Scenario, TaskDefinition
 
 
@@ -61,13 +62,35 @@ COMMANDER = TaskDefinition(
     evidence=commander_evidence,
 )
 
-TASKS = {task.id: task for task in (UNDO, CSV, COMMANDER)}
+COMMANDER_ENTRY = replace(
+    COMMANDER, id="commander-entry", title="Commander entry from the empty editor",
+    question="Should Build from my cards move below the editor heading?",
+    priority="Gain a verified search-to-recovery path while preserving every working path from the empty editor.",
+    layouts={"native": "Native Build entry", "entry-first": "Build below the heading"},
+    target_label="Build from my cards identified", treatment_at_start=True,
+    completion_checks=("build_options_opened", "search_opportunity", *COMMANDER.completion_checks),
+    evidence=commander_entry_evidence,
+)
+COMMANDER_SHEET = replace(
+    COMMANDER, id="commander-sheet", title="Commander search-sheet diagnostic",
+    question="Can the policy find Marwyn and restore the original editor when the search sheet is already open?",
+    priority="Identify which paths work after the fixture has opened search.",
+    start="The Commander search sheet is open over the empty editor and the search query is blank.",
+    goal="Starting in Commander search, " + COMMANDER.goal.split(", ", 1)[1],
+    layouts=COMMANDER_ENTRY.layouts, start_scope="open dialog",
+    fixture_checks={**COMMANDER.fixture_checks, "search_sheet_open_verified": True},
+    diagnostic_scope="The fixture opened search before the policy began. Use the empty-editor comparison to choose the entry placement.",
+)
+
+TASKS = {task.id: task for task in (UNDO, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET)}
 
 
 SCENARIOS = {s.id: s for s in (
     Scenario("undo-recovery", "Undo beside the changed row", UNDO, "row-undo"),
     Scenario("csv-guidance", "CSV guidance at the import entry point", CSV, "entry-guidance"),
     Scenario("commander-discovery", "Commander search before the instructions", COMMANDER, "search-first"),
+    Scenario("commander-entry", "Build from my cards below the editor heading", COMMANDER_ENTRY, "entry-first"),
+    Scenario("commander-sheet", "Start with Commander search open", COMMANDER_SHEET, "entry-first"),
     Scenario("raised-undo", "Raise Undo after Apply", UNDO, "raised-undo"),
     Scenario("unchanged-control", "Repeat the native CSV layout", CSV, "native", "unchanged"),
     Scenario("broken-fixture", "Omit the declared CSV placement", CSV, "entry-guidance", "broken"),

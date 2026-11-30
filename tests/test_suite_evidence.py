@@ -1,6 +1,6 @@
 import unittest
 
-from percept.suite_evidence import commander_evidence, csv_evidence, undo_evidence
+from percept.suite_evidence import commander_entry_evidence, commander_evidence, csv_evidence, undo_evidence
 
 
 def region(label, *, y=240, affordance="button_like"):
@@ -127,3 +127,19 @@ class SuiteEvidenceTest(unittest.TestCase):
         trace.steps[2]["view"]["observed_regions"] = []
         trace.add("stop", region("Find a commander by name", affordance="text_field_like"))
         self.assertIsNone(commander_evidence(trace.report(), dict(submitted_matching_search=True), {})["first_read_step"])
+
+    def test_entry_read_and_options_citation_use_the_measured_button(self):
+        trace = Trace()
+        build = region("Build from my cards", y=240)
+        trace.add("look", region("Build from my cards", y=320))
+        trace.add("pointer", build)
+        trace.add("pointer", region("Find commanders"))
+        trace.add("stop")
+        summary = dict(treatment=dict(after=build["bounds_css_px"]), milestones=dict(empty_editor_verified=True))
+        oracle = dict(build_options_opened=True, search_opportunity=True)
+        result = commander_entry_evidence(trace.report(), oracle, summary)
+        self.assertEqual((2, 1, True), (result["first_read_step"], result["first_read_looks"], result["treatment_reached"]))
+        self.assertEqual([[2], [2], [3]], [item["steps"] for item in result["milestones"][:3]])
+        trace.steps[1]["receipt"]["status"] = "no_effect"
+        result = commander_entry_evidence(trace.report(), dict(build_options_opened=False, search_opportunity=False), summary)
+        self.assertEqual([True, False, False], [item["verified"] for item in result["milestones"][:3]])

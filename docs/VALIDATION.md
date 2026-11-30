@@ -379,7 +379,7 @@ python -m percept.suite replay artifacts\aura-layouts\matrix.json --output artif
 | Task at 960 × 720, default text | Full structured policy | Foveated reference policy |
 | --- | --- | --- |
 | Return the binned image to the gallery | Read Restore at step 1 and restored the drawing on both placements. | Recovered on both placements. First read took 14 looks with native Restore and 17 with upper-left Restore. |
-| Load the saved setup and undo it | Loaded the setup at step 1 and recovered the original composer at step 2 on both placements. The generation queue stayed empty. | Loaded the setup, then exhausted 40 looks on each placement before reading Undo. The paired first-reading difference is unset. |
+| Load the saved setup and undo it | Loaded the setup at step 1 and recovered the original composer at step 2 on both placements. The generation queue stayed empty. | Loaded the setup at step 33 after 32 looks. Its eight remaining looks never revealed Undo on either placement. The paired first-reading difference is unset. |
 
 All four pairs qualified in `artifacts/auradream-portability-release`. Six of the eight independent policy runs completed. On the alternate placement the original button's top-left corner measured (153.59, 129.59) CSS pixels, within one pixel of the prescribed (153.6, 129.6). The check also verified size, viewport containment and that the button received input at its center. The relocated offline report exposed 129 projected steps and all 417 links resolved in Chrome at a 390-pixel viewport.
 
@@ -438,6 +438,79 @@ The [experiment plan and reproduction commands](RECOVERY.md) fix the two placeme
 **Qualification on 30 November 2026.** All ten pairs qualified with stable inputs, matching starts and the predeclared placements. The browser verified the blocking notice, trusted dismissal and surviving workflow state in all ten interrupted episodes. All twenty fixtures disposed their browser and temporary data with zero screenshots or unexpected writes. Independent evaluators verified recovery in 6 of 12 DeckLab episodes and 8 of 8 AuraDream episodes. DeckLab used the pinned revision `f2ec34ac8aba` at 393 × 852 CSS px. AuraDream used `59c4bc4f68d0` at 960 × 720. Both used Chrome 158.0.8127.37 and Playwright 1.65.0. The initial development run changed an input during execution and was excluded from these results.
 
 Regenerating the brief from the saved matrices and fixtures produced three byte-identical HTML files. After relocation, offline Chrome at 390 and 1280 CSS px resolved all 1,459 links, opened all 42 distinct step citations from the brief, and matched all 409 displayed steps to the original projections, actions and receipts. The report made zero external requests. The decision page's SHA-256 was `b4ea9184fca6e68e40f2799a8be6daf93f6e35f738f46e0f6aa5340757dd2e5d`. Percept also passed 83 contract checks, 190 unit tests and all six synthetic demo conditions. These results cover one centered notice and deterministic policies at default text size. No participant sessions were run.
+
+## Four layout choices across DeckLab and AuraDream
+
+These comparisons answer four questions left by the earlier suites. Each controls one design change and measures its effect within the same task, profile, search, rendering and budget. The [acceptance checks](ROADMAP.md#resolve-open-layout-choices) specify which outcomes can change each decision.
+
+| Design question | What must change for the policy | Independent outcome |
+| --- | --- | --- |
+| Should Resume follow Apply? | Read and dismiss the blocking notice with enough of the original 40-look allowance to find native Undo. | Undo restores the original DeckLab editor after dismissal. |
+| Should `collector number` stay together? | Acquire the printing fields and identify the blank template from the entry guidance. | The cited answer satisfies both requirements and the collection stays empty. |
+| Should Build from my cards follow the editor heading? | Find the entry, open the build options and reach Commander search. | The selected card is Marwyn, its temporary draft is applied, and Undo restores the original editor. A search-sheet start measures the downstream path separately. |
+| Should setup Undo sit beside the changed prompt? | Read Undo after loading the selected saved setup. | Undo restores the original composer values and the generation queue stays empty. |
+
+Use the [local fixture prerequisites](ADAPTERS.md#try-a-worked-comparison) and a fresh output directory for each command below. The fixed viewport is 393 × 852 CSS px in DeckLab and 960 × 720 in AuraDream.
+
+```powershell
+$deck = 'C:\Projects\DeckLab'
+$aura = 'C:\Projects\AuraDream'
+$pw = Join-Path $deck 'decklab\ui_review\node_modules\playwright-core'
+python -m percept.resume run --decklab $deck --fixture-python "$deck\.venv\Scripts\python.exe" --output artifacts\resume-example
+python -m percept.csv_wrap run --decklab $deck --fixture-python "$deck\.venv\Scripts\python.exe" --output artifacts\csv-wrap-example
+python -m percept.suite run --scenario commander-entry --scenario commander-sheet --decklab $deck --fixture-python "$deck\.venv\Scripts\python.exe" --output artifacts\commander-entry-example
+python -m percept.suite run --app auradream --scenario setup-prompt-undo --auradream $aura --fixture-python "$aura\.venv\Scripts\python.exe" --playwright $pw --output artifacts\setup-prompt-example
+```
+
+Open `report/index.html` for Resume and `replay/index.html` for the other three comparisons. Each page contains the projected observations, actions and receipts used in its findings.
+
+### DeckLab Resume at the Apply point
+
+**Place Resume at the previous Apply click when the priority is restoring the editor.** This gained one verified outward-search recovery and preserved the full control's recovery. The top-to-bottom search could dismiss the centered notice but missed the moved button entirely. If dismissing the notice under both searches is required, neither placement satisfies that requirement together with editor recovery. [Experiment rule and offline replay command](RECOVERY.md#compare-resume-at-the-apply-point)
+
+| Default text, native Undo | Centered Resume | Resume at Apply | No notice |
+| --- | --- | --- | --- |
+| Full structured | Dismissed at step 2, restored at 3. | Dismissed at 2, restored at 3. | Restored at 2. |
+| Reference outward | Applied at 14, dismissed at 38, ended at 43 without reading Undo (13 / 23 / 4 looks). | Applied at 14, dismissed at 16, read Undo and restored at 19 (13 / 1 / 2 looks). | Restored at 17. |
+| Reference top-to-bottom | Applied at 14, dismissed at 33, ended at 43 without reading Undo (13 / 18 / 9 looks). | Applied at 14, ended at 42 with the notice still open (13 / 27 / 0 looks). | Missed Undo. |
+
+The three counts are admitted looks through Apply, on the notice, and after dismissal. Both notices used the same 112 × 44 button. Its center moved from (196.5, 426) to the reference policy's actual click at (196.5, 818). The outward search saved 22 looks finding Resume. Its difference in looks to first Undo reading is unset because the centered run never read Undo.
+
+The three pairs and three no-notice controls qualified in `artifacts/resume-placement-release`. Five of those nine episodes restored the editor. A tenth fixture deliberately left Resume centered when the Apply-point placement was requested. Its policy restored the editor, and the placement check rejected it. All ten fixtures cleaned up.
+
+### DeckLab CSV printing field across a line break
+
+**Keep `collector number` together for the full structured reader at default text.** This reader saw the template at step 3 on all three layouts. With the original wrap the word tops were 583 and 607 CSS px, and the reader stopped without a complete answer after 40 looks. A nonbreaking space put both words at 607. At step 3 the same reader could cite both printing fields and the blank template, with zero looks. Restoring the original space restored the split and reproduced the miss. The wording and field order matched across the three runs. The guide still occupied four lines, and the template stayed at y=689.
+
+At 125% text the words already shared a line at y=548.75. The full reader completed on all three layouts. At default text the reference and narrow policies cited both fields on every layout but never identified the template. At 125% neither opened the sheet, leaving the effect of wrapping unmeasured for those policies. The full reader's paired first-template-reading difference was zero at each text size. The constrained differences are unset.
+
+All six original / protected / restored comparisons qualified in `artifacts/csv-wrap-final`. The collection stayed empty in all 18 episodes. The original and restored episodes reproduced the earlier entry-guidance traces in all six conditions. Open the first condition in the replay for the default full reader's field and template evidence at step 3. Rebuild the page with `python -m percept.csv_wrap replay artifacts\csv-wrap-final --output artifacts\csv-wrap-rebuilt` and a fresh output path.
+
+### DeckLab entry to Commander search
+
+**Keep Build from my cards in its native position.** Moving it below the heading lost the default-text reference policy's path to a restored editor and gained none at 125%. In the native default run the policy read and clicked Build at step 3, opened search at 6, identified the field at 12, selected Marwyn at 17, and restored the editor at 35. The moved run spent all 40 looks and stopped at 41 without activating Build. At 125%, the reference policy missed both entries. The narrow policy missed both at both sizes. The full control recovered on all four layouts and renderings.
+
+The same Build button moved from (112.22, 615) to (16, 174) at default text and from (95.41, 650.38) to (16, 198.75) at 125%. Both positions placed it four CSS pixels below the heading. A coordinate click opened the original options, and the Find commanders button and search field retained their measured boxes.
+
+**Search-sheet diagnostic.** Starting inside the sheet let the default reference policy identify the field at step 6, select Marwyn at 11 and restore the editor at 29, after 23 looks. It did this on both layouts. At 125% it still missed the field from this start. The narrow policy also missed it at both sizes. The enlarged-text path therefore still needs changes downstream of Build.
+
+All 12 pairs in `artifacts/commander-entry-release` qualified and all 24 fixtures cleaned up. Independent evaluation passed in 5 of 12 empty-editor episodes and 6 of 12 sheet-start episodes. Replay pairs 3 and 4 cover the default and enlarged reference comparisons. Pairs 9 and 10 cover the same conditions from the open sheet.
+
+### AuraDream Undo beside the changed prompt
+
+**Keep native Undo for now.** The prompt-adjacent placement gained no verified recovery. In both reference episodes the policy loaded the setup at step 33, spent its remaining eight looks, and reached step 42 without reading Undo. The paired first-reading difference is unset. Both full structured controls loaded at step 1, read and clicked Undo at step 2, and restored the original composer, including the prompt and seed 49. All four generation queues stayed empty.
+
+The same 40.28 × 19 CSS-pixel button moved from (281.72, 155) to (339, 198). The fixture measured the new position again after the policy loaded the setup. Its left edge was eight pixels to the right of the prompt, with their centers aligned vertically. An ordinary coordinate click operated the button on both layouts. Both matched pairs qualified. A separate full-control episode that omitted the move failed its placement check even though it recovered the composer.
+
+The saved release is `artifacts/setup-prompt-undo-release`. In the replay, pair 1 links to both recoveries at step 2. Pair 2 links to the setup loads at step 33 and the final searches at step 42. The omitted-placement evidence is in `artifacts/setup-prompt-omitted-release`.
+
+### Offline replay and regression checks
+
+The qualified runs used DeckLab `f2ec34ac8aba`, AuraDream `59c4bc4f68d0`, Chrome 158.0.8127.37 and Playwright 1.65.0. The offline contract validator passed all 83 checks, the unit suite passed 211 tests, and all six synthetic demo episodes verified recovery.
+
+The four portable HTML files were moved away from the fixture outputs and opened in offline Chrome at 390 and 1280 CSS pixels. At each width, all 5,106 links resolved and all 207 distinct cited steps opened. The 1,627 displayed steps matched the projected views, actions and receipts in the 55 exported episodes. The pages fit both viewport widths. Chrome recorded no page errors or requests outside the relocated files.
+
+The six centered or uninterrupted Resume controls, twelve original or restored CSV runs, six native Commander entry runs and two native AuraDream setup runs reproduced the earlier projected traces and evaluator outcomes. The two earlier portability suites and the earlier interruption brief also rebuilt byte-for-byte, including their offline replays. These comparisons used deterministic policies in disposable pinned fixtures. No participant sessions were run.
 
 ## Deferred human validation pilot
 

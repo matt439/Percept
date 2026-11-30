@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // Keep the nodes and their event listeners. Source identities are private to this
 // document and remain stable when the sheet is expanded, moved or scrolled.
 async function install(page, layout) {
-  assert(['native', 'entry-guidance'].includes(layout));
+  assert(['native', 'entry-guidance', 'entry-field-together', 'entry-wrap-restored'].includes(layout));
   await page.addInitScript(layout => {
     const originals = new WeakMap();
     const ids = new WeakMap();
@@ -31,8 +31,22 @@ async function install(page, layout) {
       const guide = details.querySelector(':scope > p.sub');
       const template = details.querySelector(':scope > button');
       if (!guide || !template) return;
-      originals.set(details, {guide, template});
-      if (layout === 'entry-guidance') details.before(guide, template);
+      // Only the separator changes. Keep the same text node, words and token
+      // indices so the same reader and source-citation checks apply.
+      const guideText = guide.firstChild;
+      const originalText = guideText?.textContent;
+      const protectedText = originalText?.replace('collector number', 'collector\u00a0number');
+      const together = layout === 'entry-field-together' || layout === 'entry-wrap-restored';
+      let protectedBeforeRestore = null;
+      if (together && guide.childNodes.length === 1 && guideText?.nodeType === Node.TEXT_NODE) {
+        guideText.data = protectedText;
+        if (layout === 'entry-wrap-restored') {
+          protectedBeforeRestore = guideText.data;
+          guideText.data = originalText;
+        }
+      }
+      originals.set(details, {guide, template, originalText, protectedText, protectedBeforeRestore});
+      if (layout !== 'native') details.before(guide, template);
     }).observe(document, {childList:true, subtree:true, attributes:true, attributeFilter:['open']});
   }, layout);
 }
@@ -49,7 +63,7 @@ async function status(page, csvWords = {}) {
     const {guide, template} = nodes;
     const presented = el => el.isConnected && el.checkVisibility({opacityProperty:true, visibilityProperty:true})
       && (!details.contains(el) || details.open);
-    const correctGuide = presented(guide) && guide.textContent.includes('set code, collector number');
+    const correctGuide = presented(guide) && /set code, collector[ \u00a0]number/u.test(guide.textContent);
     const box = template.getBoundingClientRect();
     const templateVisible = presented(template) && !template.disabled && box.width > 0 && box.height > 0
       && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
@@ -94,7 +108,8 @@ async function prove(page, layout, rendering = 'default') {
     const dialog = details.closest('dialog');
     await Promise.all(dialog.getAnimations().filter(a => Number.isFinite(a.effect?.getTiming().iterations))
       .map(a => a.finished.catch(() => {})));
-    const {guide, template} = window.perceptCsvSources.original(details);
+    const {guide, template, originalText, protectedText, protectedBeforeRestore} =
+      window.perceptCsvSources.original(details);
     const file = dialog.querySelector('label.col-file-field');
     const box = node => {
       const {x, y, width, height} = node.getBoundingClientRect();
@@ -120,13 +135,67 @@ async function prove(page, layout, rendering = 'default') {
     const atEntry = guide.parentElement === file?.parentElement && template.parentElement === file.parentElement
       && guide.nextElementSibling === template && template.nextElementSibling === details
       && details.nextElementSibling === file;
-    const originalLabels = guide.textContent.includes('set code, collector number')
+    const originalLabels = /set code, collector[ \u00a0]number/u.test(guide.textContent)
       && template.textContent === 'Download blank collection CSV' && !template.disabled
       && details.querySelector('summary').textContent === 'Where to export, or start a CSV';
     const presented = el => el.checkVisibility({opacityProperty:true, visibilityProperty:true})
       && (!details.contains(el) || details.open);
     const closed = {initially_closed:!details.open, guide_presented:presented(guide),
       template_presented:presented(template), file:box(file)};
+    let fieldWrap = null;
+    if (atEntry) {
+      const node = guide.firstChild;
+      const wrapMode = layout === 'entry-field-together' ? 'together'
+        : layout === 'entry-wrap-restored' ? 'restored' : 'natural';
+      const actualText = guide.textContent;
+      const measure = () => {
+        const words = {};
+        const lines = [];
+        for (const match of node.data.matchAll(/\S+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          if (range.getClientRects().length !== 1) continue;
+          const bounds = box(range);
+          const token = match[0].replace(/[,.;]$/u, '');
+          if (['set', 'code', 'collector', 'number'].includes(token) && !Object.hasOwn(words, token))
+            words[token] = bounds;
+          const previous = lines.at(-1);
+          if (previous && Math.abs(previous.y - bounds.y) < 1) {
+            previous.text += ' ' + match[0];
+            previous.width = bounds.x + bounds.width - previous.x;
+          } else {
+            lines.push({...bounds, text:match[0]});
+          }
+        }
+        return {words, guide:box(guide), template:box(template), guide_lines:label(guide).lines, lines};
+      };
+      // Measure the actual, closed entry sheet before rebuilding either
+      // counterfactual. Template movement caused by reflow is part of the result.
+      const actual = measure();
+      let treatmentBeforeRestore = null;
+      if (protectedBeforeRestore !== null) {
+        node.data = protectedBeforeRestore;
+        treatmentBeforeRestore = measure();
+      }
+      node.data = originalText;
+      const natural = measure();
+      node.data = actualText;
+      const complete = row => ['set','code','collector','number'].every(key =>
+        row.words[key]?.width > 0 && row.words[key]?.height > 0) && row.guide_lines > 0
+        && row.guide_lines === row.lines.length && row.lines.map(line => line.text).join(' ') === originalText
+        && row.template.width > 0 && row.template.height > 0;
+      const oneLine = row => Math.abs(row.words.collector.y - row.words.number.y) < 1;
+      const wordsRetained = originalText.includes('set code, collector number and finish')
+        && protectedText !== originalText && guide.childNodes.length === 1
+        && actualText === (wrapMode === 'together' ? protectedText : originalText);
+      const restoreProved = wrapMode !== 'restored' || (protectedBeforeRestore === protectedText
+        && treatmentBeforeRestore && complete(treatmentBeforeRestore) && oneLine(treatmentBeforeRestore));
+      const qualified = Boolean(wordsRetained && complete(natural) && complete(actual) && restoreProved
+        && (wrapMode === 'together' ? oneLine(actual) : JSON.stringify(actual) === JSON.stringify(natural)));
+      fieldWrap = {mode:wrapMode, qualified, original_text:originalText, actual_text:actualText, natural, actual,
+        ...(treatmentBeforeRestore ? {treatment_before_restore:treatmentBeforeRestore} : {})};
+    }
     details.open = true;
     resetScroll();
     const after = box(template);
@@ -149,7 +218,7 @@ async function prove(page, layout, rendering = 'default') {
     const valid = retainedSizes && originalLabels && closed.initially_closed
       && ((atEntry && closed.guide_presented && closed.template_presented)
         || (native && !closed.guide_presented && !closed.template_presented));
-    const placed = layout === 'entry-guidance'
+    const placed = layout !== 'native'
       ? atEntry && after.y < before.y - 1 && guideAfter.y < guideBefore.y - 1
       : native && Object.keys(before).every(k => Math.abs(before[k] - after[k]) < 1);
     const scale = rendering === 'enlarged' ? 1.25 : 1;
@@ -157,8 +226,11 @@ async function prove(page, layout, rendering = 'default') {
     const renderingQualified = scaled(baseline.root_font_css_px, actual.root_font_css_px)
       && JSON.stringify(baseline.viewport) === JSON.stringify(actual.viewport)
       && Object.keys(actual.labels).every(k => scaled(baseline.labels[k].font_css_px, actual.labels[k].font_css_px));
-    const reason = !valid ? 'invalid-import-sheet' : !placed ? 'requested-placement-absent' : null;
-    return {qualified:valid && placed, reason, before, after, guide_before:guideBefore, guide_after:guideAfter,
+    const wrapVerified = layout === 'native' || fieldWrap?.qualified === true;
+    const reason = !valid ? 'invalid-import-sheet' : !placed ? 'requested-placement-absent'
+      : !wrapVerified ? 'requested-wrap-absent' : null;
+    return {qualified:valid && placed && wrapVerified, reason, before, after,
+      ...(fieldWrap ? {field_wrap:fieldWrap} : {}), guide_before:guideBefore, guide_after:guideAfter,
       original_labels:originalLabels, retained_sizes:retainedSizes,
       placement:atEntry ? 'entry-guidance' : native ? 'native' : 'other', closed,
       rendering:{name:rendering, scale, qualified:renderingQualified, default:baseline, actual}};

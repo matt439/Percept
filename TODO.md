@@ -4,15 +4,16 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- [ ] **Test Resume placement after Apply in DeckLab.** At default text the two interrupted reference searches dismissed the centered notice with four and nine looks left, then missed Undo. Compare centered Resume with Resume at the preceding Apply point, keeping native Undo and the original allowance fixed. Report dismissal and verified editor recovery separately. [Milestone 8 and acceptance checks](docs/ROADMAP.md#8-place-resume-where-the-interrupted-action-happened)
+- [ ] **Distinguish a covered label from a blocked click.** Vary an overlay's opacity and pointer interception independently, measure both reading and the recipient of a coordinate click, then repeat with the original and held-back positions. [Milestone 12 and acceptance checks](docs/ROADMAP.md#12-distinguish-a-covered-label-from-a-blocked-click)
 
 ## Next
 
-- [Resolve the remaining app choices](docs/ROADMAP.md#resolve-open-layout-choices) in milestones 9–11. Test a wrapped CSV field name, the route into Commander search at enlarged text, and Undo beside the changed AuraDream prompt.
-- [Qualify viewing and input conditions](docs/ROADMAP.md#qualify-more-viewing-and-input-conditions) in milestones 12–15, then [test error recovery and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) in milestones 16–19.
+- [Qualify contrast, viewport width and keyboard recovery](docs/ROADMAP.md#qualify-more-viewing-and-input-conditions) in milestones 13–15, then [test error recovery and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) in milestones 16–19.
 - [Use the evidence in development](docs/ROADMAP.md#use-the-evidence-in-development) in milestones 20–22. The three-design Undo brief can start from saved comparisons. External adapter authoring and release review each have a separate demonstration.
 
 ## Completed
+
+- **Resolve four layout choices in DeckLab and AuraDream.** Placing Resume at Apply gained an outward recovery. Keeping `collector number` together gained verified default-text guidance. Native Commander entry preserved the only default reference recovery, and moving AuraDream Undo beside the prompt gained none. [Conditions, controls and offline replays](docs/VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
 
 - **Compare recovery after an interruption.** All ten layout pairs qualified. DeckLab's constrained searches found neither Undo placement after resuming. AuraDream recovered on both layouts, and native Restore took three fewer looks under the reference search. [Measurements and offline brief](docs/VALIDATION.md#recovery-placement-after-an-interruption)
 - **Track design regressions.** A pinned AuraDream stylesheet change moved native Restore below the viewport. The portable brief identifies the lost reading and recovery at step 1, verifies both after a Git revert and flags a changed look budget as inconclusive. [Revision history demonstration](docs/VALIDATION.md#a-lost-restore-milestone-across-revisions)

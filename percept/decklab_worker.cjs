@@ -414,6 +414,7 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_FIXTURE_LAYOUT;
   delete env.PERCEPT_RENDERING;
   delete env.PERCEPT_RECOVERY_CONDITION;
+  delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
   const broker = process.env.PERCEPT_CONFORMANCE === '1'
@@ -479,7 +480,7 @@ async function policyRun(review, page, mode, hooks) {
         if (req.operation === 'click') {
           await hooks.beforeClick?.(req);
           await page.mouse.click(req.x,req.y);
-          await hooks.clicked?.(current);
+          await hooks.clicked?.(current, {x:req.x, y:req.y});
         } else {
           assert(hooks.allowScroll && [req.dx, req.dy].every(d => Number.isFinite(d) && Math.abs(d) <= 1500)
             && (req.dx || req.dy), 'Unsupported wheel command');
@@ -607,12 +608,17 @@ async function settleCommanderDialog(page) {
 function marwynHooks(review, page, before, capture, undoLayout, discovery = null, recovery = null) {
   let applied = false;
   let preview = false, undoActivated = false, createActivated = false;
+  let buildTarget = false, openedOptions = false;
   const hooks = {
     recovery,
-    async clicked() {
+    async clicked(_before, point) {
       if (recovery) await recovery.afterClick();
       if (discovery) {
         await settleCommanderDialog(page);
+        if (buildTarget) {
+          openedOptions ||= await page.locator('dialog[open]').getByRole('button',
+            {name:'Find commanders', exact:true}).isVisible();
+        }
         if (!preview && discovery.requests.some(row => row.operation === 'draft' && row.candidate)) {
           const shot = await capture('preview');
           preview = true;
@@ -630,7 +636,7 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
         await capture('applied');
         if (recovery) {
           const sameDraft = async () => JSON.stringify(await editorState(page)) === JSON.stringify(state);
-          await recovery.checkpoint(page, sameDraft);
+          await recovery.checkpoint(page, sameDraft, point);
         }
       }
     },
@@ -641,6 +647,7 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
       const evidenceBacked = req.slots_supported === true;
       if (restored) await capture('restored');
       const discoveryChecks = discovery ? evaluateDiscovery(discovery,createActivated) : {};
+      if (review.report.task === 'commander-entry') discoveryChecks.build_options_opened = openedOptions;
       return {applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
         ...discoveryChecks, verified_success:applied && restored && answerCorrect && evidenceBacked
           && Object.values(discoveryChecks).every(Boolean) && req.claimed_complete === true};
@@ -651,12 +658,17 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
     hooks.beforeClick = async ({x,y}) => {
       const target = await page.evaluate(({x,y}) => {
         const button = document.elementFromPoint(x,y)?.closest('button');
+        if (button?.textContent === 'Build from my cards' &&
+            (button.closest('.edit-start .actions') || button.previousElementSibling?.matches('.edit-head h1'))) {
+          return 'build';
+        }
         if (button?.matches('.bar-save')) return 'create';
         if (button?.matches('.bar-undo')) return 'undo';
         return null;
       }, {x,y});
       createActivated ||= target === 'create';
       undoActivated ||= applied && target === 'undo';
+      buildTarget = target === 'build';
     };
     hooks.typed = async query => {
       discovery.requests.push({operation:'typed', query});
@@ -815,8 +827,10 @@ async function openMarwynPreview(page, build, capture, name, phase) {
 
 async function qualify(review) {
   if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
-  const discovering = process.env.PERCEPT_TASK === 'commander-discovery';
-  review.report.task = discovering ? 'commander-discovery' : 'marwyn';
+  const task = process.env.PERCEPT_TASK;
+  const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
+  const discovering = task === 'commander-discovery' || entryComparison;
+  review.report.task = discovering ? task : 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
   report.page_errors = [];
@@ -845,7 +859,7 @@ async function qualify(review) {
     const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
     const page = await context.newPage();
     review.observe(page, report.page_errors, report.http_errors);
-    if (searchPlacement) await searchPlacement.install(page,fixtureLayout);
+    if (searchPlacement && !entryComparison) await searchPlacement.install(page,fixtureLayout);
     page.on('request', req => {
       const endpoint = new URL(req.url()).pathname;
       if (req.method() === 'POST' && ['/api/visit','/api/errors/report'].includes(endpoint)) {
@@ -929,12 +943,25 @@ async function qualify(review) {
     if (discovery) {
       assert(mode, 'Commander discovery requires a policy');
       assert(!before.saving && !before.dialog_open && Object.values(before.lists).every(list => list.length === 0));
-      saveStart(review, await capture('empty-editor'));
+      const emptyEditor = await capture('empty-editor');
+      let livePlacement;
+      if (entryComparison) {
+        livePlacement = await searchPlacement.placeEntry(page, fixtureLayout);
+      }
+      if (task === 'commander-sheet') {
+        await searchPlacement.openSheet(page);
+        saveStart(review, await capture('search-sheet'));
+        report.milestones.search_sheet_open_verified = true;
+      } else {
+        saveStart(review, emptyEditor);
+      }
       report.milestones.empty_editor_verified = true;
       report.mode = 'live observation-policy trial with point and focused text input';
       report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout,discovery));
       const proof = await openProofEditor();
-      const {rendering:measuredRendering, ...placement} = await searchPlacement.prove(proof.page,layout,rendering);
+      const {rendering:measuredRendering, ...placement} = entryComparison
+        ? await searchPlacement.proveEntry(proof.page,layout,fixtureLayout,rendering,livePlacement)
+        : await searchPlacement.prove(proof.page,layout,rendering);
       report.rendering = measuredRendering;
       report.treatment = {...placement, layout};
       assert.deepEqual(await editorState(proof.page),before);
@@ -947,7 +974,10 @@ async function qualify(review) {
         let recovery = null;
         if (process.env.PERCEPT_RECOVERY_CONDITION) {
           const {RecoveryInterruption} = require('./recovery_interruption.cjs');
-          recovery = new RecoveryInterruption(process.env.PERCEPT_RECOVERY_CONDITION);
+          recovery = new RecoveryInterruption(process.env.PERCEPT_RECOVERY_CONDITION, {
+            omitPlacement:process.env.PERCEPT_OMIT_RESUME_PLACEMENT === '1',
+          });
+          await recovery.watchApply(page.getByRole('button', {name:'Use this draft', exact:true}));
           report.recovery_condition = recovery.proof;
         }
         report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout,null,recovery));

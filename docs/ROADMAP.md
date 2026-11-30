@@ -16,20 +16,22 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-The first seven milestones delivered a working comparison, replay and revision history. The subsequent interruption experiment exposed an earlier design decision than where to put Undo. **Start with milestone 8.** It tests whether changing the way back from the notice lets a policy resume *and finish* within its original allowance. [Interruption results](VALIDATION.md#recovery-placement-after-an-interruption)
+Milestones 1–11 are complete. The first seven delivered the comparison, replay and revision-history tools. The next four used them to answer layout questions in DeckLab and AuraDream. **Start with milestone 12.** It tests whether an overlay prevents a policy from reading a label, intercepts the click at its location, or does both. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
 
-| Stage | Planned work | What the developer can decide |
+| Stage | Milestones | What the developer can decide |
 | --- | --- | --- |
-| [Resolve open layout choices](#resolve-open-layout-choices) | 8–11 | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
+| [Resolve open layout choices](#resolve-open-layout-choices) | 8–11, complete | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
 | [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15 | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
 | [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19 | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
 | [Use the evidence in development](#use-the-evidence-in-development) | 20–22 | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
 
-The numbers give a recommended order. Milestones 9–11 can each start from existing app fixtures. Milestones 12–15 can start in isolated browser scenes. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Each milestone below is open. Record measured results in [Validation notes](VALIDATION.md) as work lands.
+Milestones 12–22 remain open. The numbers give a recommended order. Milestones 12–15 can start in isolated browser scenes. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Record measured results in [Validation notes](VALIDATION.md) as work lands.
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
 ### Resolve open layout choices
+
+Milestones 8–11 retain their original questions and acceptance checks below. The measured decisions and limits are recorded in the [four-comparison validation record](VALIDATION.md#four-layout-choices-across-decklab-and-auradream).
 
 #### 8. Place Resume where the interrupted action happened
 
@@ -55,7 +57,7 @@ Qualify the button's displacement and ordinary click, then report opening the bu
 
 #### 11. Put setup recovery beside the changed composer field
 
-AuraDream's reference policy successfully loaded a setup and then spent 40 looks without reading Undo in either tested position. Compare the native control with the same Undo beside the changed prompt field. Keep the saved setup, original prompt and seed, wording and search policy fixed. [Saved-setup comparison](VALIDATION.md#auradream-layout-comparisons)
+AuraDream's reference policy used 32 of its 40 looks before loading the saved setup at step 33. It spent its remaining eight looks without reading Undo in either tested position. Compare the native control with the same Undo beside the changed prompt field. Keep the saved setup, original prompt and seed, wording and search policy fixed. [Saved-setup comparison](VALIDATION.md#auradream-layout-comparisons)
 
 Measure the anchor after load and confirm that the ordinary button still operates. Require a projected Undo reading after load and an independent match to the original composer values with an empty generation queue. Retain the full structured success as a control. If both placements still go unread, link the final searches and leave the first-reading difference unset.
 

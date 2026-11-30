@@ -135,3 +135,33 @@ def commander_evidence(trace, evaluation, summary):
         *draft,
     ]
     return _result(steps, milestones, first, evaluation.get("search_opportunity"))
+
+
+def commander_entry_evidence(trace, evaluation, summary):
+    """Require both the projected Build input and the resulting native options dialog."""
+    steps = trace["trace"]
+    labels = ("Build from my cards", "Build from my", "from my cards")
+    entry = measured_box(summary.get("treatment", {}).get("after"))
+    build = _button_click(steps, labels)
+    first = None
+    for index, step in enumerate(steps[:build], 1):
+        view = step["view"]
+        if any(_region(view, entry, ref=region["ref"]) and
+               any(chunk in labels for chunk in region["observed_text_chunks"] or ())
+               for region in view["observed_regions"]):
+            first = index
+            break
+    if build:
+        step = steps[build - 1]
+        if not _click(step, entry, step["view"], step["receipt"]):
+            build = None
+    find = _button_click(steps, ("Find commanders", "commanders"), after=build) if build else None
+    opened = evaluation.get("build_options_opened")
+    downstream = commander_evidence(trace, evaluation, summary)
+    milestones = [
+        _milestone("Build from my cards identified", first is not None, _one(first)),
+        _milestone("Build opened the native options", opened, _one(build)),
+        _milestone("Find commanders opened the search sheet", evaluation.get("search_opportunity"), _one(find)),
+        *downstream["milestones"],
+    ]
+    return _result(steps, milestones, first, summary.get("milestones", {}).get("empty_editor_verified"))

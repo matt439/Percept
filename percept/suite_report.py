@@ -47,7 +47,7 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         raise ValueError("Expected the fixture summary inside the saved suite directory")
     summary = json.loads(summary_file.read_bytes())
     try:
-        task = adapter.tasks[pair["task"]]
+        task = adapter.scenarios[pair["scenario"]].task
         layout = task.baseline if side == "baseline" else pair["candidate"]
         if (summary["task"] != pair["task"] or summary["layout"] != layout or episode["layout"] != layout
                 or pair[side + "_label"] != task.layouts[layout]
@@ -138,7 +138,10 @@ def _episode(episode, steps, pair_number, side, pair):
         raise ValueError("Expected a measured treatment opportunity")
     opportunity_label = {True: "Reached", False: "Episode ended before the placement was available",
                          None: "Unknown"}[opportunity]
-    rows.append(f'<p>Opportunity to encounter the placement · {opportunity_label}.</p>')
+    if pair.get("diagnostic_scope"):
+        rows.append(f'<p>{escape(pair["diagnostic_scope"])}</p>')
+    else:
+        rows.append(f'<p>Opportunity to encounter the placement · {opportunity_label}.</p>')
     displacement = episode.get("displacement_css_px")
     if displacement is not None:
         dx, dy = displacement["x"], displacement["y"]
@@ -242,7 +245,9 @@ def _decisions(indexed_pairs):
         side.get("treatment_reached") is True for side in (pair["baseline"], pair["candidate_run"]))]
     outcomes = {pair["outcome"] for pair in reached}
     scope = "conditions where both policies reached the placement"
-    if not outcomes:
+    if diagnostic := first.get("diagnostic_scope"):
+        advice = escape(diagnostic)
+    elif not outcomes:
         advice = "Placement remains undecided. No qualified pair reached the placement on both layouts."
     elif {"gained", "lost"} <= outcomes:
         advice = f"{current} and {proposed} each preserve a completion the other loses in the {scope}."
@@ -254,7 +259,7 @@ def _decisions(indexed_pairs):
         advice = f"Neither layout completed the task in the {scope}. A verified completion is still needed to choose between them."
     else:
         advice = f"Verified completions give no reason to change placement in the {scope}."
-    if reached and len(reached) < len(indexed_pairs):
+    if not diagnostic and reached and len(reached) < len(indexed_pairs):
         advice += " The remaining conditions need further evidence."
     links = []
     for number, pair in indexed_pairs:
@@ -310,7 +315,8 @@ def _check_authored_metadata(pair, adapter):
                     priority=task.priority, target_label=task.target_label, control=scenario.control,
                     baseline_label=task.layouts[task.baseline], candidate=scenario.candidate,
                     candidate_label=task.layouts[scenario.candidate])
-    if any(pair[key] != value for key, value in expected.items()):
+    if (any(pair[key] != value for key, value in expected.items())
+            or pair.get("diagnostic_scope") != task.diagnostic_scope):
         raise ValueError("Reported task or layout disagrees with its authored definition")
     if (pair["scan_strategy"] not in task.strategies or pair["profile"] not in task.profiles
             or pair["rendering"] not in task.renderings):

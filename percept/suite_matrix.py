@@ -299,6 +299,7 @@ def compare(spec, baseline, candidate, stable):
                 rendering=spec.rendering, control=spec.control, control_expectation_met=control_met,
                 baseline=baseline, candidate_run=candidate, comparable=comparable,
                 outcome=outcome, observed_look_delta=delta, reasons=reasons,
+                **({"diagnostic_scope": task.diagnostic_scope} if task.diagnostic_scope else {}),
                 **({"recovery_condition": spec.recovery_condition} if spec.recovery_condition else {}))
 
 

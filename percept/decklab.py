@@ -20,12 +20,16 @@ WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 LAYOUTS = {
     "marwyn": ("native", "raised-undo", "row-undo"),
-    "csv-guidance": ("native", "entry-guidance"),
+    "csv-guidance": ("native", "entry-guidance", "entry-field-together", "entry-wrap-restored"),
     "commander-discovery": ("native", "search-first"),
+    "commander-entry": ("native", "entry-first"),
+    "commander-sheet": ("native", "entry-first"),
 }
 PLACEMENT_HOOKS = {
     "csv-guidance": "csv_treatment.cjs",
     "commander-discovery": "commander_treatment.cjs",
+    "commander-entry": "commander_treatment.cjs",
+    "commander-sheet": "commander_treatment.cjs",
 }
 
 
@@ -46,8 +50,10 @@ def main():
                         help="omit the requested placement to exercise the independent treatment check")
     parser.add_argument("--conformance", action="store_true",
                         help="exercise action receipts and premature completion in the CSV browser fixture")
-    parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted"),
+    parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted", "apply-point"),
                         help="compare recovery from a temporary draft with or without a pause after Apply")
+    parser.add_argument("--omit-resume-placement", action="store_true",
+                        help="leave Resume centered in an Apply-point fixture to test the placement check")
     parser.add_argument("--rendering", choices=RENDERINGS, default="default",
                         help="default text or 125%% root font size at the same viewport")
     add_llm_arguments(parser)
@@ -60,11 +66,15 @@ def main():
     if args.recovery_condition and (args.task != "marwyn" or args.layout not in ("native", "raised-undo")
                                     or not args.policy or settings or args.conformance):
         parser.error("Recovery conditions require a deterministic Marwyn policy with native or raised Undo")
+    if args.recovery_condition == "apply-point" and args.layout != "native":
+        parser.error("The Apply-point comparison keeps Undo at its native location")
+    if args.omit_resume_placement and args.recovery_condition != "apply-point":
+        parser.error("--omit-resume-placement requires --recovery-condition apply-point")
     if args.broken_fixture and args.layout == "native":
         parser.error("--broken-fixture requires a non-native layout to omit")
     if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
-    if args.task == "commander-discovery" and not args.policy:
+    if args.task in ("commander-discovery", "commander-entry", "commander-sheet") and not args.policy:
         parser.error("Commander discovery requires a --policy profile")
     if settings and (args.task != "marwyn" or not args.policy or args.scan_strategy != "coverage"):
         parser.error("The LLM policy uses the marwyn Undo task with a --policy profile")
@@ -139,7 +149,11 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_ROOT"] = str(ROOT)
         env["PERCEPT_PYTHON"] = sys.executable
         env["PERCEPT_LAYOUT"] = args.layout
-        env["PERCEPT_FIXTURE_LAYOUT"] = "native" if args.broken_fixture else args.layout
+        fixture_layout = args.layout
+        if args.broken_fixture:
+            fixture_layout = {"entry-field-together": "entry-guidance",
+                              "entry-wrap-restored": "entry-field-together"}.get(args.layout, "native")
+        env["PERCEPT_FIXTURE_LAYOUT"] = fixture_layout
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
@@ -148,6 +162,7 @@ raise SystemExit(0 if qualified else 1)
             env["PERCEPT_RECOVERY_CONDITION"] = args.recovery_condition
         else:
             env.pop("PERCEPT_RECOVERY_CONDITION", None)
+        env["PERCEPT_OMIT_RESUME_PLACEMENT"] = "1" if args.omit_resume_placement else "0"
         env.pop("PERCEPT_LLM_SETTINGS", None)
         env.pop("PERCEPT_POLICY_TIMEOUT_MS", None)
         fixture_timeout = 120

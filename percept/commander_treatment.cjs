@@ -3,6 +3,78 @@
 const assert = require('node:assert/strict');
 
 const FIELD = 'dialog[open] form[role="search"] input[placeholder="Find a commander by name"]';
+const BUILD = 'Build from my cards';
+const FIND = 'Find commanders';
+
+// Measure the ordinary empty-editor button before moving it. Keep the original
+// node and click handler. The app recreates its starting choices after Undo.
+async function placeEntry(page, layout) {
+  assert(['native', 'entry-first'].includes(layout));
+  return page.evaluate(({layout, label}) => {
+    const native = () => [...document.querySelectorAll('.edit-start .actions button')]
+      .find(node => node.textContent === label);
+    const heading = () => document.querySelector('#main .edit-head h1');
+    const rect = node => {
+      const {x, y, width, height} = node.getBoundingClientRect();
+      return {x, y, width, height};
+    };
+    const build = native();
+    const title = heading();
+    if (!build || title?.textContent !== 'New deck') throw new Error('Missing original Commander entry');
+    const before = rect(build);
+    if (layout === 'entry-first') {
+      let origin, moved;
+      function update() {
+        if (moved && !origin.isConnected) {
+          moved.remove();
+          moved = null;
+        }
+        const button = native();
+        const anchor = heading();
+        if (!button || !anchor || moved) return;
+        origin = document.createComment('Original Build position');
+        button.before(origin);
+        anchor.after(button);
+        moved = button;
+      }
+      update();
+      new MutationObserver(update).observe(document.querySelector('#main'), {subtree:true, childList:true});
+    }
+    const after = rect(build);
+    return {before, after, heading:rect(title), beside_heading:title.nextElementSibling === build,
+      native_group:build.closest('.edit-start .actions') !== null};
+  }, {layout, label:BUILD});
+}
+
+async function clickMeasured(page, control) {
+  const measured = await control.evaluate(node => {
+    const {x, y, width, height} = node.getBoundingClientRect();
+    const point = {x:x + width / 2, y:y + height / 2};
+    return {box:{x,y,width,height}, point, hittable:node.contains(document.elementFromPoint(point.x,point.y))};
+  });
+  assert(measured.hittable, 'Measured centre must hit the original button');
+  await page.mouse.click(measured.point.x, measured.point.y);
+  return measured;
+}
+
+async function openSheet(page) {
+  const build = await clickMeasured(page, page.getByRole('button', {name:BUILD, exact:true}));
+  const find = page.locator('dialog[open]').getByRole('button', {name:FIND, exact:true});
+  await find.waitFor();
+  const option = await clickMeasured(page, find);
+  await page.locator('dialog[open] .pcov-pick').filter({hasText:'Marwyn, the Nurturer'}).waitFor();
+  const field = page.locator(FIELD);
+  assert.equal(await field.inputValue(), '', 'The ranking sheet must begin with the blank native search input');
+  return {build, find:option.box, field:await field.boundingBox()};
+}
+
+async function closeSheet(page) {
+  await page.locator('dialog[open]').last().getByRole('button', {name:'Close', exact:true}).last().click();
+  await page.locator('dialog[open]').waitFor({state:'hidden'});
+  // DeckLab closes the dialog synchronously, then calls history.back() on its
+  // sheet entry. Wait for that navigation to land before reopening any sheet.
+  await page.waitForFunction(() => !history.state?.sheet);
+}
 
 async function install(page, layout) {
   assert(['native', 'search-first'].includes(layout));
@@ -28,6 +100,10 @@ async function prove(page, layout, rendering = 'default') {
   const build = page.getByRole('button', {name:'Build from my cards', exact:true});
   await build.click();
   await page.getByRole('button', {name:'Find commanders', exact:true}).click();
+  return proveField(page, layout, rendering);
+}
+
+async function proveField(page, layout, rendering) {
   const candidate = page.locator('dialog[open] .pcov-pick').filter({hasText:'Marwyn, the Nurturer'});
   await candidate.waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -93,9 +169,8 @@ async function prove(page, layout, rendering = 'default') {
       searched = await field.inputValue() === 'Marwyn';
     }
   }
-  await page.locator('dialog[open]').last().getByRole('button', {name:'Close', exact:true}).last().click();
-  await page.locator('dialog[open]').waitFor({state:'hidden'});
-  await build.waitFor();
+  await closeSheet(page);
+  await page.getByRole('button', {name:BUILD, exact:true}).waitFor();
   const behavior = sameSize && near(before.x, after.x) && rendered && focused && searched;
   const qualified = placed && behavior;
   const reason = !qualified && behavior && layout === 'search-first' && place === 'after-explanation'
@@ -106,4 +181,35 @@ async function prove(page, layout, rendering = 'default') {
       default:defaultFonts, actual:actualFonts}};
 }
 
-module.exports = {install, prove};
+// The reset proof exercises both downstream routes at the same rendering. The
+// policy has already stopped, so private clicks and queries cannot earn credit.
+async function proveEntry(page, declared, actualLayout, rendering, livePlacement) {
+  const native = await openSheet(page);
+  await closeSheet(page);
+  const placement = await placeEntry(page, actualLayout);
+  const actual = await openSheet(page);
+  const field = await proveField(page, 'native', rendering);
+  const near = (a, b) => Math.abs(a - b) < 0.5;
+  const sameBox = (a, b) => ['x','y','width','height'].every(key => near(a[key], b[key]));
+  const {before, after, heading, beside_heading, native_group} = placement;
+  const stationary = sameBox(before, after);
+  const placed = declared === 'entry-first'
+    ? beside_heading && near(after.x, heading.x) && after.y >= heading.y + heading.height - 0.5
+      && after.y - (heading.y + heading.height) <= 12 && before.y - after.y > 1
+    : native_group && stationary;
+  const unchanged = sameBox(native.find, actual.find) && sameBox(native.field, actual.field);
+  const sameSize = near(before.width, after.width) && near(before.height, after.height);
+  const matchesEpisode = sameBox(livePlacement.before, before) && sameBox(livePlacement.after, after);
+  const behavior = sameSize && matchesEpisode && unchanged && field.qualified
+    && sameBox(native.build.box, before) && sameBox(actual.build.box, after);
+  return {...placement, qualified:placed && behavior,
+    reason:!placed && behavior && declared === 'entry-first' && native_group && stationary
+      ? 'requested-placement-absent' : null,
+    placement:beside_heading ? 'below-editor-heading' : 'starting-options',
+    build_click:actual.build.point, build_hittable:actual.build.hittable, build_opened_options:true,
+    downstream_native:{find:native.find, field:native.field}, downstream_actual:{find:actual.find, field:actual.field},
+    downstream_unchanged:unchanged, matches_episode:matchesEpisode, field_focused:field.field_focused,
+    search_verified:field.search_verified, rendering:field.rendering};
+}
+
+module.exports = {install, prove, placeEntry, openSheet, proveEntry};

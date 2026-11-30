@@ -229,8 +229,9 @@ class CommanderPolicy(DraftPolicy):
 
     SEARCH_FIELD = "Find a commander by name"
 
-    def __init__(self):
-        super().__init__(["Build from my cards", "Find commanders", self.SEARCH_FIELD,
+    def __init__(self, *, sheet_open=False):
+        entry_steps = [] if sheet_open else ["Build from my cards", "Find commanders"]
+        super().__init__([*entry_steps, self.SEARCH_FIELD,
                           "Marwyn, the Nurturer", "Build from cards free tonight", "read",
                           "Use this draft", "Undo"], "slots", "")
         self.field_click = None
@@ -480,8 +481,8 @@ def main():
         return
     if task == "csv-guidance":
         policy = CsvPolicy()
-    elif task == "commander-discovery":
-        policy = CommanderPolicy()
+    elif task in ("commander-discovery", "commander-entry", "commander-sheet"):
+        policy = CommanderPolicy(sheet_open=task == "commander-sheet")
     else:
         policy = DraftPolicy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
     selected_strategy = policy.scan_strategy

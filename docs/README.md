@@ -1,6 +1,7 @@
 # Percept documentation
 
-- [Long-term roadmap](ROADMAP.md#next-release-sequence) sets out 15 open milestones, starting with where to place Resume after Apply in DeckLab. The [first seven milestones](ROADMAP.md#release-sequence) document the delivered comparison, replay and revision-history tools.
+- The next experiment separates covered text from intercepted pointer input. Eleven milestones remain open. [Long-term roadmap](ROADMAP.md#next-release-sequence)
+- Four completed app comparisons cover Resume, CSV printing guidance, Commander entry and saved-setup Undo. Each decision links back to projected steps. [Conditions, results and replay commands](VALIDATION.md#four-layout-choices-across-decklab-and-auradream)
 - [Validation notes](VALIDATION.md) cover the synthetic comparison, pinned DeckLab browser runs, recorded results and an optional participant pilot outline.
 - [Recovery after an interruption](RECOVERY.md) defines the paired DeckLab and AuraDream experiment, the placement decision rule and the commands for reproducing the offline brief.
 - [Application adapters](ADAPTERS.md) shows how to run both applications, define a reversible task and qualify its fixture. The [revision history demonstration](VALIDATION.md#a-lost-restore-milestone-across-revisions) walks through a baseline, regression and revert.

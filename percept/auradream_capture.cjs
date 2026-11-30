@@ -80,6 +80,14 @@ async function measureRendering(page, selector, name) {
 
 async function applyPlacement(page, selector, before, layout) {
   if (layout === 'native') return null;
+  if (layout === 'undo-beside-prompt') {
+    const field = await rect(page, '#prompt');
+    // Keep the original button in the note's layout so the wording and the rest
+    // of the composer stay in place. Move only its painted and hit-tested box.
+    const x = field.x + field.width + 8 - before.x;
+    const y = field.y + (field.height - before.height)/2 - before.y;
+    return page.addStyleTag({content:`${selector} { translate: ${x}px ${y}px !important; }`});
+  }
   // Keep the original element, label, dimensions, keyboard handling and click handler.
   return page.addStyleTag({content:`${selector} { position: fixed !important; left: 16vw !important;
     top: 18vh !important; width: ${before.width}px !important; height: ${before.height}px !important;
@@ -87,17 +95,21 @@ async function applyPlacement(page, selector, before, layout) {
     margin: 0 !important; z-index: 100 !important; }`});
 }
 
-function placementProof(layout, before, after, viewport, centerReceivesInput) {
+function placementProof(layout, before, after, viewport, centerReceivesInput, field = null) {
   const near = (a,b) => Math.abs(a-b) < 1;
   const sizeMatches = near(before.width,after.width) && near(before.height,after.height);
   const stationary = near(before.x,after.x) && near(before.y,after.y) && sizeMatches;
-  const anchor = {x:.16*viewport.width, y:.18*viewport.height};
-  const anchored = near(after.x,anchor.x) && near(after.y,anchor.y);
+  const beside = layout === 'undo-beside-prompt';
+  const anchor = beside ? (field && field.width > 0 && field.height > 0
+    ? {x:field.x+field.width+8, y:field.y+(field.height-before.height)/2} : null)
+    : {x:.16*viewport.width, y:.18*viewport.height};
+  const anchored = anchor && near(after.x,anchor.x) && near(after.y,anchor.y);
   const inside = after.x >= 0 && after.y >= 0
     && after.x + after.width <= viewport.width && after.y + after.height <= viewport.height;
   const qualified = before.width > 0 && before.height > 0 && after.width > 0 && after.height > 0
-    && (layout === 'native' ? stationary : !stationary && anchored && inside && sizeMatches && centerReceivesInput);
+    && (layout === 'native' ? stationary : !stationary && !!anchored && inside && sizeMatches && centerReceivesInput);
   return {layout, before, after, viewport, expected_anchor:layout === 'native' ? null : anchor,
+    ...(beside ? {prompt_box:field} : {}),
     center_receives_input:centerReceivesInput, qualified,
     reason:qualified ? null : stationary ? 'requested-placement-absent' : 'unexpected-placement'};
 }
@@ -109,7 +121,8 @@ async function measurePlacement(page, selector, layout, before) {
       centerReceivesInput:el.checkVisibility({opacityProperty:true, visibilityProperty:true})
         && el.contains(document.elementFromPoint(x+width/2,y+height/2))};
   });
-  return placementProof(layout,before,after,viewport,centerReceivesInput);
+  const field = layout === 'undo-beside-prompt' ? await rect(page, '#prompt') : null;
+  return placementProof(layout,before,after,viewport,centerReceivesInput,field);
 }
 
 module.exports = {capture, settle, rect, measureRendering, applyPlacement, measurePlacement, placementProof};

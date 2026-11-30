@@ -64,10 +64,26 @@ def _modal_step(step, bounds, click):
     return True
 
 
+def resume_phases(trace, recovery):
+    """Attribute charged looks to the Marwyn task, blocking notice and resumed editor."""
+    steps = trace["trace"]
+    apply_end = recovery["checkpoint_step"] or len(steps)
+    notice_end = (recovery["dismiss_step"] or len(steps)) if recovery["modal_step"] else apply_end
+    notice = steps[apply_end:notice_end]
+    first = next((index for index, step in enumerate(notice, apply_end + 1)
+                  if "Resume" in _chunks(step)), None)
+    phases = {name: sum(_accepted(step, "look") for step in section) for name, section in (
+        ("through_apply", steps[:apply_end]), ("on_notice", notice), ("after_dismiss", steps[notice_end:]))}
+    if sum(phases.values()) != trace["metrics"]["looks"]:
+        raise ValueError("The phase look counts disagree with the episode look total")
+    return dict(first_resume_step=first, phase_looks=phases)
+
+
 def recovery_evidence(condition, task_id, trace, summary):
     """Return one-based public citations, including a measured failure to dismiss."""
     proof = summary["recovery_condition"]
-    if condition not in ("uninterrupted", "interrupted") or proof["name"] != condition:
+    if (condition not in ("uninterrupted", "interrupted", "apply-point") or proof["name"] != condition
+            or (condition == "apply-point" and task_id != "marwyn")):
         raise ValueError("The requested and recorded recovery conditions differ")
     steps = trace["trace"]
     if not steps or type(trace["full_view"]) is not bool:
@@ -75,7 +91,7 @@ def recovery_evidence(condition, task_id, trace, summary):
     _charged_budget(steps)
     checkpoint, prefix = _pending_step(task_id, trace, summary)
     reached = checkpoint is not None
-    shown = reached and condition == "interrupted"
+    shown = reached and condition != "uninterrupted"
     if (proof["checkpoint_reached"] is not reached or proof["checkpoint_state_verified"] is not reached
             or proof["modal_shown"] is not shown or proof["viewport_blocked"] is not shown):
         raise ValueError("The recorded workflow state or blocking modal disagrees with the checkpoint")
@@ -84,6 +100,11 @@ def recovery_evidence(condition, task_id, trace, summary):
                   resume_step=None, prefix_sha256=digest)
     raw_bounds, click = proof["resume_button_bounds"], proof["dismiss_click"]
     dismissed, verified = proof["modal_dismissed"], proof["resumed_state_verified"]
+    if task_id == "marwyn" and ("apply_click" in proof or condition == "apply-point"):
+        point = steps[checkpoint - 1]["action"]["point_css_px"] if reached else None
+        expected_click = {axis: floor(point[axis]) for axis in ("x", "y")} if reached else None
+        if proof.get("apply_click") != expected_click:
+            raise ValueError("The browser Apply click disagrees with the admitted Apply point")
     if not shown:
         if (raw_bounds is not None or click is not None or dismissed is not False or verified is not None
                 or any("Resume" in _chunks(step) for step in steps)):
@@ -97,14 +118,19 @@ def recovery_evidence(condition, task_id, trace, summary):
     if not bounds or prefix >= len(steps):
         raise ValueError("Missing the observed interruption or its measured button")
     viewport = Box(0, 0, **steps[prefix]["view"]["viewport_css_px"])
+    expected_center = viewport.centre()
+    if condition == "apply-point":
+        expected_center = (point["x"], point["y"])
+        if all(isclose(a, b, abs_tol=.05) for a, b in zip(bounds.centre(), viewport.centre())):
+            raise ValueError("The requested Apply-point treatment left Resume at the viewport center")
     if (not viewport.fits(bounds) or (bounds.width, bounds.height) != (112, 44)
             or not all(isclose(actual, expected, abs_tol=.05)
-                       for actual, expected in zip(bounds.centre(), viewport.centre()))):
-        raise ValueError("The measured Resume button disagrees with the centered 112 by 44 CSS-pixel control")
+                       for actual, expected in zip(bounds.centre(), expected_center))):
+        raise ValueError("The measured Resume button disagrees with the declared 112 by 44 CSS-pixel placement")
     result["modal_step"] = prefix + 1
     if trace["full_view"]:
         if _chunks(steps[prefix]) != ["Resume"]:
-            raise ValueError("The full structured control did not observe the centered Resume button")
+            raise ValueError("The full structured control did not observe the Resume button")
     else:
         _requires_look(steps, prefix)
     for index in range(prefix, len(steps)):

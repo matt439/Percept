@@ -86,14 +86,25 @@ async function measureSetup(page, start, layout, installed) {
   // Independently qualify the placement even when the policy never reaches Restore.
   // Exercise it in the actual composer, then put the exact draft and dialog back.
   await page.locator('#setups-restore').click();
-  await page.waitForFunction(value => els.prompt.value === value && !!setupsUndo, saved);
+  await page.waitForFunction(value => els.prompt.value === value && els.seed.value === '17' && !!setupsUndo, saved);
   const before = await rect(page, target);
+  const field = await rect(page, '#prompt');
+  const label = await page.locator(target).innerText();
   const style = await applyPlacement(page, target, before, installed);
   await settle(page);
   const treatment = await measurePlacement(page,target,layout,before);
-  // The setup probe is trusted setup, so no discovery or policy receipt is credited.
-  await page.locator(target).evaluate(el => el.click());
-  await page.waitForFunction(expected => setupComposerState() === expected && !setupsUndo, start);
+  assert.equal(label, 'Undo');
+  assert.equal(await page.locator(target).innerText(), label);
+  assert.deepEqual(await rect(page, '#prompt'), field);
+  // This probe exercises the ordinary control independently of the policy.
+  const box = treatment.after;
+  const point = {x:box.x+box.width/2, y:box.y+box.height/2};
+  const hit = await controlAt(page, point) === 'prompt-note-undo';
+  if (hit) await page.mouse.click(point.x, point.y);
+  else await page.locator(target).evaluate(el => el.click()); // Reset an unavailable control in the probe only.
+  await page.waitForFunction(({start,original}) => setupComposerState() === start && !setupsUndo
+    && els.prompt.value === original && els.seed.value === '49', {start, original});
+  const probe = {field, label, click:hit ? point : null, original_settings_restored:true};
   await page.evaluate(async () => {
     // Dismiss the probe's transient informational notice before the measured start.
     dropPromptUndo();
@@ -102,7 +113,7 @@ async function measureSetup(page, start, layout, installed) {
   });
   await page.waitForFunction(() => !setupsPending && !setupRestoreReason());
   await settle(page);
-  return {style, treatment};
+  return {style, treatment, probe};
 }
 
 async function controlAt(page, point) {
@@ -193,7 +204,7 @@ async function runPolicy(page, hooks) {
 async function main() {
   assert(gallery || task === 'setup-recovery');
   const layout = env.PERCEPT_LAYOUT, installed = env.PERCEPT_FIXTURE_LAYOUT || layout;
-  const allowed = ['native', gallery ? 'restore-first' : 'undo-first'];
+  const allowed = gallery ? ['native', 'restore-first'] : ['native', 'undo-first', 'undo-beside-prompt'];
   assert(allowed.includes(layout) && allowed.includes(installed));
   const apiOrigin = new URL(env.PERCEPT_BASE_URL);
   assert.equal(apiOrigin.hostname,'127.0.0.1');
@@ -257,6 +268,9 @@ async function main() {
       const measured = await measureSetup(page,fixture,layout,installed);
       style = measured.style;
       report.treatment = measured.treatment;
+      report.setup_probe = measured.probe;
+      report.milestones.ordinary_undo_verified = measured.probe.click !== null
+        && measured.probe.original_settings_restored;
       assert.equal(await page.evaluate(() => setupComposerState()),fixture);
       save('suite-start.json',await capture(page,target));
     }
@@ -265,7 +279,8 @@ async function main() {
     report.milestones.isolated_start_verified = true;
     const witnesses = report.input_witnesses;
     const sameGallery = async () => equal(await inventory(context),fixture.original);
-    const sameDraft = async () => (await page.evaluate(() => setupComposerState())) === fixture;
+    const sameDraft = () => page.evaluate(({fixture,original}) => setupComposerState() === fixture
+      && els.prompt.value === original && els.seed.value === '49', {fixture, original});
     if (recovery) {
       const expected = {active:fixture.original.active.filter(row => row.id !== fixture.image.id), bin:[fixture.image]};
       await recovery.checkpoint(page, async () => {
@@ -285,8 +300,13 @@ async function main() {
           if (await sameGallery()) witnesses.image_restored ??= point;
         } else if (!gallery && id === 'setups-restore') {
           await page.waitForFunction(() => !setupsPending);
-          if (await page.evaluate(value => els.prompt.value === value && els.seed.value === '17' && !!setupsUndo,saved))
+          if (await page.evaluate(value => els.prompt.value === value && els.seed.value === '17' && !!setupsUndo,saved)) {
             witnesses.setup_loaded ??= point;
+            await settle(page);
+            report.loaded_treatment = await measurePlacement(page, target, layout, report.treatment.before);
+            assert.deepEqual(report.loaded_treatment, report.treatment, 'Placement changed after the policy loaded the setup');
+            assert.deepEqual(await rect(page, '#prompt'), report.setup_probe.field);
+          }
         } else if (!gallery && id === 'prompt-note-undo' && witnesses.setup_loaded && await sameDraft()) {
           witnesses.composer_restored ??= point;
         }
@@ -310,7 +330,8 @@ async function main() {
     report.cleanup.browser_closed = true;
     save('summary.json',report);
   }
-  return report.treatment.qualified && report.rendering.qualified && report.milestones.no_persistent_write_requested;
+  return report.treatment.qualified && report.rendering.qualified && report.milestones.no_persistent_write_requested
+    && (layout !== 'undo-beside-prompt' || report.milestones.ordinary_undo_verified);
 }
 
 main().then(ok => {process.exitCode=ok ? 0 : 1;}).catch(err => {console.error(err); process.exitCode=1;});

@@ -48,8 +48,9 @@ class SuiteReportTest(unittest.TestCase):
         task = SimpleNamespace(id='example', title='Entry form', evidence=evidence, baseline='native',
                                question='Where should the entry control go?', priority='Preserve successful entry',
                                target_label='Use this', profiles=('full',), renderings=('default',),
-                               strategies=('coverage',),
+                               strategies=('coverage',), diagnostic_scope=None,
                                layouts={'native': 'Original placement', 'near-entry': 'Beside the field'})
+        self.task = task
         def adapter(app):
             if app not in ('decklab', 'second-app'):
                 raise ValueError('Unknown suite application')
@@ -159,6 +160,16 @@ class SuiteReportTest(unittest.TestCase):
         self.assertIn('qualified · Independent policy verdict Missed', words)
         self.assertIn('Paired first-reading difference unavailable.', words)
         self.assertIn('No verified reading.', words)
+
+    def test_diagnostic_verdict_is_scoped_to_its_authored_start(self):
+        scope = 'The fixture began inside the open form.'
+        self.pair['diagnostic_scope'] = scope
+        with self.assertRaisesRegex(ValueError, 'authored definition'):
+            self.export()
+        self.task.diagnostic_scope = scope
+        words = ' '.join(Document(self.export().read_text(encoding='utf-8')).words)
+        self.assertIn(scope, words)
+        self.assertNotIn('no reason to change placement', words)
 
     def test_deliberately_broken_fixture_cannot_receive_layout_advice(self):
         self.candidate.update(fixture_qualified=False, treatment_reached=None, policy_valid=False, verified_success=None,

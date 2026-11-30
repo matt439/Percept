@@ -55,6 +55,8 @@ Open `artifacts/aura-layouts/replay/index.html` for the paired outcomes and cite
 
 Where should Undo or Restore appear when a user returns to a task? Run `python -m percept.recovery preview` to see the ten layout pairs for DeckLab and AuraDream. The [experiment instructions](docs/RECOVERY.md#reproduce-the-experiment) show how to run both apps and open the offline brief at the step where each policy resumed or found recovery.
 
+The [four follow-up comparisons](docs/VALIDATION.md#four-layout-choices-across-decklab-and-auradream) test placing Resume at the previous click, keeping a printing field name on one line, moving the entry to Commander search, and putting setup Undo beside the changed prompt. Each has a reproduction command and a portable replay.
+
 ## Track a design regression
 
 The worked example measures a pinned AuraDream revision twice, moves Restore below the lightbox in a disposable Git checkout, then reverts that change. It also repeats the comparison with a different look budget.
