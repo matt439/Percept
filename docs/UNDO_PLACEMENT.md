@@ -72,7 +72,7 @@ The candidate moves the existing status block immediately after the heading. Its
 
 On the higher layout, narrow's final reading was at the right of the first count line. The word `slots` started on the next line at x = 76. Open `replay/w375-enlarged-narrow-coverage-higher.html#step-41` in the brief to see the observed words, remaining budget and stop. Reference's `replay/w375-enlarged-reference-coverage-higher.html#step-31` shows the successful click. With no narrow Apply, neither search reached a screen where changing Undo could help. [Fixture qualification and replay checks](VALIDATION.md#raising-the-enlarged-count-at-375-px)
 
-The initial browser capture records another available design. Before the fixture adds its three-em padding, the ordinary status fits `98 open slots` on one line at this width and all four buttons have the same bounds. The two height trials both used the padded status. The ordinary status is the [next comparison](../TODO.md#now).
+The initial capture showed that the ordinary preview fits `98 open slots` on one line before the fixture adds padding. Both height trials used the padded status. The [line-length comparison](#does-keeping-the-count-on-one-line-help-at-375-px) measures the ordinary preview at the original height.
 
 To reproduce the comparison in twelve fresh fixtures and rebuild its brief offline, use new output paths from the Percept checkout.
 
@@ -86,6 +86,33 @@ node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modul
 ```
 
 Open `index.html` in the rebuilt brief, or `brief/index.html` under the study directory.
+
+### Does keeping the count on one line help at 375 px?
+
+**Keep the padded status for the line-following reader at 125% text.** Both layouts preserved reference Apply. Padding left 22 looks for recovery, four more than the ordinary preview. Both narrow searches exhausted their 40 looks before Apply on each layout, so this comparison gives no new basis for moving Undo.
+
+Both searches within each profile produced the same preview result. The table gives the cited words for a verified count, or the last reading of each count word acquired before an unanswered stop. Remaining looks are measured at the Apply click or the final stop.
+
+| Profile | Ordinary count on one line | Three-em padding, break after `open` |
+| --- | --- | --- |
+| Narrow | Read `open` at steps 38–39 and `98` at 40. Missed `slots`. Stopped at 41 with 0 looks left. | Read only `98` at step 40. Stopped at 41 with 0 looks left. |
+| Reference | Cited `98 open` at 20 and `open slots` at 21. Applied at 23 with 18 looks left. | Cited `98 open` at 15 and `slots` at 17. Applied at 19 with 22 looks left. |
+| Full structured | Cited `98 open slots` in one fragment and applied at step 1 with 40 looks left. | Cited `98 open` and `slots` in two fragments and applied at step 1 with 40 looks left. |
+
+The ordinary line exposes a limit of this reader. Its same-line rule can join two readings that both contain `open`. For narrow, the required second fragment, `open slots`, spans 92.66 CSS px from the left of `open` to the right of `slots`. The reading field is only 75 CSS px wide. More paid looks at this line cannot make the two complete words fit together. Reference could read that fragment and the independent evaluator accepted its evidence. On the padded layout the reader could instead cite `slots` on the following line.
+
+Open `artifacts/preview-width-02/brief/index.html` for both searches. In its replay directory, `w375-enlarged-narrow-coverage-ordinary.html#step-38` shows the first reading of `open`. Follow the next three steps through the final stop. Compare `w375-enlarged-reference-coverage-ordinary.html#step-23` with `w375-enlarged-reference-coverage-padded.html#step-19` for the two verified Apply clicks. [Fixture measurements and replay verification](VALIDATION.md#ordinary-and-padded-counts-at-375-px)
+
+To reproduce the twelve fixtures and check a relocated copy of the brief, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-preview-width'
+$brief = 'artifacts/my-preview-width-brief'
+python -m percept.preview_width run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.preview_width replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
 
 ## What the fixtures compare
 

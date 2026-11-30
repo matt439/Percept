@@ -845,6 +845,16 @@ Both narrow searches ended before Apply on each layout. At the existing height t
 
 The recorded brief is `artifacts/preview-height-01/brief/index.html`. The offline rebuild reproduced all 14 files byte for byte. In relocated Chrome 158.0.8127.37 with Playwright 1.65.0, the brief opened all 30 distinct cited steps at both 390 and 1280 CSS px with zero off-bundle requests. All 321 displayed views, actions and receipts matched the saved traces. The audit receipts are in `artifacts/preview-height-qa-01`. The checkout passed 478 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## Ordinary and padded counts at 375 px
+
+The padded preview preserved four more looks for the reference reader. On both searches it cited `98 open` and then `slots` and applied at step 19 with 22 looks left. The ordinary preview put the count on one line. Reference cited `98 open` and then `open slots` and applied at step 23 with 18 left. Both narrow searches ended at step 41 with zero looks left on both layouts. They read `open` and `98` on the ordinary preview and only `98` on the padded preview. Neither acquired `slots`. All four full structured runs verified the count and applied at step 1. [Cited readings, remaining looks and reproduction commands](UNDO_PLACEMENT.md#does-keeping-the-count-on-one-line-help-at-375-px)
+
+All twelve fresh fixtures qualified on DeckLab revision `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`. The browser measured identical starting previews, unchanged status wording in 20 CSS px text, and the same four enabled buttons and native Undo. Three ems of padding on each side reduced the status content width from 343 to 223 CSS px. The first status line stayed at y = 555.95. The word `slots` moved from y = 585.95 to 615.95. The viewport was 375 × 852 CSS px at DPR 2. Every episode started at (187.5, 426) with the line-following reader and 40 looks. All native Undo probes restored the editor. All fixtures closed and cleaned up with zero persistent write requests or screenshots.
+
+The independent end-to-end evaluator verified native Undo recovery on both layouts for outward reference and both full structured searches. Reference from the top applied but missed Undo on both layouts. Both narrow searches stopped in the preview. Across two sets of fixtures, all 316 projected steps and the independent verdicts matched. The six padded episodes also reproduced the earlier height study's 156 projected steps, measured geometry and independent verdicts.
+
+The recorded brief is `artifacts/preview-width-02/brief/index.html`. The offline rebuild reproduced all 14 public files byte for byte. After relocation, Chrome opened all 34 cited steps at both 390 and 1280 CSS px. All 316 displayed views, actions and receipts matched their source episodes, with zero off-bundle requests. The receipts are in `artifacts/preview-width-qa-01`. The checkout passed 489 unit tests, 86 contract checks and all six synthetic demo episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

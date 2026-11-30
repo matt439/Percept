@@ -4,8 +4,8 @@ Keep only open tasks here. When a task is complete, record the result in its lin
 
 ## NOW
 
-**Can the ordinary single-line preview help the narrow reader reach Apply while preserving Apply for the reference reader?**
+**Can the narrow reader follow the ordinary count across separate looks and still reach Apply?**
 
-At 375 px and 125% text, compare the ordinary `98 open slots` status with the two-line version that adds three ems of padding. Use the original height and native Undo for both. Keep the buttons, reader, starting fixation and 40-look budget fixed within each profile's comparison.
+At 375 px and 125% text, the ordinary `open slots` spans 92.66 CSS px in a 75 px reading field. Compare the current reader with an opt-in reader that follows individually observed words on the same line. In a controlled scene, try a second count, a missing word and adjacent words from unrelated labels. Check submitted citations against their source and record any rejected claim.
 
-Record the words each profile cites, whether it reaches Apply, the step if it does, and how many looks remain. Use those results before revisiting Undo placement. [Fixture details](docs/UNDO_PLACEMENT.md#does-raising-the-enlarged-count-help-at-375-px)
+If it verifies a complete count in the scene, try the ordinary DeckLab preview at its original height with native Undo and the same 40-look budget. Check narrow and reference Apply and the full structured control before comparing recovery placements. [Measured reading limit and working reference paths](docs/UNDO_PLACEMENT.md#does-keeping-the-count-on-one-line-help-at-375-px)
