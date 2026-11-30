@@ -78,10 +78,17 @@ def _frozen_run(root, matrix):
     return frozen
 
 
-def _verified_episodes(root, matrix, frozen):
-    from .suite_matrix import compare, read_episode
+def _verified_episodes(root, matrix, frozen, *, adapter=None):
+    from .suite_matrix import compare, input_hashes, read_episode
 
-    adapter = get_adapter(matrix["application"])
+    adapter = adapter or get_adapter(matrix["application"])
+    if adapter.id != matrix["application"]:
+        raise ValueError("The selected application registration disagrees with the saved matrix")
+    if adapter.registration:
+        measured = {k: v for k, v in frozen["input_sha256"].items() if k.startswith("adapter/")}
+        current = {k: v for k, v in input_hashes(adapter).items() if k.startswith("adapter/")}
+        if measured != current:
+            raise ValueError("The external adapter files differ from the frozen implementation")
     revision, max_looks = frozen["application_revision"], frozen["max_looks"]
     adapter.validate(revision, max_looks, None)
     episodes, used_directories = [], set()
@@ -119,17 +126,18 @@ def _verified_episodes(root, matrix, frozen):
         # distinguishes booleans from numeric 0/1. This covers both rows and verdicts.
         if _json_bytes(rebuilt) != _json_bytes(pair):
             raise ValueError(f"Pair {ordinal} disagrees with the frozen plan or recorded fixture evidence")
+        if not spec.control and any(row["expected_treatment_missing"] for row in rows):
+            for episode in episodes[-2:]:
+                episode["pair_treatment_missing"] = True
     qualified = matrix["unchanged_inputs"] and all(
         p["control_expectation_met"] if p["control"] else p["comparable"] for p in matrix["pairs"]
     )
     if type(matrix["qualified_suite"]) is not bool or matrix["qualified_suite"] is not qualified:
         raise ValueError("Suite qualification disagrees with the verified comparisons")
-    if not episodes:
-        raise ValueError("Select at least one design comparison for history")
     return episodes
 
 
-def build_snapshot(matrix_path, replay_dir):
+def build_snapshot(matrix_path, replay_dir, *, allow_controls_only=False, adapter=None):
     """Verify private run records locally, exporting hashes and the shared public replay."""
     from .suite_report import write_report
 
@@ -138,14 +146,16 @@ def build_snapshot(matrix_path, replay_dir):
         matrix_bytes = path.read_bytes()
         matrix = json.loads(matrix_bytes)
         frozen = _frozen_run(path.parent, matrix)
-        episodes = _verified_episodes(path.parent, matrix, frozen)
+        episodes = _verified_episodes(path.parent, matrix, frozen, adapter=adapter)
+        if not episodes and not allow_controls_only:
+            raise ValueError("Select at least one design comparison for history")
         by_location = {(row["ordinal"], row["side"]): row for row in episodes}
 
         def record_steps(ordinal, side, steps):
             if (ordinal, side) in by_location:
                 by_location[ordinal, side]["steps"] = [_digest(step) for step in steps]
 
-        replay = write_report(path, Path(replay_dir), on_episode=record_steps)
+        replay = write_report(path, Path(replay_dir), on_episode=record_steps, adapter=adapter)
         if path.read_bytes() != matrix_bytes:
             raise ValueError("The suite matrix changed while building its portable replay")
         if any("steps" not in row for row in episodes):

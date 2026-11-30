@@ -8,6 +8,9 @@ import sys
 from urllib.parse import urlsplit
 
 from .core import Box, ROOT, validator
+from .suite_adapters import APPLICATIONS, get_adapter, load_registration
+from .suite_matrix import _fixture_intact
+from .suite_types import SuiteCase
 
 
 def check_trace(result):
@@ -98,46 +101,60 @@ def interrupt_auradream(arguments):
     return dict(passed=disposed, before=before, after=after, returncode=code, envelope="interrupted/run.json")
 
 
+def _external_interruption(command, directory, revision):
+    code = subprocess.run([*command, "--interrupt-after-ready"], cwd=ROOT, check=False).returncode
+    envelope = json.loads((directory / "run.json").read_bytes())
+    before, after = (envelope["interruption"][key] for key in ("before", "after"))
+    disposed = (code == 130 and envelope["completed"] is False and envelope["interrupted"] is True
+                and envelope["source"]["pinned_archive_commit"] == revision
+                and envelope["source_changed_during_run"] is False and before.keys() == after.keys()
+                and {"browser", "temporary_data"}.issubset(before)
+                and all(value is True for value in before.values()) and all(value is False for value in after.values())
+                and all(envelope["cleanup"][key] is True
+                        for key in ("complete", "browsers_closed", "fixture_temporary_data_removed")))
+    return dict(passed=disposed, before=before, after=after, returncode=code, envelope="interrupted/run.json")
+
+
 def run_checks(args):
+    adapter = load_registration(args.adapter) if args.adapter else get_adapter(args.app)
+    adapter.validate(adapter.pin, None, args.playwright)
+    scenario = next(s for s in adapter.scenarios.values() if s.task.id == adapter.conformance_task)
+    task = scenario.task
+    if "full" not in task.profiles:
+        raise ValueError("The conformance task must support the full structured profile")
+    spec = SuiteCase(scenario, "full", task.renderings[0], task.strategies[0])
     source, output = args.source.resolve(), args.output.absolute()
     if (source in (output.resolve(), *output.resolve().parents) or any(
             path.is_symlink() or getattr(path, "is_junction", lambda: False)() for path in (output, *output.parents))):
         raise ValueError("Choose a fresh evidence directory outside the application checkout without directory links")
     output.mkdir(parents=True, exist_ok=False)
-    task = "csv-guidance" if args.app == "decklab" else "gallery-restore"
-    opts = [f"--{args.app}", str(source), "--fixture-python", str(args.fixture_python), "--task", task,
-            "--policy", "full", "--layout", "native", "--conformance"]
-    if args.playwright:
-        opts += ["--playwright", str(args.playwright)]
-    if args.browser:
-        opts += ["--browser", str(args.browser)]
+    def command(destination):
+        return [*adapter.command(source, destination, spec, task.baseline, fixture_python=args.fixture_python,
+                                 browser=args.browser, revision=adapter.pin, max_looks=None,
+                                 playwright=args.playwright, omit_placement=False), "--conformance"]
+
     episode = output / "episode"
-    cmd = [sys.executable, "-m", f"percept.{args.app}", *opts, "--output", str(episode)]
-    code = subprocess.run(cmd, cwd=ROOT, check=False).returncode
+    code = subprocess.run(command(episode), cwd=ROOT, check=False).returncode
     envelope = json.loads((episode / "run.json").read_bytes())
-    subdir = episode / "percept-qualification"
+    subdir = episode / adapter.evidence_dir
     summary = json.loads((subdir / "summary.json").read_bytes())
     trace_path = subdir / "policy-trace.json"
     trace = json.loads(trace_path.read_bytes())
-    cleanup = envelope["cleanup"]
     checks = check_trace(trace)
-    if args.app == "auradream":
-        from .auradream import PIN
-    else:
-        from .decklab import PIN
-    qualified = (code == 0 and envelope["completed"] is True and envelope["interrupted"] is False
-                 and envelope["source"]["pinned_archive_commit"] == PIN
-                 and envelope["source_changed_during_run"] is False
-                 and summary["completed"] is True and summary["task"] == task and summary["layout"] == "native"
+    qualified = (code == 0 and _fixture_intact(envelope, summary, episode, spec, adapter.pin)
+                 and summary["task"] == task.id and summary["layout"] == task.baseline
                  and summary["treatment"]["qualified"] is True and summary["rendering"]["qualified"] is True
-                 and all(cleanup[key] is True for key in ("complete", "browsers_closed", "fixture_temporary_data_removed"))
-                 and all(summary["cleanup"][key] is True for key in ("browser_closed", "contexts_closed", "controls_restored"))
                  and summary["policy"]["evaluation"] == trace["evaluation"])
-    report = dict(kind="percept-adapter-conformance", version=1, application=args.app, task=task,
+    report = dict(kind="percept-adapter-conformance", version=1, application=adapter.id, task=task.id,
                   revision=envelope["source"]["pinned_archive_commit"], fixture_qualified=qualified,
                   checks=checks, trace=trace_path.relative_to(output).as_posix(), envelope="episode/run.json")
-    if args.app == "auradream":
-        report["interruption"] = interrupt_auradream([*opts, "--output", str(output / "interrupted")])
+    if adapter.registration:
+        destination = output / "interrupted"
+        report["interruption"] = _external_interruption(command(destination), destination, adapter.pin)
+    elif adapter.id == "auradream":
+        cmd = command(output / "interrupted")
+        report["interruption"] = interrupt_auradream(cmd[3:])
+    if "interruption" in report:
         checks["interruption_cleanup"] = report["interruption"]["passed"]
     report["passed"] = qualified and all(checks.values())
     (output / "conformance.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -146,15 +163,15 @@ def run_checks(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", choices=("auradream", "decklab"), required=True)
+    application = parser.add_mutually_exclusive_group(required=True)
+    application.add_argument("--app", choices=APPLICATIONS)
+    application.add_argument("--adapter", type=Path, help="load a trusted local Python registration file")
     parser.add_argument("--source", required=True, type=Path, help="local application checkout containing the pinned commit")
     parser.add_argument("--output", required=True, type=Path, help="new evidence directory")
     parser.add_argument("--fixture-python", default=sys.executable)
-    parser.add_argument("--playwright", type=Path, help="AuraDream's installed playwright-core directory")
+    parser.add_argument("--playwright", type=Path, help="installed playwright-core directory when required by the adapter")
     parser.add_argument("--browser", help="installed Chrome/Chromium executable")
     args = parser.parse_args(argv)
-    if args.playwright and args.app != "auradream":
-        parser.error("--playwright applies to the AuraDream adapter")
     try:
         report = run_checks(args)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

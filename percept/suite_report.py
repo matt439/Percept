@@ -300,7 +300,7 @@ def _control_result(pair):
     return purpose[pair["control"]] + (" verified" if pair["control_expectation_met"] else " unverified")
 
 
-def _application(matrix):
+def _application(matrix, selected=None):
     format_version = matrix.get("kind"), matrix.get("version")
     if type(format_version[1]) is not int:
         raise ValueError("Expected a supported suite matrix version")
@@ -313,7 +313,9 @@ def _application(matrix):
     if revision is not None or format_version[1] == 2:
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise ValueError("Expected a pinned application revision")
-    return get_adapter(app), revision
+    if selected is not None and selected.id != app:
+        raise ValueError("The selected application registration disagrees with the saved matrix")
+    return selected or get_adapter(app), revision
 
 
 def _check_authored_metadata(pair, adapter):
@@ -340,11 +342,11 @@ def _check_authored_metadata(pair, adapter):
         raise ValueError("Viewport measurements require an authored viewport experiment")
 
 
-def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Path:
+def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapter=None) -> Path:
     """Export standalone HTML; optionally pass its verified public steps to a history writer."""
     matrix_path = Path(matrix_path).resolve(strict=True)
     matrix = json.loads(matrix_path.read_bytes())
-    adapter, revision = _application(matrix)
+    adapter, revision = _application(matrix, adapter)
     if not matrix.get("pairs"):
         raise ValueError("Expected a suite matrix with layout pairs")
     if any(type(matrix.get(key)) is not bool for key in ("qualified_suite", "unchanged_inputs")):
@@ -355,10 +357,11 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None) -> Pat
         pair["control_expectation_met"] if pair["control"] else pair["comparable"] for pair in matrix["pairs"]
     )):
         raise ValueError("The suite verdict disagrees with a required comparison or control")
-    if any(getattr(adapter.scenarios.get(pair["scenario"]), "viewport_width", None) is not None
-           for pair in matrix["pairs"]):
+    external = getattr(adapter, "registration", None)
+    if external or any(getattr(adapter.scenarios.get(pair["scenario"]), "viewport_width", None) is not None
+                       for pair in matrix["pairs"]):
         from .history_store import _frozen_run, _verified_episodes
-        _verified_episodes(matrix_path.parent, matrix, _frozen_run(matrix_path.parent, matrix))
+        _verified_episodes(matrix_path.parent, matrix, _frozen_run(matrix_path.parent, matrix), adapter=adapter)
     groups = defaultdict(list)
     viewport_groups = defaultdict(list)
     sections, timelines, controls = [], [], []

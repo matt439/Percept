@@ -1,0 +1,132 @@
+"""A reversible checklist task for the pinned Bite Point driving course."""
+import json
+
+from percept.auradream_tasks import _state_change
+from percept.core import Box
+from percept.matrix import measured_box, shifted
+from percept.step_evidence import _accepted, _looks_before, _milestone, _one, _result
+from percept.suite_adapters import ApplicationAdapter
+from percept.suite_types import Scenario, TaskDefinition
+from percept.undo_evidence import _region
+
+from .launcher import EVIDENCE_DIR, PIN
+from .policy import LABEL
+
+
+READ = "Read Clear the ticks on the checklist"
+COMPLETION = ("checklist_cleared", "storage_cleared", "count_cleared")
+
+
+def checklist_evidence(trace, evaluation, summary):
+    steps = trace["trace"]
+    complete = _accepted(steps[-1], "stop") and steps[-1]["action"].get("report_status") == "complete"
+    if evaluation["verified_success"] is not (complete and all(evaluation[key] is True for key in COMPLETION)):
+        raise ValueError("The independent checklist result disagrees with the stop and app state")
+    target = measured_box(summary["treatment"]["after"])
+    first = citation = None
+    for index, step in enumerate(steps, 1):
+        view = step["view"]
+        for region in view["observed_regions"]:
+            if LABEL in (region["observed_text_chunks"] or ()) and _region(view, target, ref=region["ref"]):
+                first = index
+                citation = [{"view_id": view["view_id"], "ref": region["ref"]}]
+                break
+        if first is not None:
+            break
+    metrics = trace["metrics"]
+    if (metrics.get("target_read_evidence") != citation or
+            metrics["looks_before_target_read"] != (None if first is None else _looks_before(steps, first))):
+        raise ValueError("The original button reading disagrees with its projected step")
+    cleared = _state_change("checklist_cleared", "Cleared the planted ticks with the checklist button",
+                            lambda chunk: chunk == LABEL, trace, evaluation, summary)
+    if cleared["verified"] and (first is None or first > cleared["steps"][0]):
+        raise ValueError("The clear action precedes its projected label")
+    milestones = [_milestone(READ, first is not None, _one(first)), cleared,
+                  _milestone("The course saved an empty checklist", evaluation["storage_cleared"]),
+                  _milestone("The tally showed zero ticks", evaluation["count_cleared"])]
+    return _result(steps, milestones, first, summary["milestones"]["isolated_start_verified"])
+
+
+def _state(ids):
+    return dict(checked=ids, stored=ids, total=13, count=f"{len(ids)} OF 13 TICKED")
+
+
+def _matches_layout(summary, start):
+    proof = summary["treatment"]
+    before, after = (measured_box(proof[key]) for key in ("before", "after"))
+    viewport = Box(0, 0, start["width"], start["height"])
+    controls = [measured_box(control["bounds"]) for control in start["controls"] if control["disabled"] is False]
+    words = [word for line in start["text"] if line["source_node"] in start["target_sources"]
+             for word in line["words"]]
+    if (not before or not after or proof["layout"] != summary["layout"] or start["scope"] != "main"
+            or controls.count(before) != 1 or " ".join(word["text"] for word in words) != LABEL
+            or any(not before.fits(Box(**word["box"])) for word in words)
+            or proof["viewport"] != {"width": viewport.width, "height": viewport.height}
+            or not viewport.fits(before) or not viewport.fits(after) or proof["center_receives_input"] is not True
+            or abs(after.width - before.width) >= 1 or abs(after.height - before.height) >= 1):
+        return False
+    if proof["layout"] == "native":
+        return proof["qualified"] is True and shifted(before, after, 0)
+    if proof["layout"] != "raised":
+        return False
+    if shifted(before, after, 0):
+        # The negative control should retain an otherwise intact fixture.
+        return proof["qualified"] is False and proof["reason"] == "requested-placement-absent"
+    return (proof["qualified"] is True and abs(after.x - 24) < 1
+            and abs(after.centre()[1] - viewport.height / 2) < 1)
+
+
+def fixture_evidence(summary, directory):
+    """Check the saved browser measurements, including a separate native-handler probe."""
+    try:
+        directory = directory.resolve()
+        start = (directory / EVIDENCE_DIR / "suite-start.json").resolve(strict=True)
+        if start.parent.parent != directory or start.parent.name != EVIDENCE_DIR:
+            return False
+        if not _matches_layout(summary, json.loads(start.read_bytes())):
+            return False
+        records = summary["checklist"]
+        seeded, empty = _state(["shoes", "radio"]), _state([])
+        after = measured_box(summary["treatment"]["after"])
+        probe = records["probe_click"]
+        if (records["before"] != seeded or records["restored"] != seeded or records["probe_after"] != empty
+                or probe["recipient"] != "clearChecks" or not after.contains(probe["x"], probe["y"])):
+            return False
+        witness = summary["input_witnesses"]["checklist_cleared"]
+        evaluation = summary["policy"]["evaluation"]
+        if witness is None:
+            return records["after"] == seeded and all(evaluation[key] is False for key in COMPLETION)
+        return (witness["recipient"] == "clearChecks" and after.contains(witness["x"], witness["y"])
+                and type(witness["pointer_index"]) is int and witness["pointer_index"] > 0
+                and records["after"] == empty and all(evaluation[key] is True for key in COMPLETION))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+TASK = TaskDefinition(
+    id="clear-checklist", title="Clear a practice checklist",
+    question="Does raising the clear button into the left margin help reset the checklist?",
+    priority="Preserve a verified reset under both the full and reference searches.",
+    start="Two practice items are ticked. The end of the checklist is in view.",
+    goal="Clear the ticks from this practice checklist.",
+    layouts={"native": "Clear beside the checklist tally", "raised": "Clear in the left margin"},
+    strategies=("coverage",), actions=("look", "pointer", "stop"), target_label=READ, start_scope="main",
+    fixture_checks={"isolated_start_verified": True, "ordinary_clear_verified": True},
+    completion_checks=COMPLETION, profiles=("full", "reference"), renderings=("default",),
+    treatment_at_start=True, evidence=checklist_evidence, fixture_evidence=fixture_evidence,
+)
+
+SCENARIOS = {scenario.id: scenario for scenario in (
+    Scenario("clear-placement", "Placement of the checklist clear button", TASK, "raised"),
+    Scenario("clear-unchanged", "Repeat the native checklist", TASK, "native", control="unchanged"),
+    Scenario("clear-omitted", "Omit the requested clear-button move", TASK, "raised", control="broken"),
+)}
+
+ADAPTER = ApplicationAdapter(
+    id="manual-course", title="The Bite Point", pin=PIN, evidence_dir=EVIDENCE_DIR,
+    scenarios=SCENARIOS, primary=("clear-placement",), launcher="launcher.py", conformance_task=TASK.id,
+    fixture_files=("worker.cjs", "percept/auradream.py", "percept/auradream_capture.cjs"),
+    policy_files=("policy.py", "percept/browser_policy.py", "percept/conformance_policy.py"),
+    evaluator_files=("worker.cjs", "policy.py", "percept/auradream_tasks.py", "percept/undo_evidence.py"),
+    accepts_playwright=True,
+)

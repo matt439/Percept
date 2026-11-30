@@ -48,17 +48,21 @@ class HistoryStoreTest(unittest.TestCase):
         path.write_text(json.dumps(matrix), encoding="utf-8")
         (self.root / "frozen-inputs.json").write_text(json.dumps(matrix), encoding="utf-8")
 
-        def measured(*args):
+        registration = object()
+
+        def measured(root, matrix, frozen, *, adapter):
+            self.assertIs(adapter, registration)
             return [dict(ordinal=1, side="baseline", history_inputs={"rendering": {"fonts": {"label": (16, 20)}}})]
 
-        def replay(path, output, *, on_episode):
+        def replay(path, output, *, on_episode, adapter):
+            self.assertIs(adapter, registration)
             on_episode(1, "baseline", [])
             return self.replay
 
         with (patch("percept.history_store._verified_episodes", side_effect=measured),
               patch("percept.suite_report.write_report", side_effect=replay)):
-            save_baseline(self.store, "stable", build_snapshot(path, self.root / "first"), self.replay)
-            current = build_snapshot(path, self.root / "repeat")
+            save_baseline(self.store, "stable", build_snapshot(path, self.root / "first", adapter=registration), self.replay)
+            current = build_snapshot(path, self.root / "repeat", adapter=registration)
         self.assertEqual(load_baseline(self.store, "stable")[0], current)
 
     def test_refuses_another_replay_without_publishing_a_partial_baseline(self):

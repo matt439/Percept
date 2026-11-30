@@ -4,6 +4,12 @@ Percept is an experimental usability harness. It asks whether a layout change af
 
 Percept's goal is to explain which design to choose and why. A developer should be able to compare layouts for a task in their own app, see which task outcomes support a choice, and open the exact steps that explain it. The first worked example compares Undo placements at default and enlarged text. The [long-term roadmap](docs/ROADMAP.md) develops the perception models, reusable tasks and regression checks that make this advice useful across applications.
 
+| What do you want to decide? | Worked example |
+| --- | --- |
+| Which of three placements preserves a required recovery path? | [Choose among DeckLab Undo placements](docs/DESIGN_CHOICES.md) using saved runs. Change the required search paths to see when the recommendation changes. |
+| How can I compare two designs in my own app? | [Bring a checklist task from another checkout](docs/EXTERNAL_APP.md). Run the app's ordinary control in a disposable browser and verify the persisted result. |
+| Did a revision lose something my release must preserve? | [Review named release requirements](docs/RELEASE_REVIEW.md). Inspect the first changed step and the evidence for the required outcome. |
+
 ## Run locally
 
 Requires Python 3.10+ and the dependencies in the original contracts bundle.

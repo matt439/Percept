@@ -636,6 +636,18 @@ The four final reports opened as renamed standalone files in offline Chrome at 3
 
 Five earlier layout pairs across DeckLab and AuraDream reproduced all 328 projected steps and the six verified successes and four expected misses. All ten fixtures cleaned up. Nine existing benchmark components reproduced 135 traces and 751 steps. All five previous Commander keyboard cases reproduced their 114 projected steps and outcomes. Three private event sequences differed in the relative order of adjacent close and key-up events, with the same target and effect. Both adapters passed conformance checks, including cleanup after interrupting a live AuraDream fixture. The offline validator passed 86 contract checks, the unit suite passed 285 tests and all six synthetic episodes verified recovery. These are engineering measurements from the pinned fixtures and deterministic policies.
 
+## Using the evidence in development
+
+| Developer question | Measured result |
+| --- | --- |
+| Which Undo placement preserves the required search? | At default text, outward recovery selected native Undo. Requiring top-to-bottom recovery as well left all three placements short. At 125% text the narrow searches ended before Apply. These results came from 24 saved matched pairs. [Decisive steps and five controls](DESIGN_CHOICES.md) |
+| Can an app owner run a reversible task from their own checkout? | A pinned Manual Transmission Course checkout supplied the checklist, adapter and catalog. The full structured policy cleared both layouts at step 1. The reference policy did not read the 11 px label under its 12 px minimum. The omitted placement failed qualification even though the policy cleared the ticks. [Fixture controls, interruption and moved replay](EXTERNAL_APP.md) |
+| Does this revision preserve required recovery? | Moving AuraDream Restore by 12 CSS px changed the reference projection at step 13 and preserved recovery at step 15. Moving Restore below the lightbox lost native recovery. The revert restored it. Missing tasks, omitted treatments and a changed look budget produced inconclusive reviews. [Seven-case demonstration and exit codes](RELEASE_REVIEW.md) |
+
+The seven release cases reproduced from 26 fresh AuraDream fixtures in `artifacts/m20-22-regression-01`. All disposed their temporary data. The accepted baseline files retained their original hashes. An independently repeated full structured course comparison also preserved its required native reset through the external registration.
+
+The built-in DeckLab CSV and AuraDream gallery reference comparisons ran through the updated suite. All four fixtures qualified and disposed their temporary data. Their 107 projected steps, milestone citations and independent verdicts matched the earlier portability suites. Both built-in conformance checks passed, including disposal after interrupting AuraDream. The offline checks passed 305 unit tests, 86 contract checks and all six synthetic recovery episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

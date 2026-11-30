@@ -22,14 +22,14 @@ INPUTS = {
 }
 
 
-def _by_condition(snapshot):
+def _by_condition(snapshot, *, allow_empty=False):
     indexed = {}
     for episode in snapshot["episodes"]:
         key = tuple(episode[field] for field in CONDITION) + (episode.get("recovery_condition") or "",)
         if key in indexed:
             raise ValueError("Duplicate episode for the same scenario, layout and condition")
         indexed[key] = episode
-    if not indexed:
+    if not indexed and not allow_empty:
         raise ValueError("Select at least one design comparison to track")
     return indexed
 
@@ -130,7 +130,7 @@ def _budget_changes(before, after, prefix=""):
             yield f"{label} from {left} to {right}"
 
 
-def _compare_condition(old, new, global_changes, baseline_revision, current_revision):
+def _compare_condition(old, new, global_changes, baseline_revision, current_revision, *, allow_trace_change=False):
     episode = old or new
     row = {k: episode[k] for k in (*CONDITION, "task_title", "layout_label")}
     if episode.get("recovery_condition") is not None:
@@ -148,6 +148,8 @@ def _compare_condition(old, new, global_changes, baseline_revision, current_revi
     for name, item, revision in zip(("Baseline", "Current"), (old, new), versions):
         if item["fixture_qualified"] is not True:
             failures.append(f"{name} fixture did not qualify.")
+        if item.get("pair_treatment_missing"):
+            failures.append(f"{name} layout pair omitted the requested placement.")
         if item["policy_valid"] is not True or type(item["verified_success"]) is not bool:
             failures.append(f"{name} independent policy evaluation is unavailable.")
         if item["comparable"] is not True:
@@ -183,7 +185,13 @@ def _compare_condition(old, new, global_changes, baseline_revision, current_revi
         if old.get("recovery") != new.get("recovery"):
             changed.append("recovery")
         row["stable_repeat"] = not changed
-        if changed:
+        # Release requirements may survive a different search. A same-revision
+        # repeat may differ only in its projected steps and their derived citations.
+        trace_fields = {"steps", "milestones", "first_read_step", "first_read_looks"}
+        trace_only = (allow_trace_change and "steps" in changed and not set(changed) - trace_fields
+                      and all(a["verified"] == b["verified"] and a["citation_required"] == b["citation_required"]
+                              for a, b in zip(old["milestones"], new["milestones"])))
+        if changed and not trace_only:
             changes.append("The deterministic repeat differed (" + ", ".join(changed) + ").")
             return row
     row["milestone_changes"] = milestones
@@ -225,8 +233,7 @@ def _issues(report):
     return " ".join(dict.fromkeys(reasons))
 
 
-def _report(matrix, store, baseline, expected, output):
-    from .history_report import render
+def _report(matrix, store, baseline, expected, output, requirements=None, *, adapter=None):
     from .history_store import build_snapshot, load_baseline
     previous, replay = load_baseline(store, baseline)
     output = Path(output).absolute()
@@ -235,41 +242,62 @@ def _report(matrix, store, baseline, expected, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         staging = Path(temp) / "report"
-        current = build_snapshot(matrix, staging / "current")
+        current = build_snapshot(matrix, staging / "current", allow_controls_only=requirements is not None,
+                                 adapter=adapter)
         (staging / "baseline").mkdir()
         shutil.copyfile(replay, staging / "baseline" / "index.html")
-        history = compare_snapshots(previous, current, expected)
-        (staging / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
-        (staging / "index.html").write_text(render(history), encoding="utf-8")
+        if requirements is None:
+            from .history_report import render
+            result = compare_snapshots(previous, current, expected)
+            filename = "history.json"
+        else:
+            from .release_review import review_paths
+            from .release_report import render
+            result = review_paths(previous, current, expected, requirements, baseline_name=baseline)
+            filename = "review.json"
+        (staging / filename).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        (staging / "index.html").write_text(render(result), encoding="utf-8")
         staging.rename(output)
-    return history
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (("save", "record a qualified baseline"), ("compare", "write an offline revision brief"),
+                            ("review", "check the paths a release must preserve"),
                             ("accept", "record a qualified revision under a new baseline name")):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("matrix", type=Path, help="a completed revision-aware suite matrix.json")
         command.add_argument("--store", type=Path, required=True, help="directory of named baselines")
-        if name != "compare":
+        command.add_argument("--adapter", type=Path, help="trusted local Python registration for an external app")
+        if name in ("save", "accept"):
             command.add_argument("--name", required=True, help="a new, unique baseline name")
         if name != "save":
             command.add_argument("--baseline", required=True, help="the saved baseline to compare")
             command.add_argument("--expect", required=True, choices=EXPECTED, help="input allowed to change")
-        if name == "compare":
+        if name in ("compare", "review"):
             command.add_argument("--output", type=Path, required=True, help="fresh directory for the portable brief")
+        if name == "review":
+            command.add_argument("--requirements", type=Path, required=True, help="JSON file naming the required paths")
     args = parser.parse_args(argv)
     try:
-        if args.command == "compare":
-            result = _report(args.matrix, args.store, args.baseline, args.expect, args.output)
+        from .suite_adapters import load_registration
+        adapter = load_registration(args.adapter) if args.adapter else None
+        if args.command in ("compare", "review"):
+            requirements = None
+            if args.command == "review":
+                from .release_review import validate_requirements
+                requirements = json.loads(args.requirements.read_bytes())
+                validate_requirements(requirements)
+            result = _report(args.matrix, args.store, args.baseline, args.expect, args.output, requirements,
+                             adapter=adapter)
             print(f'{result["verdict"]} · {args.output / "index.html"}')
-            return 0
+            return result.get("exit_code", 0)
         from .history_store import build_snapshot, load_baseline, save_baseline
         with TemporaryDirectory() as temp:
             replay_dir = Path(temp) / "replay"
-            snapshot = build_snapshot(args.matrix, replay_dir)
+            snapshot = build_snapshot(args.matrix, replay_dir, adapter=adapter)
             if snapshot["qualified_suite"] is not True or not snapshot["unchanged_inputs"]:
                 raise ValueError("A baseline requires a qualified, input-stable design run")
             # A self-comparison also checks every design episode has complete version and outcome evidence.
@@ -287,7 +315,7 @@ def main(argv=None):
         return 0
     except (ValueError, OSError, KeyError, TypeError) as exc:
         print(f"History {args.command} failed · {exc}", file=sys.stderr)
-        return 1
+        return 2 if args.command == "review" else 1
 
 
 if __name__ == "__main__":

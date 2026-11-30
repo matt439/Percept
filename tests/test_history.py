@@ -5,6 +5,7 @@ import unittest
 
 from percept.history import compare_snapshots
 from percept.history_report import render
+from percept.release_review import review_paths, validate_requirements
 
 
 BASE_REVISION = "a" * 40
@@ -274,6 +275,112 @@ class RegressionComparisonTest(unittest.TestCase):
         self.assertIn("changed", words)
         self.assertIn("choice open", words)
         self.assertNotIn("keep revision", words)
+
+
+class RequiredPathsTest(unittest.TestCase):
+    def setUp(self):
+        self.original = snapshot(episode())
+        self.path = dict(name="Recover in toolbar", scenario="recovery", task="restore", layout="native",
+                         side="baseline", profile="reference", rendering="default", scan_strategy="coverage",
+                         milestone="Edit restored")
+        self.requirements = dict(name="Editing release", application="sample", paths=[self.path])
+
+    def review(self, current, expected="application-revision"):
+        return review_paths(self.original, current, expected, self.requirements)
+
+    def test_preserved_path_reports_verified_citations_on_both_sides(self):
+        review = self.review(self.original, "unchanged")
+        self.assertEqual(("preserved", 0), (review["verdict"], review["exit_code"]))
+        [row] = review["paths"]
+        self.assertIsNone(row["first_divergence"])
+        [witness] = row["driving_milestones"]
+        self.assertEqual("baseline/index.html#pair-1-baseline-4", witness["baseline_href"])
+        self.assertEqual("current/index.html#pair-1-baseline-4", witness["current_href"])
+        self.assertEqual("preserved", witness["change"])
+
+    def test_pure_trace_difference_is_visible_without_losing_the_release_path(self):
+        changed = deepcopy(self.original)
+        changed["episodes"][0]["steps"][0] = digest("different projected label")
+        review = self.review(changed, "unchanged")
+        self.assertEqual(("trace-changed", 0), (review["verdict"], review["exit_code"]))
+        [row] = review["paths"]
+        self.assertTrue(row["first_divergence"]["current_href"].endswith("-1"))
+        self.assertTrue(row["driving_milestones"][0]["current_href"].endswith("-4"))
+        changed["episodes"][0]["evaluation_sha256"] = digest("different evaluator record")
+        review = self.review(changed, "unchanged")
+        self.assertEqual(("inconclusive", 2), (review["verdict"], review["exit_code"]))
+
+    def test_release_loss_is_scoped_to_required_outcome(self):
+        changed = revision(self.original, "b" * 40, "regression")
+        current = changed["episodes"][0]
+        lose_recovery(current)
+        current["steps"][0] = digest("different projected label")
+        self.requirements["paths"].append(dict(self.path, name="Required on another route", layout="missing"))
+        review = self.review(changed)
+        self.assertEqual(("lost", 1), (review["verdict"], review["exit_code"]))
+        loss, missing = review["paths"]
+        self.assertTrue(loss["first_divergence"]["baseline_href"].endswith("-1"))
+        [witness] = loss["driving_milestones"]
+        self.assertTrue(witness["baseline_href"].endswith("-4"))
+        self.assertTrue(witness["current_href"].endswith("-3"))
+        self.assertFalse(witness["current_verified"])
+        self.assertIn("missing-condition", missing["reason_codes"])
+        self.requirements["paths"] = [dict(self.path, milestone="Edit applied")]
+        self.assertEqual("trace-changed", self.review(changed)["verdict"])
+
+    def test_unqualified_pair_and_changed_toolchain_cannot_establish_a_loss(self):
+        changed = revision(self.original, "b" * 40, "regression")
+        current = changed["episodes"][0]
+        lose_recovery(current)
+        current.update(comparable=False, pair_treatment_missing=True)
+        review = self.review(changed)
+        self.assertEqual(("inconclusive", 2), (review["verdict"], review["exit_code"]))
+        self.assertIn("broken-fixture", review["paths"][0]["reason_codes"])
+        self.assertIn("omitted the requested placement", " ".join(review["paths"][0]["issues"]))
+        current.update(comparable=True, pair_treatment_missing=False)
+        current["history_inputs"]["toolchain"]["node"] = "different"
+        self.assertIn("incompatible-inputs", self.review(changed)["paths"][0]["reason_codes"])
+
+    def test_policy_can_verify_completion_in_an_unqualified_fixture(self):
+        changed = revision(self.original, "b" * 40, "omitted requested placement")
+        changed["episodes"][0].update(fixture_qualified=False, comparable=False, pair_treatment_missing=True)
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("inconclusive", row["status"])
+        self.assertFalse(row["current_fixture_qualified"])
+        self.assertTrue(row["current_verified_success"])
+        self.assertTrue(row["driving_milestones"][0]["current_verified"])
+
+    def test_unknown_milestone_absent_task_and_unestablished_baseline_remain_inconclusive(self):
+        unknown = dict(self.path, milestone="Unknown milestone")
+        other = dict(self.path, name="Other task", task="absent")
+        self.requirements["paths"] = [unknown, other]
+        review = self.review(self.original)
+        self.assertEqual(["missing-milestone"], review["paths"][0]["reason_codes"])
+        self.assertEqual(["missing-condition"], review["paths"][1]["reason_codes"])
+        self.assertEqual("inconclusive", review["verdict"])
+        self.requirements["paths"] = [self.path]
+        restored = revision(self.original, "d" * 40, "restored")
+        lose_recovery(self.original["episodes"][0])
+        self.assertIn("baseline-unverified", self.review(restored)["paths"][0]["reason_codes"])
+        restored["episodes"] = []
+        self.assertIn("missing-condition", self.review(restored)["paths"][0]["reason_codes"])
+
+    def test_requirements_refuse_empty_ambiguous_and_mistyped_selectors(self):
+        for paths in ([], [self.path, self.path], [dict(self.path, strategey="other")],
+                      [dict(self.path, name="  ")], [dict(self.path, side="other")],
+                      [{k: v for k, v in self.path.items() if k != "task"}]):
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                validate_requirements(dict(self.requirements, paths=paths))
+
+    def test_independent_completion_uses_final_step_when_no_milestone_is_named(self):
+        self.path.pop("milestone")
+        changed = revision(self.original, "e" * 40, "completion lost")
+        changed["episodes"][0]["verified_success"] = False
+        [row] = self.review(changed)["paths"]
+        self.assertEqual("lost", row["status"])
+        [outcome] = row["driving_milestones"]
+        self.assertEqual("Independent completion", outcome["label"])
+        self.assertTrue(outcome["current_href"].endswith("-4"))
 
 
 if __name__ == "__main__":

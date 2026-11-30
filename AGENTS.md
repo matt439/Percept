@@ -4,7 +4,7 @@
 
 Read [README.md](README.md) for setup and [TODO.md](TODO.md#now) for open work. Follow the link for the relevant task to find its scope and acceptance checks. [Documentation](docs/README.md) links the original plan, contract guide, validation record and exploratory design ideas.
 
-Percept tests whether a layout change affects what a policy discovers when it has to look around. Its current runs use deterministic policies, a synthetic demo and isolated DeckLab and AuraDream fixtures. Keep the owner's local changes and commits intact. Commit, push or open a pull request when requested.
+Percept tests whether a layout change affects what a policy discovers when it has to look around. Its current runs use deterministic policies, a synthetic demo, built-in DeckLab and AuraDream fixtures and an externally registered course checklist. Keep the owner's local changes and commits intact. Commit, push or open a pull request when requested.
 
 ## Layout
 
@@ -16,6 +16,8 @@ Percept tests whether a layout change affects what a policy discovers when it ha
 | `percept/browser_policy.py` | Browser observation adapter and deterministic policies for Undo and CSV guidance. |
 | `percept/matrix.py` | Fresh-fixture comparisons across layouts and profiles, with input hashes and qualification checks. |
 | `percept/suite.py`, `percept/suite_adapters.py` | Application selection, shared comparison runner and offline replay. Each app supplies its task catalog. |
+| `examples/manual_course/` | Worked external registration, checklist task and disposable course fixture. |
+| `percept/design_choice.py`, `percept/release_review.py` | Compare several Undo placements against required outcomes and check named paths across revisions. |
 | `percept/auradream.py`, `percept/auradream_worker.cjs` | Disposable AuraDream fake-server fixture, measured placements, browser input and independent recovery checks. |
 | `percept/history.py`, `percept/history_demo.py` | Save baselines, compare pinned revisions, replay a divergence and reproduce the worked regression and revert. |
 | `percept/benchmark.py` | Run the local perception and navigation scenes, freeze inputs and export findings and projected steps. |

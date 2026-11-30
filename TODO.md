@@ -4,13 +4,15 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- [ ] **Choose among three Undo placements.** Use the saved native, raised and row-adjacent comparisons to show which design preserves outward recovery and what each misses when both search paths are required. [Milestone 20 and acceptance checks](docs/ROADMAP.md#20-choose-among-three-designs-from-their-saved-comparisons)
+Milestones 1–22 are complete. The next design question is open. Can a layout preserve both the outward and top-to-bottom recovery paths at default text? [Three-placement measurements](docs/DESIGN_CHOICES.md)
 
 ## Next
 
-- [Author a comparison from another application's checkout](docs/ROADMAP.md#21-author-a-comparison-from-another-applications-checkout) and [review a revision against required paths](docs/ROADMAP.md#22-review-a-revision-against-the-paths-a-release-must-preserve). Each has a separate local demonstration.
+- A follow-up experiment could retain native Undo and add a second way to reach that action on the top-to-bottom path. The two required searches and their verified outcomes provide the comparison conditions. [Decision and limits](docs/DESIGN_CHOICES.md)
 
 ## Completed
+
+- **Use the evidence in development.** The three-placement brief identified native Undo as the only design that preserved outward recovery. A course checkout supplied its own checklist comparison and independent evaluation. Release review distinguished a lost Restore from a changed search that still recovered the image. [Measurements and reproduction commands](docs/VALIDATION.md#using-the-evidence-in-development)
 
 - **Test longer and less direct routes.** Guidance below empty Commander results preserved the reference selection. Moving AuraDream’s Bin entry saved two looks but gained no unassisted restoration. Persistent Restore preserved a delayed recovery. Across 18 held-back comparisons, the two corner-start Undo searches lost their earlier recoveries before Apply. [Decisions, controls and offline replays](docs/VALIDATION.md#recovery-after-a-wrong-turn)
 

@@ -24,12 +24,23 @@ def _role_patterns(adapter, recovery=False):
     projection = ("percept/core.py", "percept/browser_adapter.py", "contracts/*.schema.json", "contracts/personas/*.json")
     shared = ("step_evidence.py", "suite_matrix.py", "suite_types.py", "suite_tasks.py", "suite_adapters.py", "suite.py",
               "matrix.py", "replay.py", "benchmark.py")
+
+    def source_files(names):
+        if adapter.registration:
+            return tuple(name if name.startswith("percept/") else f"adapter/{name}" for name in names)
+        return tuple(f"percept/{name}" for name in names)
+
     patterns = {
         "projection_version": projection,
-        "fixture_version": tuple(f"percept/{name}" for name in adapter.fixture_files),
-        "policy_version": tuple(f"percept/{name}" for name in ("demo.py", *adapter.policy_files)),
-        "evaluator_version": tuple(f"percept/{name}" for name in (*shared, *adapter.evaluator_files)),
+        "fixture_version": source_files(adapter.fixture_files),
+        "policy_version": ("percept/demo.py", *source_files(adapter.policy_files)),
+        "evaluator_version": tuple(f"percept/{name}" for name in shared) + source_files(adapter.evaluator_files),
     }
+    if adapter.registration:
+        registration = f"adapter/{adapter.registration.name}"
+        patterns["fixture_version"] += (registration, f"adapter/{adapter.launcher}", "percept/external_launcher.py")
+        patterns["policy_version"] += (registration,)
+        patterns["evaluator_version"] += (registration,)
     if recovery:
         patterns["fixture_version"] += ("percept/recovery_interruption.cjs",)
         patterns["policy_version"] += ("percept/recovery_policy.py",)
@@ -38,10 +49,23 @@ def _role_patterns(adapter, recovery=False):
 
 
 def input_hashes(adapter=None, *, recovery=False):
-    files = set()
-    for pattern in {p for patterns in _role_patterns(adapter or get_adapter(), recovery).values() for p in patterns}:
-        files.update(ROOT.glob(pattern))
-    return {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes()).hexdigest() for path in sorted(files)}
+    adapter = adapter or get_adapter()
+    files = {}
+    for pattern in {p for patterns in _role_patterns(adapter, recovery).values() for p in patterns}:
+        external = pattern.startswith("adapter/")
+        root = adapter.registration.parent if external else ROOT
+        glob = pattern.removeprefix("adapter/") if external else pattern
+        if not glob or Path(glob).anchor or ".." in Path(glob).parts or "\\" in glob:
+            raise ValueError(f"Expected a relative POSIX input pattern: {pattern}")
+        matches = [path for path in root.glob(glob) if path.is_file()]
+        if adapter.registration and not matches:
+            raise ValueError(f"No implementation files matched {pattern}")
+        for path in matches:
+            if not path.resolve().is_relative_to(root):
+                raise ValueError(f"Implementation file outside its declared source: {pattern}")
+            name = path.relative_to(root).as_posix()
+            files[f"adapter/{name}" if external else name] = path
+    return {name: sha256(path.read_bytes()).hexdigest() for name, path in sorted(files.items())}
 
 
 def _digest(value):
@@ -331,10 +355,10 @@ def _toolchain(fixture_python):
 
 
 def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=None, jobs=1,
-              application=DEFAULT_APPLICATION, revision=None, max_looks=None, playwright=None):
+              application=DEFAULT_APPLICATION, revision=None, max_looks=None, playwright=None, adapter=None):
     # The second parameter retains its original keyword for existing Python callers.
     output, checkout = Path(output).absolute(), Path(decklab).resolve()
-    adapter = get_adapter(application)
+    adapter = adapter or get_adapter(application)
     revision = adapter.pin if revision is None else revision
     adapter.validate(revision, max_looks, playwright)
     cases = tuple(cases)
@@ -356,7 +380,7 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
                  profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control,
                  **({"recovery_condition": c.recovery_condition} if c.recovery_condition else {}))
             for c in cases]
-    manifest = dict(version=2, application=application, application_revision=revision, input_sha256=inputs,
+    manifest = dict(version=2, application=adapter.id, application_revision=revision, input_sha256=inputs,
                     toolchain=toolchain, max_looks=max_looks)
     save(output / "frozen-inputs.json", dict(**manifest, pairs=plan))
 

@@ -39,23 +39,31 @@ A constrained policy acquires new text through a charged `look`. A passive refre
 
 ## Connect the app to the suite
 
-The AuraDream registration below connects the launcher and task catalog to the shared runner. For another app, add its ID to `APPLICATIONS` and return its descriptor from `get_adapter`. The runner calls `python -m percept.<id>` with that app's checkout, task, layout, rendering, profile, strategy and output directory. The file lists let regression history detect changes in how a fixture was run or scored. [Adapter registry](../percept/suite_adapters.py)
+Keep the registration, catalog and fixture launcher together in the application's checkout. Pass the registration file explicitly to load its Python code. DeckLab and AuraDream also have built-in registrations selected with `--app`. The example registration compares two placements of the clear button in a practice checklist. [Worked registration](../examples/manual_course/registration.py) · [Adapter API](../percept/suite_adapters.py)
 
 ```python
-from percept import auradream, auradream_tasks
 from percept.suite_adapters import ApplicationAdapter
+from .catalog import SCENARIOS
+from .launcher import PIN
 
-adapter = ApplicationAdapter(
-    id="auradream", title="AuraDream", pin=auradream.PIN,
-    evidence_dir=auradream.SUITE, scenarios=auradream_tasks.SCENARIOS,
-    primary=auradream_tasks.PRIMARY_SCENARIOS,
-    fixture_files=("auradream.py", "auradream_server.py", "auradream*.cjs"),
-    policy_files=("auradream_policy.py", "auradream_tasks.py", "browser_policy.py"),
-    evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py",
-                     "auradream_selection_evidence.py", "auradream_selection_fixture.py", "auradream_viewport.py"),
-    accepts_revisions=True, accepts_look_limit=True, accepts_playwright=True,
+ADAPTER = ApplicationAdapter(
+    id="my-app", title="My application", pin=PIN, evidence_dir="percept-qualification",
+    scenarios=SCENARIOS, primary=("clear-placement",), launcher="launcher.py",
+    conformance_task="clear-checklist",
+    fixture_files=("worker.cjs",), policy_files=("policy.py",),
+    evaluator_files=("catalog.py", "worker.cjs"), accepts_playwright=True,
 )
 ```
+
+Give the registration a unique application ID and a full lowercase Git commit for the fixture's source. Use relative imports for modules beside the registration. List the files that influence each measurement role, including imported helpers. Patterns are relative to the registration directory. A pattern beginning with `percept/` names a shared Percept dependency. The runner also fingerprints the registration and launcher. Saved inputs use relative names so a clean copy in another directory can reproduce the run.
+
+The launcher receives `--source`, `--revision`, `--task`, `--layout`, `--rendering`, `--policy`, `--scan-strategy`, `--fixture-python` and `--output`. It runs with Percept and the launcher's sibling modules importable. Archive the pinned application source, set up disposable state, run the ordinary browser input path and write the evidence described below. A qualified fixture exits zero even if its policy misses. For the deliberately omitted treatment, honor `--broken-fixture`, record the stationary control and exit one. Declare support for optional Playwright and look-limit flags on the descriptor when the launcher implements them.
+
+Select the registration with `--adapter PATH` for suite listing, preview, execution, replay and conformance. Supply the app checkout with `--source CHECKOUT` when starting a fixture. The course example includes the commands from a fresh clone through opening the moved report. [Reproduce the external comparison](EXTERNAL_APP.md#reproduce-the-comparison)
+
+The conformance run selects the registered task's full structured profile and baseline layout, calling the launcher with `--conformance`. Run the shared five-action probe against the ordinary adapter and record its dispatches. A second run adds `--interrupt-after-ready`. Interrupt once the browser and temporary fixture are live, clean them up through the ordinary disposal path, and exit 130. Record the pin and cleanup in `run.json`, plus `interruption.before` and `interruption.after` maps of observed resource liveness. Include `browser`, `temporary_data` and each other owned resource. Conformance checks that every resource was present before interruption and gone afterward.
+
+Regenerating the viewer from raw external evidence requires the matching trusted registration. Opening the finished `index.html` works from a moved directory with the application closed.
 
 For each task, specify the starting state, policy-facing goal, placements, action types, supported conditions and independent completion checks. The task's `evidence(trace, evaluation, summary)` function returns milestones and their one-based trace steps, whether the policy reached the changed screen, and when it first acquired the target. Set `treatment_at_start=True` if the placement is already different in the policy's first view. The runner then matches the measured scene before treatment and the initial fixation and budgets. A scenario picks one candidate from the task's layouts. Include it in the app's `SCENARIOS` catalog to make it available to `list`, `preview` and `run`. [Task and scenario types](../percept/suite_types.py) · [Worked AuraDream tasks](../percept/auradream_tasks.py)
 

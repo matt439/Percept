@@ -23,7 +23,8 @@ def git(repo, *args, env=None):
     )
 
 
-def make_revisions(source, clone, baseline, bundle):
+def make_revisions(source, clone, baseline, bundle, *, css=REGRESSION_CSS,
+                   message="Place Restore below the visible lightbox"):
     """Create two reproducible commits in an isolated clone, sharing read-only source objects."""
     subprocess.run(["git", "clone", "--quiet", "--local", "--shared", "--no-checkout",
                     str(source), str(clone)], check=True)
@@ -37,13 +38,13 @@ def make_revisions(source, clone, baseline, bundle):
                                ("EMAIL", "fixture@percept.invalid"))}}
     sheet = clone / STYLESHEET
     original = git(clone, "show", f"HEAD:{STYLESHEET}")
-    sheet.write_bytes(original + REGRESSION_CSS)
+    sheet.write_bytes(original + css)
     git(clone, "add", "--", STYLESHEET)
-    git(clone, "commit", "--quiet", "-m", "Place Restore below the visible lightbox", env=env)
+    git(clone, "commit", "--quiet", "-m", message, env=env)
     regressed = git(clone, "rev-parse", "HEAD").decode().strip()
     if git(clone, "diff", "--name-only", baseline, regressed).decode().splitlines() != [STYLESHEET]:
         raise ValueError("Planted revision changed an unexpected source file")
-    if git(clone, "show", f"HEAD:{STYLESHEET}") != original + REGRESSION_CSS:
+    if git(clone, "show", f"HEAD:{STYLESHEET}") != original + css:
         raise ValueError("Planted stylesheet differs from the preregistered change")
     git(clone, "revert", "--no-edit", regressed, env=env)
     restored = git(clone, "rev-parse", "HEAD").decode().strip()
@@ -54,7 +55,7 @@ def make_revisions(source, clone, baseline, bundle):
     git(clone, "bundle", "verify", str(bundle.resolve()))
     return dict(baseline=baseline, regression=regressed, revert=restored,
                 baseline_and_revert_tree=original_tree, changed_file=STYLESHEET,
-                appended_css=REGRESSION_CSS.decode().strip(), bundle=bundle.name,
+                appended_css=css.decode().strip(), bundle=bundle.name,
                 bundle_sha256=sha256(bundle.read_bytes()).hexdigest())
 
 

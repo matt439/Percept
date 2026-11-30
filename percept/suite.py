@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from .suite_adapters import APPLICATIONS, DEFAULT_APPLICATION, get_adapter
+from .suite_adapters import APPLICATIONS, DEFAULT_APPLICATION, get_adapter, load_registration
 from .suite_tasks import plan_cases
 
 
@@ -42,9 +42,12 @@ def main(argv=None):
     run = commands.add_parser("run", help="execute comparisons and generate a portable replay")
     add_selection(run)
     for command in (catalog, preview, run):
-        command.add_argument("--app", choices=APPLICATIONS, default=DEFAULT_APPLICATION,
-                             help="choose the application catalog (default: %(default)s)")
+        registration = command.add_mutually_exclusive_group()
+        registration.add_argument("--app", choices=APPLICATIONS, default=DEFAULT_APPLICATION,
+                                  help="choose the built-in application catalog (default: %(default)s)")
+        registration.add_argument("--adapter", type=Path, help="load a trusted local Python registration file")
     checkout = run.add_mutually_exclusive_group(required=True)
+    checkout.add_argument("--source", type=Path, help="local application checkout containing the pinned source")
     for app in APPLICATIONS:
         checkout.add_argument(f"--{app}", type=Path, help=f"local {app} checkout containing the pinned source")
     run.add_argument("--revision", help="full application commit for an adapter supporting revision comparisons")
@@ -57,14 +60,16 @@ def main(argv=None):
     replay = commands.add_parser("replay", help="rebuild the portable report from a saved matrix and its episodes")
     replay.add_argument("matrix", type=Path, help="path to matrix.json")
     replay.add_argument("--output", type=Path, required=True, help="fresh directory for the portable report")
+    replay.add_argument("--adapter", type=Path, help="trusted registration for an external application's matrix")
     args = parser.parse_args(argv)
 
     try:
         if args.command == "replay":
             from .suite_report import write_report
-            print(f"Open {write_report(args.matrix, args.output)}")
+            options = {"adapter": load_registration(args.adapter)} if args.adapter else {}
+            print(f"Open {write_report(args.matrix, args.output, **options)}")
             return 0
-        adapter = get_adapter(args.app)
+        adapter = load_registration(args.adapter) if args.adapter else get_adapter(args.app)
         if args.command == "list":
             print_catalog(adapter)
             return 0
@@ -80,15 +85,17 @@ def main(argv=None):
             return 0
         if args.jobs < 1:
             parser.error("--jobs must be positive")
-        checkout_path = getattr(args, args.app)
+        checkout_path = args.source
+        if checkout_path is None and not args.adapter:
+            checkout_path = getattr(args, args.app)
         if checkout_path is None:
-            parser.error(f"--app {args.app} requires --{args.app} CHECKOUT")
+            parser.error(f"select {adapter.title}'s checkout with --source")
         from .suite_matrix import run_suite
         from .suite_report import write_report
         matrix = run_suite(args.output, checkout_path, cases, fixture_python=args.fixture_python,
-                           browser=args.browser, jobs=args.jobs, application=args.app, revision=args.revision,
+                           browser=args.browser, jobs=args.jobs, adapter=adapter, revision=args.revision,
                            max_looks=args.max_looks, playwright=args.playwright)
-        report = write_report(args.output / "matrix.json", args.output / "replay")
+        report = write_report(args.output / "matrix.json", args.output / "replay", adapter=adapter)
         print(f"Suite qualified: {matrix['qualified_suite']}. Open {report}")
         return 0 if matrix["qualified_suite"] else 1
     except (ValueError, OSError) as exc:

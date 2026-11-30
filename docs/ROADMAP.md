@@ -16,16 +16,14 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-Milestones 1–19 are complete. The first seven delivered the comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. **Start with milestone 20.** It combines saved Undo comparisons to show which of three designs meets a developer's stated priority. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn)
+Milestones 1–22 are complete. The first seven delivered comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. The final three used saved comparisons to choose among several designs, tested a task from an external app and reviewed a revision against required paths. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn) · [Development decisions](VALIDATION.md#using-the-evidence-in-development)
 
 | Stage | Milestones | What the developer can decide |
 | --- | --- | --- |
 | [Resolve open layout choices](#resolve-open-layout-choices) | 8–11, complete | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
 | [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15, complete | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
 | [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19, complete | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
-| [Use the evidence in development](#use-the-evidence-in-development) | 20–22 | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
-
-Milestones 20–22 remain open. Begin with the saved Undo comparisons for milestone 20. Record measured results in [Validation notes](VALIDATION.md) as work lands.
+| [Use the evidence in development](#use-the-evidence-in-development) | 20–22, complete | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
@@ -124,6 +122,8 @@ Use one recovery decision and one guidance or selection decision. Preserve all c
 **Measured decision.** Sixteen of 18 held-back pairs repeated the observed baseline outcomes. A corner start prevented both earlier successful Undo searches from reaching Apply. Only the native entry supported Commander selection under the outward search. [Frozen predictions, observed outcomes and replays](VALIDATION.md#testing-a-placement-under-unfamiliar-searches)
 
 ### Use the evidence in development
+
+The original acceptance checks below are accompanied by three reproducible demonstrations. [Three Undo placements](DESIGN_CHOICES.md) · [External checklist task](EXTERNAL_APP.md) · [Review required paths](RELEASE_REVIEW.md)
 
 #### 20. Choose among three designs from their saved comparisons
 
