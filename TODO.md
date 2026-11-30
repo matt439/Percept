@@ -4,6 +4,6 @@ Keep only open tasks here. When a task is complete, record the result in its lin
 
 ## NOW
 
-**Can putting the count beside Apply leave enough looks for Undo?**
+**Which Undo placement preserves all four recovery paths after the enlarged count moves above Apply?**
 
-At 375 px and 125% text, both narrow searches read **Apply** at step 11 but needed until step 40 to verify **98 open slots**. Compare the current preview with one that places the same count beside the preview actions. Keep the short Apply label, native Undo, word-following reader and 40-look budget fixed. Measure where the count and buttons render. On both narrow, reference and full structured searches, check which count readings support Apply, how many looks remain and whether native Undo restores the original editor. [Label comparison and decisive steps](docs/UNDO_PLACEMENT.md#can-a-shorter-apply-label-make-the-last-narrow-look-actionable)
+At 375 px and 125% text, the narrow and reference searches from the top now have 24 looks left at Apply. Both stop near y = 494 with native Undo unread at y = 744. Compare native alone, native plus raised and native plus heading on this preview. Keep the short label, word-following reader and 40-look budget fixed. Match the count evidence and Apply steps within each pair. Measure both Undo controls, record which one each policy reads and clicks, and check whether the original editor returns. A placement should preserve both outward recoveries and gain both searches from the top, with both full structured controls still recovering. [Count placement and decisive steps](docs/UNDO_PLACEMENT.md#does-putting-the-count-above-apply-leave-enough-looks-for-undo)

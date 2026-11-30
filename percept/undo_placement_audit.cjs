@@ -55,6 +55,9 @@ function pairedPreviewSources(study, replays, arms) {
 }
 
 function sourceTraces(study, replays) {
+  if (replays.some(file => /-(?:current|beside-actions)-count\.html$/.test(file))) {
+    return pairedPreviewSources(study, replays, {current: 'current-count', 'beside-actions': 'beside-actions-count'});
+  }
   if (replays.some(file => /-(?:ordinary|short)-label\.html$/.test(file))) {
     return pairedPreviewSources(study, replays, {ordinary: 'ordinary-label', short: 'short-label'});
   }

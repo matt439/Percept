@@ -174,6 +174,33 @@ node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modul
 
 Open `index.html` in the rebuilt brief to follow each reading, click and recovery outcome.
 
+### Does putting the count above Apply leave enough looks for Undo?
+
+**Place the existing status immediately above Apply on the 375 px preview at 125% text.** Both narrow searches applied with 24 looks left. The outward search used four to find native Undo and restored the original editor. The search from the top used all 24 without reading Undo. Across the six paths, the move gained one recovery and preserved the three that already worked.
+
+| Profile and search | Count in the preview body | Count above Apply |
+| --- | --- | --- |
+| Narrow, outward | Cited `open` at step 38, `98` at 39 and `slots` at 40. Applied at 41 with zero looks left. | Cited `98` at 13, `open` at 15 and `slots` at 16. Applied at 17 with 24 looks left. Recovered at 22. |
+| Narrow, from the top | Same readings and Apply. Undo went unread. | Same readings and Apply. Stopped at step 42 with Undo unread. |
+| Reference, outward | Cited `open slots` at 13 and `98 open` at 14. Applied at 15 with 26 looks left. Recovered at 22. | Cited `98 open` at 15 and `open slots` at 16. Applied at 17 with 24 looks left. Recovered at 24. |
+| Reference, from the top | Same readings and Apply. Undo went unread. | Same readings and Apply. Undo went unread. |
+| Full structured, both searches | Verified the count and applied at step 1 with all 40 looks left. Recovered at 2. | Same readings, Apply and recovery. |
+
+The candidate moved the entire status paragraph from the scrolling body into the preview footer, between **Preview draft** and **Apply**. Its three lines retained their wording and wrapping. The `98 open slots` line moved from y = 585.95 to 719 CSS px. **Cancel** and **Preview draft** each moved up 110 px, and the **Role coverage** heading in the body moved up 102 px. **Apply** stayed at (16, 796) and measured 343 × 44 px. Both narrow searches first read **Apply** at step 11 on both designs.
+
+In the recorded brief at `artifacts/count-placement-release/brief/index.html`, open `replay/w375-enlarged-narrow-coverage-beside-actions-count.html#step-16` to see the final count word, then advance to the Apply click. Step 22 shows the outward search clicking native Undo. In `replay/w375-enlarged-narrow-top-to-bottom-beside-actions-count.html#step-42`, the final fixation was at (258.75, 494.16). Native Undo began at y = 744. Reference from the top stopped at the same fixation. These two misses make the raised and heading placements worth comparing on this preview. [Fixture qualification and replay checks](VALIDATION.md#the-enlarged-count-above-apply)
+
+To repeat the twelve fixtures and verify a portable replay, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-count-placement'
+$brief = 'artifacts/my-count-placement-brief'
+python -m percept.count_placement run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.count_placement replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
 ## What the fixtures compare
 
 Every episode starts in the same temporary Marwyn draft preview. The policy has to support **98 open slots** with observed words, apply the draft, find Undo and restore the original editor. The four required paths cross two reading profiles (reference and narrow) with two searches (outward from Apply and top-to-bottom). At each width the standard reader uses the ordinary preview at default text. At 125%, a line-following reader uses a status with three ems of padding on either side. The runner freezes those rules, the 40-look budget, the 852-pixel height and DPR 2 before measuring either width. [Release decision rule](ROADMAP.md#choose-an-undo-placement-that-survives-text-enlargement)

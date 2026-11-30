@@ -66,6 +66,8 @@ def main():
                         help="measure the enlarged status at its original width, wrapped, or wrapped below the heading")
     parser.add_argument("--apply-label", choices=("ordinary", "short"),
                         help="measure Use this draft or Apply on the existing preview button")
+    parser.add_argument("--count-placement", choices=("current", "beside-actions"),
+                        help="keep the draft status in the preview body or move it directly above Apply")
     parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count", "word-following"),
                         help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
@@ -109,6 +111,8 @@ def main():
         parser.error("--draft-wrap and the follow-line reader require enlarged text")
     if args.apply_label and (args.task != "undo-routes" or args.draft_wrap != "native"):
         parser.error("The Apply label comparison uses --task undo-routes and --draft-wrap native")
+    if args.count_placement and args.apply_label != "short":
+        parser.error("--count-placement needs the short Apply button as its placement anchor")
     if args.draft_reader == "split-count" and args.rendering != "default":
         parser.error("The split-count reader uses the ordinary default-text preview")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
@@ -193,6 +197,8 @@ def main():
             shutil.copy2(WORKER.with_name("draft_wrap.cjs"), dir_worker)
         if args.apply_label:
             shutil.copy2(WORKER.with_name("apply_label.cjs"), dir_worker)
+        if args.count_placement:
+            shutil.copy2(WORKER.with_name("count_placement.cjs"), dir_worker)
         if args.search_case:
             shutil.copy2(WORKER.with_name("heldback_distractor.cjs"), dir_worker)
         if args.recovery_condition:
@@ -263,6 +269,10 @@ raise SystemExit(0 if qualified else 1)
             env["PERCEPT_APPLY_LABEL"] = args.apply_label
         else:
             env.pop("PERCEPT_APPLY_LABEL", None)
+        if args.count_placement:
+            env["PERCEPT_COUNT_PLACEMENT"] = args.count_placement
+        else:
+            env.pop("PERCEPT_COUNT_PLACEMENT", None)
         if args.draft_reader:
             env["PERCEPT_DRAFT_READER"] = args.draft_reader
         else:

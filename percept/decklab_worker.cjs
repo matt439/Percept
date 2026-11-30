@@ -583,6 +583,7 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_RENDERING;
   delete env.PERCEPT_DRAFT_WRAP;
   delete env.PERCEPT_APPLY_LABEL;
+  delete env.PERCEPT_COUNT_PLACEMENT;
   delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PERCEPT_PENDING_SCHEDULE;
@@ -1052,6 +1053,7 @@ async function qualify(review) {
   const layout = process.env.PERCEPT_LAYOUT || 'native';
   const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || layout;
   const applyLabelArm = process.env.PERCEPT_APPLY_LABEL;
+  const countPlacement = process.env.PERCEPT_COUNT_PLACEMENT;
   const applyText = applyLabelArm === 'short' ? 'Apply' : 'Use this draft';
   const rendering = process.env.PERCEPT_RENDERING || 'default';
   report.layout = layout;
@@ -1103,6 +1105,16 @@ async function qualify(review) {
     const capture = async phase => {
       if (process.env.PERCEPT_DRAFT_WRAP && (phase === 'preview' || phase.endsWith('-preview'))) {
         const {applyDraftWrap} = require('./draft_wrap.cjs');
+        if (countPlacement) {
+          readApplyLabel = await require('./apply_label.cjs').installApplyLabel(page, applyLabelArm);
+          if (phase === 'preview') {
+            const original = await snapshot(page);
+            fs.writeFileSync(path.join(review.out, 'count-placement-original.json'), JSON.stringify(original), {flag:'wx'});
+          }
+          const placement = await require('./count_placement.cjs').placeCount(page, countPlacement);
+          (report.count_placement ??= {})[phase] = placement;
+          assert(placement.qualified, 'Draft status did not occupy the requested position beside Apply');
+        }
         if (phase === 'preview') {
           const original = await snapshot(page);
           fs.writeFileSync(path.join(review.out, 'draft-wrap-original.json'), JSON.stringify(original), {flag:'wx'});
@@ -1110,7 +1122,7 @@ async function qualify(review) {
         const measurement = await applyDraftWrap(page, process.env.PERCEPT_DRAFT_WRAP);
         (report.draft_wrap ??= {})[phase] = measurement;
         assert(measurement.qualified, 'Draft status line wrap did not match the requested treatment');
-        if (applyLabelArm) {
+        if (applyLabelArm && !countPlacement) {
           readApplyLabel = await require('./apply_label.cjs').installApplyLabel(page, applyLabelArm);
         }
       }
