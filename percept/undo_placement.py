@@ -72,7 +72,8 @@ def _manifest(runtime):
                 inputs=_inputs(), toolchain=runtime)
 
 
-def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *, reader=None, wrap=None):
+def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *, reader=None, wrap=None,
+            apply_label=None):
     command = [sys.executable, "-m", "percept.decklab", "--decklab", str(checkout),
                "--fixture-python", str(fixture_python), "--output", str(block / trial.name),
                "--task", UNDO_ROUTES.id, "--viewport-width", str(width), "--rendering", rendering,
@@ -85,6 +86,8 @@ def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *
             wrap = "after-open"
     if wrap is not None:
         command += ["--draft-wrap", wrap]
+    if apply_label is not None:
+        command += ["--apply-label", apply_label]
     if trial.control == "broken":
         command.append("--broken-fixture")
     if browser:

@@ -71,6 +71,24 @@ def _reading_evidence(capture, profile, steps, count_steps, apply_step):
     return [], [last_by_ref[key] for key in sorted(last_by_ref)], rejected
 
 
+def preview_readings(capture, profile, row, steps):
+    """Reconstruct the count citations and the look budget at Apply or the terminal stop."""
+    answer, applied = row["milestones"][:2]
+    apply_step = next(iter(applied["steps"]), None)
+    if not _accepted(steps[-1], "stop") or steps[-1]["receipt"]["new_view_id"] is not None:
+        raise ValueError("Expected an accepted terminal stop")
+    citations, partial, rejected = _reading_evidence(capture, profile, steps, answer["steps"], apply_step)
+    paid = sum(_accepted(step, "look") for step in steps)
+    remaining = steps[-1]["view"]["budgets"]["looks_remaining"]
+    if paid != row["looks"] or paid + remaining != 40:
+        raise ValueError("Paid looks disagree with the recorded remaining budget")
+    return dict(count_citations=citations, partial_readings=partial, rejected_claims=rejected,
+                apply_step=apply_step, looks_remaining_at_apply=(
+                    steps[apply_step - 1]["view"]["budgets"]["looks_remaining"] if apply_step else None),
+                end_step=len(steps), looks_remaining_at_stop=remaining,
+                initial_fixation=steps[0]["view"]["fixation_css_px"])
+
+
 def read_height_trial(block, trial, wrap, code, *, compare_reader=None):
     """Read one isolated fixture. Only projected steps and citations are published."""
     reader = compare_reader or "follow-line"
@@ -79,15 +97,7 @@ def read_height_trial(block, trial, wrap, code, *, compare_reader=None):
     evidence = directory / SUITE
     summary, capture = read(evidence, "summary.json"), read(evidence, "preview.json")
     envelope = read(directory, "run.json")
-    answer, applied = row["milestones"][:2]
-    apply_step = next(iter(applied["steps"]), None)
-    if not _accepted(steps[-1], "stop") or steps[-1]["receipt"]["new_view_id"] is not None:
-        raise ValueError("Expected an accepted terminal stop")
-    citations, partial, rejected = _reading_evidence(capture, trial.profile, steps, answer["steps"], apply_step)
-    paid = sum(_accepted(step, "look") for step in steps)
-    remaining = steps[-1]["view"]["budgets"]["looks_remaining"]
-    if paid != row["looks"] or paid + remaining != 40:
-        raise ValueError("Paid looks disagree with the recorded remaining budget")
+    readings = preview_readings(capture, trial.profile, row, steps)
     first = steps[0]["view"]
     fixed = dict(original=read(evidence, "draft-wrap-original.json"), fixture=summary["fixture"],
                  original_measurement=summary["draft_wrap"]["preview"]["original"],
@@ -99,13 +109,10 @@ def read_height_trial(block, trial, wrap, code, *, compare_reader=None):
                  browser=row["browser_version"], playwright=row["playwright_version"])
     if compare_reader is None:
         fixed["reader"] = reader
+        del readings["rejected_claims"]
     else:
         # In a reader comparison the complete preview and initial projection must match.
         fixed.update(preview=capture, initial=first, wrap=wrap)
-        row.update(reader=reader, rejected_claims=rejected)
-    row.update(wrap=wrap, count_citations=citations, partial_readings=partial,
-               apply_step=apply_step, looks_remaining_at_apply=(
-                   steps[apply_step - 1]["view"]["budgets"]["looks_remaining"] if apply_step else None),
-               end_step=len(steps), looks_remaining_at_stop=remaining,
-               initial_fixation=first["fixation_css_px"], fixed_sha256=_digest(fixed))
+        row["reader"] = reader
+    row.update(wrap=wrap, **readings, fixed_sha256=_digest(fixed))
     return row, steps

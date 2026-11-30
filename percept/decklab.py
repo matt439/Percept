@@ -64,6 +64,8 @@ def main():
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open", "after-open-high"),
                         help="measure the enlarged status at its original width, wrapped, or wrapped below the heading")
+    parser.add_argument("--apply-label", choices=("ordinary", "short"),
+                        help="measure Use this draft or Apply on the existing preview button")
     parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count", "word-following"),
                         help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
@@ -105,6 +107,8 @@ def main():
         parser.error("Draft reading options require a deterministic marwyn or undo-routes trial")
     if (args.draft_wrap or args.draft_reader == "follow-line") and args.rendering != "enlarged":
         parser.error("--draft-wrap and the follow-line reader require enlarged text")
+    if args.apply_label and (args.task != "undo-routes" or args.draft_wrap != "native"):
+        parser.error("The Apply label comparison uses --task undo-routes and --draft-wrap native")
     if args.draft_reader == "split-count" and args.rendering != "default":
         parser.error("The split-count reader uses the ordinary default-text preview")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
@@ -187,6 +191,8 @@ def main():
         shutil.copy2(WORKER, dir_worker / f"{SUITE}.js")
         if args.draft_wrap:
             shutil.copy2(WORKER.with_name("draft_wrap.cjs"), dir_worker)
+        if args.apply_label:
+            shutil.copy2(WORKER.with_name("apply_label.cjs"), dir_worker)
         if args.search_case:
             shutil.copy2(WORKER.with_name("heldback_distractor.cjs"), dir_worker)
         if args.recovery_condition:
@@ -253,6 +259,10 @@ raise SystemExit(0 if qualified else 1)
             env["PERCEPT_DRAFT_WRAP"] = args.draft_wrap
         else:
             env.pop("PERCEPT_DRAFT_WRAP", None)
+        if args.apply_label:
+            env["PERCEPT_APPLY_LABEL"] = args.apply_label
+        else:
+            env.pop("PERCEPT_APPLY_LABEL", None)
         if args.draft_reader:
             env["PERCEPT_DRAFT_READER"] = args.draft_reader
         else:

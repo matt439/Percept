@@ -36,17 +36,16 @@ function inspect() {
 }
 
 // Link each exported episode to its own fixture, even when two trials produced identical steps.
-function previewWidthSources(study, replays) {
+function pairedPreviewSources(study, replays, arms) {
   const measured = JSON.parse(fs.readFileSync(path.join(study, 'exit-codes.json'), 'utf8'));
-  const arms = {'after-open': 'padded', native: 'ordinary'};
-  assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Expected both preview width treatments');
+  assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Expected both preview treatments');
   const sources = new Map();
   for (const [block, arm] of Object.entries(arms)) {
     const trials = Object.entries(measured[block]);
     assert.equal(trials.length, 6, 'Expected both searches on all three profiles for ' + arm);
     for (const [trial, code] of trials) {
       const match = /^((?:narrow|reference|full)-(?:coverage|top-to-bottom))-native$/.exec(trial);
-      assert.ok(match && code === 0, 'Unexpected preview width trial or failed exit: ' + trial);
+      assert.ok(match && code === 0, 'Unexpected preview trial or failed exit: ' + trial);
       const replay = 'w375-enlarged-' + match[1] + '-' + arm + '.html';
       sources.set(replay, path.join(study, block, trial));
     }
@@ -56,7 +55,12 @@ function previewWidthSources(study, replays) {
 }
 
 function sourceTraces(study, replays) {
-  if (replays.some(file => /-(?:padded|ordinary)\.html$/.test(file))) return previewWidthSources(study, replays);
+  if (replays.some(file => /-(?:ordinary|short)-label\.html$/.test(file))) {
+    return pairedPreviewSources(study, replays, {ordinary: 'ordinary-label', short: 'short-label'});
+  }
+  if (replays.some(file => /-(?:padded|ordinary)\.html$/.test(file))) {
+    return pairedPreviewSources(study, replays, {'after-open': 'padded', native: 'ordinary'});
+  }
   const sources = new Map();
   const readerStudy = fs.existsSync(path.join(study, 'word-following', 'w375-enlarged'));
   const blocks = new Set();

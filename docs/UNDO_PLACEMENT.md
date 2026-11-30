@@ -147,6 +147,33 @@ node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modul
 
 Open `index.html` in the scene directory for the submitted citations and their verdicts. Open `index.html` in the rebuilt app brief to follow the projected words through Apply or the final stop. Both native Undo searches use the ordinary count at its original height. The runner opens the placement comparison if both narrow searches reach verified count and Apply and the reference and full structured controls preserve Apply.
 
+### Can a shorter Apply label make the last narrow look actionable?
+
+**Use “Apply” on the enlarged 375 px preview.** Both narrow searches read the word on their final look and clicked the existing button. DeckLab installed Marwyn and Llanowar Elves. With “Use this draft”, the same look exposed only `this` and the editor stayed unchanged. Both narrow searches had zero looks left to find native Undo after applying.
+
+The comparison changed the text node of the existing 343 × 44 CSS px button at (16, 796). The ordinary label spanned 115 CSS px. “Apply” spanned 50.34 CSS px and fit inside the 75 px narrow reading field at the button centre. Both designs used the same rule for recognizing `Apply`, `Use this`, `this draft` or the full ordinary label on a currently clickable button.
+
+| Profile, both search strategies | Use this draft | Apply | Native Undo |
+| --- | --- | --- | --- |
+| Narrow | Read `this` at step 41 and stopped. | Read `Apply` and clicked at step 41 with 0 looks left. | Neither search restored the editor. |
+| Reference | Read `this` at step 15, then `Use this` and clicked at 16 with 25 looks left. | Read `Apply` and clicked at step 15 with 26 looks left. | Both labels recovered outward at step 22. Both missed from the top. |
+| Full structured | Read the full label and clicked at step 1 with 40 looks left. | Read `Apply` and clicked at step 1 with 40 looks left. | Both searches recovered at step 2 on both designs. |
+
+The narrow reader saw the button as early as steps 11 and 12, while still looking for the count. On both designs it cited `open` at step 38, `98` at 39 and `slots` at 40. It then spent its last look at (187.5, 818). Compare step 41 in `replay/w375-enlarged-narrow-coverage-ordinary-label.html` and `replay/w375-enlarged-narrow-coverage-short-label.html`. On the short-label replay, step 42 shows the changed editor with no newly acquired words. To leave room for recovery under this budget, the next preview comparison can test putting the count beside the actions the reader inspected early. [Fixture qualification and offline replay](VALIDATION.md#the-enlarged-apply-label)
+
+To run all twelve fixtures and check the exported brief against the original episodes, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-apply-label'
+$brief = 'artifacts/my-apply-label-brief'
+python -m percept.apply_label run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.apply_label replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
+Open `index.html` in the rebuilt brief to follow each reading, click and recovery outcome.
+
 ## What the fixtures compare
 
 Every episode starts in the same temporary Marwyn draft preview. The policy has to support **98 open slots** with observed words, apply the draft, find Undo and restore the original editor. The four required paths cross two reading profiles (reference and narrow) with two searches (outward from Apply and top-to-bottom). At each width the standard reader uses the ordinary preview at default text. At 125%, a line-following reader uses a status with three ems of padding on either side. The runner freezes those rules, the 40-look budget, the 852-pixel height and DPR 2 before measuring either width. [Release decision rule](ROADMAP.md#choose-an-undo-placement-that-survives-text-enlargement)

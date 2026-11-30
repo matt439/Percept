@@ -458,12 +458,12 @@ async function positionUndo(page, layout) {
   return {before, after};
 }
 
-async function previewRendering(page, name) {
+async function previewRendering(page, name, applyText) {
   const scale = name === 'enlarged' ? ENLARGED_TEXT_SCALE : 1;
-  const measurements = await page.evaluate(() => {
+  const measurements = await page.evaluate(applyText => {
     const root = document.documentElement;
     const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
-    const apply = [...dialog.querySelectorAll('button')].find(node => node.textContent === 'Use this draft');
+    const apply = [...dialog.querySelectorAll('button')].find(node => node.textContent === applyText);
     const slots = dialog.querySelector('[role=status]');
     const explanation = [...dialog.querySelectorAll('p')]
       .find(node => node.textContent.startsWith('Picks fill missing roles'));
@@ -508,7 +508,7 @@ async function previewRendering(page, name) {
     } finally {
       root.style.fontSize = previous;
     }
-  });
+  }, applyText);
   const {default:baseline, actual} = measurements;
   const scaled = (original, current) => original > 0 && Math.abs(current - original * scale) < .05;
   const qualified = JSON.stringify(baseline.viewport) === JSON.stringify(actual.viewport)
@@ -582,6 +582,7 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_INERT_SECONDARY;
   delete env.PERCEPT_RENDERING;
   delete env.PERCEPT_DRAFT_WRAP;
+  delete env.PERCEPT_APPLY_LABEL;
   delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PERCEPT_PENDING_SCHEDULE;
@@ -1050,6 +1051,8 @@ async function qualify(review) {
   const name = 'Marwyn, the Nurturer';
   const layout = process.env.PERCEPT_LAYOUT || 'native';
   const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || layout;
+  const applyLabelArm = process.env.PERCEPT_APPLY_LABEL;
+  const applyText = applyLabelArm === 'short' ? 'Apply' : 'Use this draft';
   const rendering = process.env.PERCEPT_RENDERING || 'default';
   report.layout = layout;
   const searchPlacement = discovering && !correction && !pending ? require('./commander_treatment.cjs') : null;
@@ -1065,6 +1068,7 @@ async function qualify(review) {
   const openEditor = async (evidence, extraLeader) => {
     const context = await review.context({width:viewportWidth, height:852, coarse:true, theme:'light'});
     const page = await context.newPage();
+    let readApplyLabel;
     review.observe(page, report.page_errors, report.http_errors);
     if (searchPlacement && !entryComparison) await searchPlacement.install(page,fixtureLayout);
     page.on('request', req => {
@@ -1106,9 +1110,12 @@ async function qualify(review) {
         const measurement = await applyDraftWrap(page, process.env.PERCEPT_DRAFT_WRAP);
         (report.draft_wrap ??= {})[phase] = measurement;
         assert(measurement.qualified, 'Draft status line wrap did not match the requested treatment');
+        if (applyLabelArm) {
+          readApplyLabel = await require('./apply_label.cjs').installApplyLabel(page, applyLabelArm);
+        }
       }
       if (phase === 'preview' && !discovering) {
-        report.rendering = await previewRendering(page, rendering);
+        report.rendering = await previewRendering(page, rendering, applyText);
         assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);
       }
       const data = await snapshot(page, {entry:discovering});
@@ -1145,10 +1152,10 @@ async function qualify(review) {
     await prepareRendering(page, rendering);
     const build = page.getByRole('button', {name:'Build from my cards', exact:true});
     await build.waitFor();
-    return {page, build, capture, applyAndRestore, discovery};
+    return {page, build, capture, applyAndRestore, discovery, readApplyLabel:() => readApplyLabel()};
   };
   try {
-    const {page, build, capture, applyAndRestore, discovery} = await openEditor(report, pending?.extraLeader);
+    const {page, build, capture, applyAndRestore, discovery, readApplyLabel} = await openEditor(report, pending?.extraLeader);
     const before = await editorState(page);
     const openProofEditor = async () => {
       await page.context().close();
@@ -1211,6 +1218,7 @@ async function qualify(review) {
         try {
           report.policy = await policyRun(review,page,mode,
             marwynHooks(review,page,before,capture,undoLayout,null,null,routes));
+          if (applyLabelArm) report.apply_label = await readApplyLabel();
         } finally {
           assert(await routes.dispose(), 'Secondary Undo remained attached after the policy trial');
         }
@@ -1222,7 +1230,7 @@ async function qualify(review) {
         };
         const openPreview = (proof, phase) => openMarwynPreview(proof.page, proof.build, proof.capture, name, phase);
         const result = await proveRoutes({layout, actualLayout:fixtureLayout, inert, before, openProof,
-          openPreview, editorState, trial:routes});
+          openPreview, editorState, trial:routes, applyText, observeApply:!!applyLabelArm});
         Object.assign(report, result);
         report.milestones.route_probes_verified = report.treatment.restored;
       } else if (mode) {

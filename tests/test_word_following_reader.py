@@ -25,6 +25,33 @@ def reader(*stages):
 
 
 class WordFollowingReaderTests(unittest.TestCase):
+    def test_last_look_can_activate_either_observed_draft_label(self):
+        for label in ("Apply", "Use this draft", "Use this", "this draft", "this", "draft", "Apply now"):
+            with self.subTest(label=label):
+                policy = reader("read", "Use this draft", "Undo")
+                policy.next(view(1, "98 open slots", 62))
+                final = view(2, label, 150, role="button_like")
+                final["observed_regions"][0]["pointer_permission"] = "click_and_hover"
+                final["budgets"]["looks_remaining"] = 0
+                action = policy.next(final)
+                if label in ("Apply", "Use this draft", "Use this", "this draft"):
+                    self.assertEqual(action["type"], "pointer")
+                    self.assertEqual(action["perceived_ref"], final["observed_regions"][0]["ref"])
+                else:
+                    self.assertEqual(action["type"], "stop")
+
+    def test_early_apply_reading_only_guides_a_fresh_look_after_the_count(self):
+        policy = reader("read", "Use this draft", "Undo")
+        button = view(1, "Apply", 150, y=800, role="button_like")
+        button["observed_regions"][0]["pointer_permission"] = "click_and_hover"
+        self.assertEqual(policy.next(button)["type"], "look")
+        look = policy.next(view(2, "98 open slots", 60))
+        self.assertEqual(look["type"], "look")
+        self.assertEqual(look["point_css_px"]["y"], 810)
+        self.assertLessEqual(abs(look["point_css_px"]["x"] - 165), 15)
+        unrelated = view(3, "Apply", 150, y=800)
+        self.assertEqual(policy.next(unrelated)["type"], "look")
+
     def test_dispatch_attests_opt_in_reader(self):
         with (patch.dict(browser_policy.os.environ, {"PERCEPT_DRAFT_READER": "word-following"}, clear=True),
               patch("sys.argv", ["broker", "narrow", "undo-routes"]),

@@ -8,6 +8,9 @@ from .suite_evidence import _answer, _button_click
 from .undo_evidence import _click
 
 
+APPLY_READINGS = {"Use this draft": ("Use this draft", "Use this", "this draft"), "Apply": ("Apply",)}
+
+
 def _route_readings(view, boxes, labels, aperture, full_view):
     """A simultaneous reading of distinct controls can support both routes."""
     viewport = Box(0, 0, **view["viewport_css_px"])
@@ -108,7 +111,10 @@ def recovery_route_steps(trace, proof, *, labels, after, restored):
 def decklab_route_evidence(trace, evaluation, summary):
     steps = trace["trace"]
     applied, restored = evaluation["applied"], evaluation["restored"]
-    apply_step = _button_click(steps, ("Use this draft", "Use this", "this draft")) if applied else None
+    label = summary["apply_label"]["actual"] if "apply_label" in summary else "Use this draft"
+    if label not in APPLY_READINGS:
+        raise ValueError("Unknown draft button label in the recovery fixture")
+    apply_step = _button_click(steps, APPLY_READINGS[label]) if applied else None
     if applied and apply_step is None:
         raise ValueError("No projected Apply click supports the recovery opportunity")
     routes, first, activation = recovery_route_steps(trace, summary["recovery_routes"], labels={"Undo"},

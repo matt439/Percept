@@ -153,6 +153,21 @@ class SuiteEvidenceTest(unittest.TestCase):
                     self.assertIs(result["treatment_reached"], value)
                 self.assertIsNone(extract({"trace": []}, {}, {})["treatment_reached"])
 
+    def test_short_apply_milestone_requires_the_measured_button_label(self):
+        trace = Trace()
+        trace.add("pointer", region("Apply", y=450))
+        trace.add("stop")
+        summary = dict(recovery_routes=dict(boxes={"native": region("Undo")["bounds_css_px"]}, activation=None))
+        evaluation = dict(applied=True, restored=False, answer_correct=False, observed_answer_supported=False)
+        with self.assertRaisesRegex(ValueError, "No projected Apply click"):
+            decklab_route_evidence(trace.report(), evaluation, summary)
+        summary["apply_label"] = {"actual": "Apply"}
+        evidence = decklab_route_evidence(trace.report(), evaluation, summary)
+        self.assertEqual(evidence["milestones"][1]["steps"], [1])
+        trace.steps[0]["view"]["observed_regions"][0]["observed_text_chunks"] = ["Use this"]
+        with self.assertRaisesRegex(ValueError, "No projected Apply click"):
+            decklab_route_evidence(trace.report(), evaluation, summary)
+
     def test_undo_read_requires_apply_and_the_measured_recovery_control(self):
         trace = Trace()
         apply = region("Use this draft", y=600)

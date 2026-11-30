@@ -18,8 +18,9 @@ class LineFollowingDraftPolicy(DraftPolicy):
     def read_answer(self, label, view, region):
         # Remember one promising button seen while still inspecting the count.
         # The remembered position can request a look, never authorize a click.
-        if (len(self.stages) > self.stage + 1 and region.get("pointer_permission") == "click_and_hover"
-                and label and f" {label} " in f" {self.stages[self.stage + 1]} "):
+        next_goal = self.stages[self.stage + 1] if self.stage + 1 < len(self.stages) else None
+        if (next_goal and label and region.get("pointer_permission") == "click_and_hover"
+                and (self.matches_button(label, next_goal) or f" {label} " in f" {next_goal} ")):
             words = len(label.split())
             box = Box(**region["bounds_css_px"])
             if words > self.next_button_words:

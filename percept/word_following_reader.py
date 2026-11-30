@@ -27,6 +27,9 @@ class WordFollowingDraftPolicy(LineFollowingDraftPolicy):
         self.word_evidence = []
         self.stopping = False
 
+    def matches_button(self, label, goal):
+        return (goal == "Use this draft" and label == "Apply") or super().matches_button(label, goal)
+
     def read_answer(self, label, view, region):
         inherited = super().read_answer(label, view, region)
         if inherited is not None:

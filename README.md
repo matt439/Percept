@@ -6,6 +6,7 @@ Percept's goal is to explain which design to choose and why. A developer should 
 
 | What do you want to decide? | Worked example |
 | --- | --- |
+| Can a shorter button label help when there is one look left? | [Compare “Use this draft” with “Apply”](docs/UNDO_PLACEMENT.md#can-a-shorter-apply-label-make-the-last-narrow-look-actionable). At 375 px and 125% text, both narrow searches applied the draft on their final look. Neither had a look left for Undo. |
 | Where should a second Undo go when both text size and phone width can change? | [Compare the heading, changed card row and current raised button](docs/UNDO_PLACEMENT.md). At 375 px and default text, follow the split count through Apply to see why both heading and raised Undo recovered four paths, and why the heading saved 13 looks from the top. |
 | Does a second Undo help when reading the enlarged preview consumes most of the search budget? | [Follow the draft count through Apply and Undo](docs/DRAFT_LINE_READING.md). The second button gained a reference recovery. The narrow search from the top had eleven looks left and reached neither button. |
 | Did the chosen design work in the app's stylesheet, and which revision first lost it? | [Follow the checklist design through release](docs/VALIDATION.md#following-the-checklist-design-through-release). Compare the fixture prediction with the implemented button, inspect a missed reset and verify the revert. |

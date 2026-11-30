@@ -171,7 +171,8 @@ function matchesLayout(layout, original, boxes, anchor) {
     width:original.width, height:original.height}, boxes.secondary);
 }
 
-async function proveRoutes({layout, actualLayout, inert, before, openProof, openPreview, editorState, trial}) {
+async function proveRoutes({layout, actualLayout, inert, before, openProof, openPreview, editorState, trial,
+                            applyText = 'Use this draft', observeApply = false}) {
   const probes = {};
   let firstPlacement = null, boxes = null;
   for (const route of actualLayout === 'native' ? ['native'] : ['native','secondary']) {
@@ -181,10 +182,18 @@ async function proveRoutes({layout, actualLayout, inert, before, openProof, open
     try {
       const prefix = 'route-proof-'+route+'-';
       const preview = await openPreview(proof, prefix+'preview');
-      const apply = preview.controls.filter(control => !control.disabled && control.label === 'Use this draft');
+      const apply = preview.controls.filter(control => !control.disabled && control.label === applyText);
       assert.equal(apply.length, 1);
       const button = apply[0].bounds;
-      await proof.page.mouse.click(button.x+button.width/2, button.y+button.height/2);
+      const applyPoint = {x:button.x + button.width / 2, y:button.y + button.height / 2};
+      await proof.page.mouse.click(applyPoint.x, applyPoint.y);
+      const applyLabel = observeApply ? await proof.readApplyLabel() : null;
+      if (applyLabel) {
+        const event = applyLabel.activation;
+        assert(event && event.pointer_index === 1 && event.recipient === 'draft-apply' && event.label === applyText);
+        assert(Math.abs(event.x - applyPoint.x) < 1 && Math.abs(event.y - applyPoint.y) < 1);
+        assert.deepEqual(applyLabel.bounds, button);
+      }
       await proof.page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
         && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
       const measured = await routes.place(proof.page);
@@ -203,7 +212,8 @@ async function proveRoutes({layout, actualLayout, inert, before, openProof, open
       const recipient = await routes.clicked(point, restored);
       const final = await proof.capture(prefix+'after-click');
       const retired = !final.controls.some(c => c.label === 'Undo' && !c.disabled);
-      probes[route] = {box, point, recipient, trusted:recipient !== null, restored, controls_retired:retired};
+      probes[route] = {box, point, recipient, trusted:recipient !== null, restored, controls_retired:retired,
+        ...(applyLabel && {apply_label:applyLabel})};
     } finally {
       try {
         const removed = await routes.dispose();
