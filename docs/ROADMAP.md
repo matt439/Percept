@@ -16,6 +16,118 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
+Milestones **26–45 are open**. Start with the 640-pixel AuraDream comparison. It can answer a design question with the existing route evidence and a small set of fresh fixtures. The enlarged DeckLab preview and the external course checklist can start independently. The later stages extend what a developer can decide with the results.
+
+| Stage | Open milestones | Decision or deliverable |
+| --- | --- | --- |
+| [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–28 | Decide when to add a second recovery control and whether changing the preview lets the narrow search reach it. |
+| [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 | Compare type size, image captions, CSV template placement and keyboard field labels on four paths with recorded misses. |
+| [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 | Choose how search results update, where a list resumes, and where to explain an invalid entry. |
+| [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 | Author evidence outside Percept, compare three designs, recover an interrupted suite and account for a neighbouring task. |
+| [Follow a decision through release](#follow-a-decision-through-release) | 42–45 | Declare a required path and its discovery cost, locate a regression across revisions and reproduce a decision in the app's own source. |
+
+For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
+
+Each stage can finish with a reason to keep the existing design, a trade-off, or a specific unanswered question. Record new measurements and reproduction commands in the [validation notes](VALIDATION.md) as the work lands. All five stages use local, disposable fixtures and deterministic policies.
+
+### Finish the recovery comparisons
+
+#### 26. Compare two Restore controls at 640 pixels
+
+At 640 × 720, **moving** AuraDream's single Restore to the upper left saved the reference search 18 looks at default text and cost it two at 125%. **Adding** that button beside the existing route has been measured at 960 × 720 and default text, where both layouts took 14 looks. Neither result answers whether to add it at 640. [Width and text-size measurements](VALIDATION.md#auradream-restore-across-widths-and-text-sizes) · [Two-control baseline](RECOVERY_ROUTES.md)
+
+Start in the lightbox with the binned drawing open. Compare native alone with native plus upper-left at 640 × 720, separately at default and 125% text, using the reference coverage search and full structured control. That gives four design pairs before the unchanged and omitted-button controls. Measure that native stays put, prove each button restores the same drawing from reset, and cite which the policy read and clicked. Decide for each text size by verified recovery first, then paid looks to first reading on successful paths. A tie supports keeping one button. Keep the 960 result visible as a separate decision.
+
+#### 27. Make the enlarged draft count readable
+
+At 125%, `open slots` spans 92.66 CSS pixels in DeckLab's preview. The narrow aperture is 78.60 pixels wide. In a small browser scene, compare the existing line with a deliberate wrap after `98 open` that places `slots` at the start of the next line. Keep the wording, source order, font, reader and aperture fixed. Measure where the browser actually draws each fragment. [App measurement](VALIDATION.md#undo-placement-after-qualifying-status-reading) · [Existing reading controls](VALIDATION.md#enlarged-status-reading-benchmark)
+
+Require citations for the count and qualifier from paid looks and have the evaluator verify that both belong to the same status. Repeat with a different count, unrelated adjacent labels, and the original wrap restored. Take the candidate into the pinned preview with native Undo fixed. Report supported answers and temporary Apply for each narrow search, plus reference and full controls. If a prescribed look can read the status but ordinary search misses it, cite where that search ended.
+
+#### 28. Revisit enlarged Undo from the full preview
+
+Once milestone 27 establishes a preview in which a narrow search reaches Apply, hold that preview fixed on both sides. Compare native Undo with native plus raised Undo at 125% using both outward and top-to-bottom searches, the reference and narrow profiles, and the full control. Replay the default-text recovery as a separate regression check. Record count, Apply, first reading, activated route and independently restored editor. Require all four constrained paths to support an enlarged-text recommendation covering both profiles and searches. A remaining pre-Apply miss limits the advice to paths that reached the changed draft. [Default and enlarged route evidence](RECOVERY_ROUTES.md)
+
+### Make the intended action identifiable
+
+#### 29. Choose a readable size for the course checklist button
+
+Both positions of **Clear the ticks** measured 11 CSS pixels. The reference reader's threshold was 12, and it spent 40 looks without reading either. From the same two-tick start, test the original 11-pixel native button against 12 and 13 pixels with its anchor and wording fixed. Measure the actual font, button bounds and reflow. Check equality at the threshold, restore the original style, and require a cited reading, an ordinary click, an empty saved checklist and a zero tally. If more than one size qualifies and restores the reference path while preserving full recovery, choose the smallest tested size that does so. Repeat the placement comparison at that size to see whether the earlier tie holds. [External course comparison](EXTERNAL_APP.md#measured-comparison)
+
+#### 30. Find the requested image in a bin with similar entries
+
+Compare the existing overlaid thumbnail captions with the same captions directly below their respective thumbnails. Keep Bin entry and native Restore fixed. The earlier ordinary reference search entered the bin but missed Lighthouse. A separate sweep opened it, and a prescribed look at Restore completed the task. Start the design comparison in the gallery with no prescribed look. Reverse the order of Lighthouse and Harbour in a second matched pair. Require evidence for reading the requested caption, opening that image and restoring only it while its neighbour stays binned. A bin-open diagnostic can localize a miss. Prefer a caption layout only if it gains a verified path while preserving the other required order. [Gallery selection and diagnostic starts](VALIDATION.md#finding-a-requested-image-from-the-gallery)
+
+#### 31. Put the blank CSV template where the fields are explained
+
+At default text the constrained readers could cite both printing fields and still missed the template. The entry layout already puts the blank-template button immediately below the guide. Compare that position with aligning the same button beside the guide's first line. Keep the `collector number` wrap treatment, wording and sheet entry fixed. Measure button position, any reflow and clipping. Require citations for both fields and the actual button, and verify that the collection stays empty. Repeat at 125% from the ordinary entry. Use a separate open-sheet start to show what the layout affords if entry is missed. Recommend a move for a rendering only when it preserves the field evidence and improves verified end-to-end guidance. [CSV wrapping and template evidence](VALIDATION.md#decklab-csv-printing-field-across-a-line-break)
+
+#### 32. Identify the focused Commander search field
+
+Focusing search on entry saved the full control one Tab. The reference policy still failed to identify the field that received focus. The keyboard policy currently looks for the name in the focused field's own text. Qualify a rule for associating a separately read label with a visibly focused textbox from their projected positions. Use a second textbox with an unrelated label to test a false association. Freeze that policy, then compare the same label beside the search field or in the sheet heading. Hold focus-on-entry, outline, control order and budgets fixed. Require a paid reading for the reference policy, ordinary typing witnessed in the intended field, Escape and return of focus to Build. Retain the covered-indicator control and a pointer check. Report which layouts support the complete keyboard path. [Keyboard evidence](VALIDATION.md#keyboard-entry-to-commander-search) · [Current keyboard policy](../percept/commander_keyboard_policy.py)
+
+### Keep context as the screen changes
+
+#### 33. Decide what a result list shows while a new search is pending
+
+Build an offline two-query scene with a deterministic clock. Seed the first query's cached rows and start a refresh, then enter the second query. Compare keeping previous clickable rows on screen with clearing them until the new results arrive. Hold the pending label, response order within each pair and target item fixed. Try an immediate response, a delayed response and a first-query refresh that arrives after the second query's results. Record which rows could be read, which item got the click, and which item actually opened. Reject an action tied to a stale view and require a paid look for replacement text under a constrained profile. Include a wrong-item probe and an unchanged repeat. Use correct selection as the priority and report any delay in reaching it separately. [Clock and delivery controls](RECOVERY_TIMING.md) · [Existing focused query correction](VALIDATION.md#correcting-a-commander-search)
+
+#### 34. Correct a Commander query while results are changing
+
+Use the qualified schedules from 33 in a disposable DeckLab search fixture with a different synthetic card matching each query. Start with cached results for the first query and its refresh in flight, then correct the query through the observed field. Compare the two pending layouts with the same policy and correction cue. Privately record which query produced each response. Check the accepted query, actual opened card and intact editor. Swap the candidate identities and corresponding task names together in a held-back pair. Publish the design to keep when correct selection is required, with the projected step for any wrong selection or missed opportunity. Keep the existing empty-results correction as a regression case. [Commander correction fixture and outcomes](VALIDATION.md#correcting-a-commander-search)
+
+#### 35. Choose where a list resumes after closing a detail view
+
+Build a scrollable list with labelled near-neighbours. From partway down the list, open one item, close its detail view, then select the next named item. Compare returning at the previous scroll position with returning at the top. Keep item order, labels and input method fixed. Verify the browser's scroll offset, accepted close and selected identities independently. After returning, constrained policies must look to acquire newly exposed text. Repeat with all items fitting on screen as a control where both positions coincide. Prefer a return position that preserves both selections, then compare paid looks after close. [Navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark)
+
+#### 36. Return to the right part of the AuraDream bin
+
+Apply 35 to a disposable bin long enough to scroll. The task is to inspect Harbour, close it, then restore Lighthouse while leaving Harbour binned. Compare the two return positions, with labels and Restore fixed, from the same scrolled start. Assess a fixed order and a separately frozen order with the two items farther apart. Verify both lightbox identities, final bin contents and actual scroll position after close. Show whether the scene's advice transfers and link any first differing selection. Use a fresh, identical-layout repeat to check the seeded order and projected steps. [Existing identity checks](VALIDATION.md#finding-a-requested-image-from-the-gallery)
+
+#### 37. Recover from a form error without losing a valid edit
+
+Add a local two-field form to the external examples. Seed one valid edit and one invalid value. Compare showing the same correction text above the form or beside the invalid field. Hold focus, validation timing and the valid value fixed. From an ordinary rejected submission, require the policy to acquire the reason, edit only the intended field and submit the correct pair. Independently check the saved values after a reload. A wrong-field edit and a false completion claim must fail. Swap which field fails in a held-back case and report which placement preserves the valid edit in both cases. [External task authoring](EXTERNAL_APP.md) · [Focused editing precedent](VALIDATION.md#correcting-a-commander-search)
+
+### Help another developer compare designs
+
+#### 38. Let an external task cite a reading and the action it caused
+
+The course registration imports evidence helpers from the AuraDream and Undo implementations. Extract the operations that both the checklist and the new form need for a projected reading, an admitted action on the observed control, and a separately verified state change. Let the app keep its own storage and identity checks. Exercise the interface on both tasks from an external checkout. Rebuild the existing checklist report, reject a same-label click on the wrong control, and verify every exported citation after moving the report. The worked registration should use public interfaces for these operations. [Current registration](../examples/manual_course/registration.py) · [Adapter responsibilities](ADAPTERS.md)
+
+#### 39. Choose among three layouts in an externally registered app
+
+The existing three-placement brief knows DeckLab's Undo candidates. Let an app declare its candidates, required conditions and outcome. Use the course's native button, raised button and one measured larger native button from 29. Compare each alternative with the same qualified baseline, including its inputs and starting state. Report whichever designs meet the course requirement. Use saved DeckLab examples and deliberate controls to exercise a unique choice, a tie, an unmet requirement and a missing or incompatible pair. Reordering candidates must preserve both advice and citations. Reproduce the original DeckLab three-placement decisions using the same mechanism. [Existing three-design comparison](DESIGN_CHOICES.md) · [Two-route comparison](RECOVERY_ROUTES.md)
+
+#### 40. Finish an interrupted comparison without losing completed pairs
+
+Let a developer continue a frozen suite in a fresh output directory after an interruption. Inventory complete, verifiable pairs, rerun incomplete pairs in fresh fixtures and identify the source of every reused episode. Interrupt once between the sides of a pair and once after a pair finishes. A damaged trace must force its pair to be rerun. A changed pin or budget must prevent reuse across those inputs. Compare the finished decisions and cited steps with a clean uninterrupted run, and verify that the original evidence is byte-for-byte intact. [Suite runner](../percept/suite_matrix.py) · [Existing fixture cleanup checks](ADAPTERS.md#check-adapter-conformance)
+
+#### 41. Check what the design does to a neighbouring task
+
+Use the course designs from 29 and 39 for two goals on the same checklist. One path clears all ticks. The other unticks only the named item while preserving its neighbour. Verify the final set in the page and storage for each goal. Deliberately untick the wrong item to prove that a tally of one can still fail the selective task. Declare which paths must survive before comparing layouts. From the same saved runs, show the recommendation when reset alone is required and when both goals matter. A loss on the selective edit must appear beside any gain on reset. If no design satisfies both, cite the failed requirement for each. [Course task and seeded state](EXTERNAL_APP.md#measured-comparison)
+
+### Follow a decision through release
+
+#### 42. Select release requirements from a saved baseline
+
+Let a developer inspect the qualified paths and milestones in an offline baseline, select which ones a release needs, and export the requirements accepted by the existing review command. Show the matching replay step or independent completion evidence and flag a path the baseline never established. Distinguish two conditions with the same milestone label. Round-trip a gallery and an external course selection, and reproduce the verdict from the equivalent hand-written requirements. [Current requirements format and review cases](RELEASE_REVIEW.md)
+
+#### 43. Catch a slower recovery that still completes
+
+Extend a named release path with an optional maximum for paid looks to first reading. Require the target reading and independent completion on that path. Exercise a cost exactly at the declared ceiling, one look above, and a slower run still inside it. Include a qualified miss, missing trace evidence, a changed look allowance and a broken fixture. The review must distinguish a measured failed requirement from an inconclusive comparison and link the decisive reading or last step. Existing requirements without a cost ceiling must reproduce their verdicts. [Release outcomes](RELEASE_REVIEW.md) · [Measured discovery costs](VALIDATION.md#auradream-restore-across-widths-and-text-sizes)
+
+#### 44. Locate the first measured loss across several revisions
+
+Review an ordered set of local revision matrices against one accepted baseline. Plant a preserved change, a loss, a recovery and a later relapse in disposable source checkouts. Include a missing or unqualified intermediate revision. Show the last verified pass, earliest verified failure and any unmeasured interval, plus where the path returned and failed again. Open the evidence for each transition and confirm that accepting another named baseline leaves the original intact. [Existing regression and revert demonstration](VALIDATION.md#a-lost-restore-milestone-across-revisions)
+
+#### 45. Carry a course design from comparison to source change
+
+The course launcher currently archives one fixed pin. Extend it to accept, verify and archive an explicit local commit. Prove that each matrix identifies the archived commit with the adapter, policy and evaluator fixed across revisions. Use 39 and 41 to select a checklist treatment. If native wins, take a measured alternative through the exercise. If every design misses a requirement, take one with a documented trade-off and keep the overall decision open. [Course launcher](../examples/manual_course/launcher.py) · [External course setup](EXTERNAL_APP.md)
+
+Implement that treatment in the ordinary course stylesheet on a disposable local revision. Compare its measured geometry and both persisted task outcomes with the fixture prediction. Record any disagreement. Save the implemented revision as a new baseline, plant a loss at the same text size, and use 42–44 to find it and verify the revert. A moved offline brief must identify which design meets the declared priorities, or which requirement remains unmet, with the steps that would support a different choice. [Local revision workflow](RELEASE_REVIEW.md)
+
+## Completed releases
+
 Milestones 1–25 are complete. The first seven delivered comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. Milestones 20–22 used saved comparisons to choose among designs, tested a task from an external app and reviewed a revision against required paths. Milestones 23–25 compared two routes to recovery and delivered a reusable decision workflow. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn) · [Development decisions](VALIDATION.md#using-the-evidence-in-development) · [Two recovery routes](RECOVERY_ROUTES.md)
 
 | Stage | Milestones | What the developer can decide |
@@ -25,8 +137,6 @@ Milestones 1–25 are complete. The first seven delivered comparison, replay and
 | [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19, complete | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
 | [Use the evidence in development](#use-the-evidence-in-development) | 20–22, complete | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
 | [Compare two ways to reach the same recovery action](#compare-two-ways-to-reach-the-same-recovery-action) | 23–25, complete | Whether a second control preserves a required recovery or reduces the search needed to find it. |
-
-For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
 
 ### Compare two ways to reach the same recovery action
 

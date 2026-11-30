@@ -1,5 +1,6 @@
 # Percept documentation
 
+- The [long-term roadmap](ROADMAP.md#next-release-sequence) sets out the next 20 milestones, starting with a second Restore at 640 pixels and ending with a release decision in the external course app. [Current work](../TODO.md#now)
 - [Two routes to recovery](RECOVERY_ROUTES.md) compares keeping one control with adding a second Undo in DeckLab or a second Restore in AuraDream.
 - Three local workflows turn measured paths into development decisions. [Choose among Undo placements](DESIGN_CHOICES.md), [author a comparison in a course checkout](EXTERNAL_APP.md), or [check a revision against release requirements](RELEASE_REVIEW.md).
 - Four experiments cover correcting a Commander search, restoring the requested gallery image, returning after recovery feedback expires and testing placement advice under unfamiliar searches. [Decisions, controls and offline replays](VALIDATION.md#recovery-after-a-wrong-turn)
