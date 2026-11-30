@@ -5,7 +5,7 @@ async function capture(page, selector) {
   return page.evaluate(targetSelector => {
     const modal = [...document.querySelectorAll('dialog[open]')].at(-1);
     const root = modal || document.body;
-    const target = document.querySelector(targetSelector);
+    const targets = [...document.querySelectorAll(targetSelector)];
     const text = [], controls = [], target_sources = [];
     const box = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
@@ -53,7 +53,7 @@ async function capture(page, selector) {
       const flush = () => {
         if (!words.length) return;
         text.push({source_node, font_css_px:font, words});
-        if (target?.contains(el) && !target_sources.includes(source_node)) target_sources.push(source_node);
+        if (targets.some(target => target.contains(el)) && !target_sources.includes(source_node)) target_sources.push(source_node);
         words = [];
       };
       for (const word of node.textContent.matchAll(/\S+/gu)) {

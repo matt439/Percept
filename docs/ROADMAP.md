@@ -16,7 +16,7 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-Milestones 1–22 are complete. The first seven delivered comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. The final three used saved comparisons to choose among several designs, tested a task from an external app and reviewed a revision against required paths. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn) · [Development decisions](VALIDATION.md#using-the-evidence-in-development)
+Milestones 1–25 are complete. The first seven delivered comparison, replay and revision-history tools. The next twelve applied them to layout, rendering, input and indirect task routes. Milestones 20–22 used saved comparisons to choose among designs, tested a task from an external app and reviewed a revision against required paths. Milestones 23–25 compared two routes to recovery and delivered a reusable decision workflow. [Four layout decisions](VALIDATION.md#four-layout-choices-across-decklab-and-auradream) · [Viewing and input](VALIDATION.md#viewing-and-input-conditions) · [Indirect task routes](VALIDATION.md#recovery-after-a-wrong-turn) · [Development decisions](VALIDATION.md#using-the-evidence-in-development) · [Two recovery routes](RECOVERY_ROUTES.md)
 
 | Stage | Milestones | What the developer can decide |
 | --- | --- | --- |
@@ -24,8 +24,27 @@ Milestones 1–22 are complete. The first seven delivered comparison, replay and
 | [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15, complete | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
 | [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19, complete | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
 | [Use the evidence in development](#use-the-evidence-in-development) | 20–22, complete | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
+| [Compare two ways to reach the same recovery action](#compare-two-ways-to-reach-the-same-recovery-action) | 23–25, complete | Whether a second control preserves a required recovery or reduces the search needed to find it. |
 
 For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
+
+### Compare two ways to reach the same recovery action
+
+The two-button DeckLab layout preserved all four required default-text recoveries. The AuraDream decision retained native Restore for the measured 960-pixel lightbox. [Results and reproduction](RECOVERY_ROUTES.md) · [Qualification](VALIDATION.md#two-routes-to-the-same-recovery-action)
+
+#### 23. Preserve both DeckLab Undo searches
+
+At default text, native Undo recovered the draft under the outward search in both constrained profiles. Raising Undo by 300 CSS pixels recovered the draft under the top-to-bottom search in both profiles. Compare native Undo against keeping it and adding an identically labelled button at the measured raised position. Freeze both searches, the reference and narrow profiles, and the existing 40-look allowance. The default-text requirement is independent editor restoration on all four paths. Repeat at 125% text and include the full structured control at both sizes. If a search ends before Apply, cite its last step and leave discovery after Apply unresolved for that condition. [Earlier three-placement comparison](DESIGN_CHOICES.md)
+
+#### 24. Test a second route to AuraDream Restore
+
+Start with the lightbox open on a binned synthetic image. Compare native Restore with native Restore plus a second button at the measured upper-left placement. Use the existing default-text reference search and full structured control. Both former placements already recovered the image separately. First require the design to preserve that recovery, then compare paid looks to the first reading on runs that recovered. A tie gives no measured reason to add the button. [Earlier gallery comparison](VALIDATION.md#auradream-layout-comparisons)
+
+#### 25. Give the developer a reproducible decision for each app
+
+In both apps, measure that native stays in place. Independently click each claimed route in a reset fixture and check the original editor or gallery state. Use identical-layout repeats and a deliberately omitted second control to test qualification. The omitted control must fail the treatment check even when the policy can still finish through native. Keep treatment proof private and attribute policy readings to the measured controls in the projected view. Record the route actually activated, including the case where both controls were readable at the same step.
+
+Produce a portable brief and machine-readable decisions from the saved comparisons. Link the first reading, accepted activation and independently verified recovery or last unsuccessful step. Report gains and losses for each required condition, and leave the difference in looks unset if either reading is missing. Open the moved brief offline and verify its citations against the projected traces. Record the commands, source pins, fixture qualification and measured design decisions in the validation notes.
 
 ### Resolve open layout choices
 

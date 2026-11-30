@@ -2,7 +2,7 @@
 
 **Keep native Undo when the default-text outward search must recover the editor.** The reference policy read and activated native Undo at step 17, and the narrow policy did so at step 22. Both applied the draft under each alternative, then exhausted their 40 looks without finding Undo. The independent evaluator checked that the original editor really returned.
 
-**If both outward and top-to-bottom recovery are required, all three measured placements miss a requirement.** Raising Undo by 300 CSS pixels preserved top-to-bottom recovery and lost outward recovery. Moving Undo beside Marwyn's changed row preserved neither constrained search. Under this priority, try another placement and repeat both searches before choosing it.
+**If both outward and top-to-bottom recovery are required, all three measured single-button placements miss a requirement.** Raising Undo by 300 CSS pixels preserved top-to-bottom recovery and lost outward recovery. Moving Undo beside Marwyn's changed row preserved neither constrained search. A subsequent comparison kept native Undo and added a second button at the raised position. That layout recovered on all four required default-text paths. [Two-control comparison](RECOVERY_ROUTES.md)
 
 | Default-text placement | Outward search, reference / narrow | Top-to-bottom search, reference / narrow |
 | --- | --- | --- |

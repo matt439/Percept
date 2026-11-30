@@ -1,5 +1,6 @@
 # Percept documentation
 
+- [Two routes to recovery](RECOVERY_ROUTES.md) compares keeping one control with adding a second Undo in DeckLab or a second Restore in AuraDream.
 - Three local workflows turn measured paths into development decisions. [Choose among Undo placements](DESIGN_CHOICES.md), [author a comparison in a course checkout](EXTERNAL_APP.md), or [check a revision against release requirements](RELEASE_REVIEW.md).
 - Four experiments cover correcting a Commander search, restoring the requested gallery image, returning after recovery feedback expires and testing placement advice under unfamiliar searches. [Decisions, controls and offline replays](VALIDATION.md#recovery-after-a-wrong-turn)
 - Four local experiments cover banner interception, readable status contrast, Restore placement at different widths and text sizes, and keyboard focus on entering Commander search. [Decisions and reproduction commands](VALIDATION.md#viewing-and-input-conditions)

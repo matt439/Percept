@@ -580,6 +580,7 @@ async function policyRun(review, page, mode, hooks) {
   // The policy process is told the task, profile and search, never the chosen fixture placement.
   delete env.PERCEPT_LAYOUT;
   delete env.PERCEPT_FIXTURE_LAYOUT;
+  delete env.PERCEPT_INERT_SECONDARY;
   delete env.PERCEPT_RENDERING;
   delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
@@ -589,7 +590,7 @@ async function policyRun(review, page, mode, hooks) {
     : process.env.PERCEPT_CONFORMANCE === '1'
     ? ['percept.conformance_policy', '--app', 'decklab', '--task', review.report.task,
        '--profile', mode, '--scan-strategy', strategy]
-    : ['percept.browser_policy', mode, review.report.task, strategy];
+    : ['percept.browser_policy', mode, review.report.task === 'undo-routes' ? 'marwyn' : review.report.task, strategy];
   if (hooks.recovery) broker.push('--resume-notices');
   const child = spawn(process.env.PERCEPT_PYTHON, ['-m', ...broker], {
     cwd:process.env.PERCEPT_ROOT, env, stdio:['pipe','pipe','pipe'], windowsHide:true,
@@ -775,7 +776,7 @@ async function settleCommanderDialog(page) {
     .some(el => titles.includes(el.textContent.trim())), COMMANDER_DRAFT_TITLES, {timeout:2500});
 }
 
-function marwynHooks(review, page, before, capture, undoLayout, discovery = null, recovery = null) {
+function marwynHooks(review, page, before, capture, undoLayout, discovery = null, recovery = null, routes = null) {
   let applied = false;
   let preview = false, undoActivated = false, createActivated = false;
   let buildTarget = false, openedOptions = false;
@@ -797,12 +798,13 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
         }
       }
       const state = await editorState(page);
+      if (routes) await routes.clicked(point, applied && JSON.stringify(state) === JSON.stringify(before));
       if (!applied && state.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
         && state.lists.Deck?.[0]?.name === 'Llanowar Elves' && !state.dialog_open
         && (!discovery || (state.lists.Commander[0].qty === 1 && state.lists.Deck[0].qty === 1
           && Object.values(state.lists).flat().length === 2 && !state.saving))) {
         applied = true;
-        review.report.undo_treatment = await positionUndo(page, undoLayout);
+        review.report.undo_treatment = routes ? await routes.place(page) : await positionUndo(page, undoLayout);
         await capture('applied');
         if (recovery) {
           const sameDraft = async () => JSON.stringify(await editorState(page)) === JSON.stringify(state);
@@ -812,7 +814,8 @@ function marwynHooks(review, page, before, capture, undoLayout, discovery = null
     },
     async evaluate(req) {
       const after = await editorState(page);
-      const restored = applied && JSON.stringify(before) === JSON.stringify(after) && (!discovery || undoActivated);
+      const restored = applied && JSON.stringify(before) === JSON.stringify(after)
+        && (!discovery || undoActivated) && (!routes || routes.activation !== null);
       const answerCorrect = req.answers.slots === 98;
       const evidenceBacked = req.slots_supported === true;
       if (restored) await capture('restored');
@@ -1156,6 +1159,28 @@ async function qualify(review) {
         const current = await editorState(page);
         assert.deepEqual(current, {...before, dialog_open:true});
         report.milestones.original_editor_preserved = true;
+      } else if (task === 'undo-routes') {
+        const {UndoRoutes, proveRoutes} = require('./decklab_undo_routes.cjs');
+        const inert = process.env.PERCEPT_INERT_SECONDARY === '1';
+        const routes = new UndoRoutes(fixtureLayout, inert);
+        report.mode = 'live coordinate-only observation-policy trial';
+        try {
+          report.policy = await policyRun(review,page,mode,
+            marwynHooks(review,page,before,capture,undoLayout,null,null,routes));
+        } finally {
+          assert(await routes.dispose(), 'Secondary Undo remained attached after the policy trial');
+        }
+        await page.context().close();
+        const openProof = async () => {
+          const proof = await openEditor({milestones:{}});
+          assert.deepEqual(await editorState(proof.page), before);
+          return proof;
+        };
+        const openPreview = (proof, phase) => openMarwynPreview(proof.page, proof.build, proof.capture, name, phase);
+        const result = await proveRoutes({layout, actualLayout:fixtureLayout, inert, before, openProof,
+          openPreview, editorState, trial:routes});
+        Object.assign(report, result);
+        report.milestones.route_probes_verified = report.treatment.restored;
       } else if (mode) {
         report.mode = 'live coordinate-only observation-policy trial';
         let recovery = null;

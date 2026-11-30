@@ -378,6 +378,8 @@ def run_suite(output, decklab, cases, *, fixture_python=sys.executable, browser=
     output.mkdir(exist_ok=False, parents=True)
     plan = [dict(scenario=c.scenario.id, task=c.task.id, baseline=c.task.baseline, candidate=c.candidate,
                  profile=c.profile, scan_strategy=c.scan_strategy, rendering=c.rendering, control=c.control,
+                 **({"route_priority": c.scenario.route_priority} if c.scenario.route_priority else {}),
+                 **({"control_for": c.scenario.control_for} if c.scenario.control_for else {}),
                  **({"recovery_condition": c.recovery_condition} if c.recovery_condition else {}))
             for c in cases]
     manifest = dict(version=2, application=adapter.id, application_revision=revision, input_sha256=inputs,

@@ -73,6 +73,8 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         reported = [tuple(m[key] for key in fields) for m in episode["milestones"]]
         if verified != reported:
             raise ValueError("Reported milestone disagrees with the saved task evidence")
+        if json.dumps(evidence.get("routes"), sort_keys=True) != json.dumps(episode.get("routes"), sort_keys=True):
+            raise ValueError("Reported recovery routes disagree with the saved task evidence")
         if evaluation["verified_success"] and any(
             not m["verified"] or (m.get("citation_required") and not m["steps"]) for m in evidence["milestones"]
         ):
@@ -127,6 +129,26 @@ def replay_step_anchor(pair_number, side, step):
     return f"pair-{pair_number}-{side}-{step}"
 
 
+def _route_readings(routes, pair_number, side, count):
+    rows = []
+    for name, label in (("native", "Native control"), ("secondary", "Second control")):
+        if name not in routes:
+            continue
+        route = routes[name]
+        first = route["first_read_step"]
+        if first is None:
+            detail = "No verified reading"
+        else:
+            link = _step_link(pair_number, side, first, count)
+            looks = route["first_read_looks"]
+            detail = f'First read at {link} after {looks} paid look{"s" if looks != 1 else ""}'
+        activation = route["activation_step"]
+        if activation is not None:
+            detail += f'. Activated at {_step_link(pair_number, side, activation, count)}'
+        rows.append(f'<li><strong>{label}</strong> · {detail}.</li>')
+    return '<ul>' + ''.join(rows) + '</ul>'
+
+
 def _episode(episode, steps, pair_number, side, pair):
     count = len(steps)
     pair_anchor = f"pair-{pair_number}"
@@ -152,9 +174,15 @@ def _episode(episode, steps, pair_number, side, pair):
     else:
         rows.append(f'<p>Opportunity to encounter the placement · {opportunity_label}.</p>')
     displacement = episode.get("displacement_css_px")
+    routes = episode.get("routes")
     if displacement is not None:
         dx, dy = displacement["x"], displacement["y"]
-        rows.append(f'<p>Measured target displacement ({dx:+.1f}, {dy:+.1f}) CSS px.</p>')
+        if routes and "secondary" in routes:
+            rows.append(f'<p>Second control offset from native ({dx:+.1f}, {dy:+.1f}) CSS px.</p>')
+        elif routes:
+            rows.append('<p>Only the native control was measured.</p>')
+        else:
+            rows.append(f'<p>Measured target displacement ({dx:+.1f}, {dy:+.1f}) CSS px.</p>')
     if episode.get("viewport_observation") is not None:
         rows.append(rendering_measurements(episode["viewport_observation"]))
     first, looks = episode["first_read_step"], episode["first_read_looks"]
@@ -163,6 +191,8 @@ def _episode(episode, steps, pair_number, side, pair):
     reading = ("No verified reading." if first is None else
                f'{_step_link(pair_number, side, first, count)} · {looks} admitted look{"s" if looks != 1 else ""}.')
     rows.append(f'<p>{escape(pair["target_label"])} · {reading}</p>')
+    if routes:
+        rows.append(_route_readings(routes, pair_number, side, count))
     milestones = []
     for milestone in episode["milestones"]:
         if type(milestone["verified"]) is not bool:
@@ -358,8 +388,10 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
     )):
         raise ValueError("The suite verdict disagrees with a required comparison or control")
     external = getattr(adapter, "registration", None)
-    if external or any(getattr(adapter.scenarios.get(pair["scenario"]), "viewport_width", None) is not None
-                       for pair in matrix["pairs"]):
+    scenarios = [adapter.scenarios.get(pair["scenario"]) for pair in matrix["pairs"]]
+    if external or any(getattr(scenario, "viewport_width", None) is not None or
+                       getattr(scenario, "route_priority", None) or getattr(scenario, "control_for", None)
+                       for scenario in scenarios):
         from .history_store import _frozen_run, _verified_episodes
         _verified_episodes(matrix_path.parent, matrix, _frozen_run(matrix_path.parent, matrix), adapter=adapter)
     groups = defaultdict(list)

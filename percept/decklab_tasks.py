@@ -3,6 +3,8 @@ from dataclasses import replace
 from .browser_policy import UNDO_TASK
 from .commander_correction_evidence import correction_evidence
 from .commander_correction_checks import correction_fixture
+from .route_evidence import decklab_route_evidence
+from .route_fixture import route_fixture_evidence
 from .suite_evidence import commander_evidence, commander_entry_evidence, csv_evidence, undo_evidence
 from .suite_types import Scenario, TaskDefinition
 
@@ -23,6 +25,15 @@ UNDO = TaskDefinition(
     fixture_checks={"open_slots_observed": 98},
     completion_checks=("observed_answer_supported", "answer_correct", "applied", "restored"),
     evidence=undo_evidence,
+)
+
+UNDO_ROUTES = replace(
+    UNDO, id="undo-routes", title="Two ways to undo a temporary draft",
+    question="Does keeping Undo at its native position and adding a raised Undo preserve both searches?",
+    priority="Preserve verified default-text recovery for outward and top-to-bottom search in both constrained profiles.",
+    layouts={"native": "Native Undo", "native-plus-raised": "Native Undo and a second Undo 300 CSS pixels higher"},
+    fixture_checks={**UNDO.fixture_checks, "route_probes_verified": True},
+    evidence=decklab_route_evidence, fixture_evidence=route_fixture_evidence,
 )
 
 CSV = TaskDefinition(
@@ -103,7 +114,8 @@ COMMANDER_CORRECTION = TaskDefinition(
     fixture_evidence=correction_fixture,
 )
 
-TASKS = {task.id: task for task in (UNDO, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET, COMMANDER_CORRECTION)}
+TASKS = {task.id: task for task in (
+    UNDO, UNDO_ROUTES, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET, COMMANDER_CORRECTION)}
 
 
 SCENARIOS = {s.id: s for s in (
@@ -115,6 +127,12 @@ SCENARIOS = {s.id: s for s in (
     Scenario("commander-correction", "Guidance for correcting an empty Commander search", COMMANDER_CORRECTION,
              "field-guidance"),
     Scenario("raised-undo", "Raise Undo after Apply", UNDO, "raised-undo"),
+    Scenario("undo-routes", "Keep native Undo and add raised Undo", UNDO_ROUTES, "native-plus-raised",
+             route_priority="recovery"),
+    Scenario("undo-routes-unchanged", "Repeat native Undo", UNDO_ROUTES, "native", "unchanged",
+             control_for="undo-routes"),
+    Scenario("undo-routes-broken", "Omit the second Undo", UNDO_ROUTES, "native-plus-raised", "broken",
+             control_for="undo-routes"),
     Scenario("unchanged-control", "Repeat the native CSV layout", CSV, "native", "unchanged"),
     Scenario("broken-fixture", "Omit the declared CSV placement", CSV, "entry-guidance", "broken"),
 )}

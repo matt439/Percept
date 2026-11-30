@@ -4,13 +4,15 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-Milestones 1–22 are complete. The next design question is open. Can a layout preserve both the outward and top-to-bottom recovery paths at default text? [Three-placement measurements](docs/DESIGN_CHOICES.md)
+Milestones 1–25 are complete. A remaining design question is whether adding upper-left Restore helps at 640 CSS pixels, where moving the single button previously saved 18 looks at default text. At 960 pixels the second control saved none. [Two-control results](docs/RECOVERY_ROUTES.md) · [Earlier width comparison](docs/VALIDATION.md#viewing-and-input-conditions)
 
 ## Next
 
-- A follow-up experiment could retain native Undo and add a second way to reach that action on the top-to-bottom path. The two required searches and their verified outcomes provide the comparison conditions. [Decision and limits](docs/DESIGN_CHOICES.md)
+- The enlarged DeckLab narrow searches still end before Apply. A separate change to the preview's open-slot text could test whether both searches can substantiate the count and reach Apply. [Enlarged-text reading evidence](docs/VALIDATION.md#enlarged-status-reading-benchmark)
 
 ## Completed
+
+- **Compare two routes to recovery.** Adding a raised Undo preserved both outward recoveries and gained both top-to-bottom recoveries in DeckLab at default text. Adding an upper-left Restore saved no looks in AuraDream's 960-pixel lightbox. App registrations can declare either recovery or discovery cost as their design priority and use the same route evidence and offline report. [Measurements, commands and replays](docs/RECOVERY_ROUTES.md)
 
 - **Use the evidence in development.** The three-placement brief identified native Undo as the only design that preserved outward recovery. A course checkout supplied its own checklist comparison and independent evaluation. Release review distinguished a lost Restore from a changed search that still recovered the image. [Measurements and reproduction commands](docs/VALIDATION.md#using-the-evidence-in-development)
 

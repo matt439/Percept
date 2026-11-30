@@ -36,6 +36,14 @@ class Scenario:
     candidate: str
     control: str | None = None
     viewport_width: int | None = None
+    control_for: str | None = None
+    route_priority: str | None = None
+
+    def __post_init__(self):
+        if self.route_priority not in (None, "recovery", "recovery-then-looks"):
+            raise ValueError("Route priority must be recovery or recovery-then-looks")
+        if self.route_priority and self.control:
+            raise ValueError("Declare route priority on the design comparison and control_for on its controls")
 
 
 @dataclass(frozen=True)

@@ -90,6 +90,8 @@ class SuiteReportTest(unittest.TestCase):
         target = self.root / episode['directory'] / SUITE / 'policy-trace.json'
         target.parent.mkdir(parents=True, exist_ok=True)
         keys = ('milestones', 'treatment_reached', 'first_read_looks', 'first_read_step')
+        if 'routes' in episode:
+            keys += ('routes',)
         evaluation = dict(verified_success=episode['verified_success'], evidence={key: episode[key] for key in keys})
         trace = dict(self.trace, evaluation=evaluation)
         content = json.dumps(trace).encode('utf-8')
@@ -121,6 +123,21 @@ class SuiteReportTest(unittest.TestCase):
         self.assertIn('#pair-1-baseline-1', doc.links)
         self.assertIn('#pair-1-candidate-1', doc.links)
         self.assertTrue(all(href.startswith('#') and href[1:] in doc.ids for href in doc.links))
+
+    def test_replay_attributes_two_simultaneous_readings_and_one_activation(self):
+        self.candidate['routes'] = {
+            'native': dict(first_read_step=1, first_read_looks=0, activation_step=1),
+            'secondary': dict(first_read_step=1, first_read_looks=0, activation_step=None),
+        }
+        self.save_trace(self.candidate)
+        self.candidate['routes']['secondary']['activation_step'] = 1
+        with self.assertRaisesRegex(ValueError, 'recovery routes disagree'):
+            self.export()
+        self.candidate['routes']['secondary']['activation_step'] = None
+        page = self.export().read_text(encoding='utf-8')
+        for label in ('Native control', 'Second control'):
+            self.assertIn(f'{label}</strong> · First read at <a href="#pair-1-candidate-1">', page)
+        self.assertEqual(page.count('Activated at <a href="#pair-1-candidate-1">'), 1)
 
     def test_second_application_uses_its_own_evidence_and_the_same_deep_links(self):
         for run in (self.base, self.candidate):

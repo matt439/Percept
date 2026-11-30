@@ -96,7 +96,9 @@ def _verified_episodes(root, matrix, frozen, *, adapter=None):
         spec = SuiteCase(adapter.scenarios[plan["scenario"]], plan["profile"],
                          plan["rendering"], plan["scan_strategy"], recovery_condition=plan.get("recovery_condition"))
         if (plan["task"] != spec.task.id or plan["baseline"] != spec.task.baseline
-                or plan["candidate"] != spec.candidate or plan["control"] != spec.control):
+                or plan["candidate"] != spec.candidate or plan["control"] != spec.control
+                or plan.get("route_priority") != spec.scenario.route_priority
+                or plan.get("control_for") != spec.scenario.control_for):
             raise ValueError("Frozen comparison disagrees with its task definition")
         rows = []
         for side, field in (("baseline", "baseline"), ("candidate", "candidate_run")):

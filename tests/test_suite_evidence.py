@@ -1,5 +1,7 @@
 import unittest
 
+from percept.demo import BASELINE
+from percept.route_evidence import decklab_route_evidence, gallery_route_evidence, recovery_route_steps
 from percept.suite_evidence import commander_entry_evidence, commander_evidence, csv_evidence, undo_evidence
 
 
@@ -46,10 +48,102 @@ class Trace:
             return dict(view_id=view_id, ref=observed["ref"])
 
     def report(self, **metrics):
-        return dict(trace=self.steps, metrics=dict(looks=self.looks, actions=len(self.steps), **metrics))
+        return dict(trace=self.steps, metrics=dict(looks=self.looks, actions=len(self.steps), **metrics),
+                    profile=BASELINE, full_view=True)
 
 
 class SuiteEvidenceTest(unittest.TestCase):
+    def test_application_can_restore_state_and_report_an_incomplete_task(self):
+        trace = Trace()
+        button = region("Reset")
+        trace.add("pointer", button)
+        trace.add("stop")
+        trace.steps[-1]["action"]["report_status"] = "confused"
+        proof = dict(boxes=dict(native=button["bounds_css_px"]),
+                     activation=dict(route="native", pointer_index=1, x=80, y=260))
+        report = dict(trace.report(), evaluation=dict(restored=True, verified_success=False))
+        routes, read, activated = recovery_route_steps(report, proof, labels={"Reset"}, after=0,
+                                                      restored=report["evaluation"]["restored"])
+        self.assertEqual((1, 1), (read, activated))
+        self.assertEqual(dict(first_read_step=1, first_read_looks=0, activation_step=1), routes["native"])
+
+    def test_smaller_same_label_overlay_cannot_claim_a_measured_route(self):
+        trace = Trace()
+        button = region("Restore")
+        measured = dict(x=24, y=240, width=280, height=40)
+        button["bounds_css_px"] = dict(x=50, y=250, width=40, height=16)
+        trace.add("stop", button)
+        step = trace.steps[-1]
+        step["view"].update(viewport_css_px=dict(width=1000, height=800), fixation_css_px=dict(x=180, y=260))
+        proof = dict(boxes=dict(native=measured), activation=None)
+        for full in (True, False):
+            with self.subTest(full=full):
+                episode = dict(trace.report(), full_view=full)
+                _, read, _ = recovery_route_steps(episode, proof, labels={"Restore"}, after=0, restored=False)
+                self.assertIsNone(read)
+        # The reference reading field starts at x=40 and exposes the remainder of the measured control.
+        button["bounds_css_px"] = dict(x=40, y=240, width=264, height=40)
+        _, read, _ = recovery_route_steps(dict(trace.report(), full_view=False), proof, labels={"restore"},
+                                          after=0, restored=False)
+        self.assertEqual(1, read)
+
+    def test_gallery_reads_both_routes_but_clicks_only_the_witnessed_control(self):
+        trace = Trace()
+        native = region("↶ Restore", y=600)
+        secondary = dict(region("Restore", y=200), ref="ref-00000002")
+        trace.add("pointer", region("Other", y=120))
+        trace.steps[-1]["receipt"]["status"] = "stale"
+        trace.add("pointer", region("Other", y=120))
+        trace.steps[-1]["receipt"]["status"] = "no_effect"
+        trace.add("look")
+        trace.add("pointer", secondary)
+        trace.steps[-1]["view"]["observed_regions"].append(native)
+        trace.add("stop")
+        witness = dict(route="secondary", x=80, y=220, pointer_index=2)
+        proof = dict(boxes={key: button["bounds_css_px"] for key, button in
+                            (("native", native), ("secondary", secondary))}, activation=witness)
+        summary = dict(recovery_routes=proof, milestones=dict(isolated_start_verified=True))
+        extract = lambda: gallery_route_evidence(trace.report(), dict(image_restored=True), summary)
+        result = extract()
+        self.assertEqual((4, 1), (result["first_read_step"], result["first_read_looks"]))
+        self.assertEqual(dict(first_read_step=4, first_read_looks=1, activation_step=None), result["routes"]["native"])
+        self.assertEqual(dict(first_read_step=4, first_read_looks=1, activation_step=4), result["routes"]["secondary"])
+        self.assertEqual([4], result["milestones"][-1]["steps"])
+        for mismatch in (dict(route="native"), dict(x=82), dict(pointer_index=1), dict(pointer_index=3)):
+            with self.subTest(mismatch=mismatch), self.assertRaises(ValueError):
+                proof["activation"] = dict(witness, **mismatch)
+                extract()
+        proof["activation"] = witness
+        trace.steps[3]["receipt"]["status"] = "no_effect"
+        with self.assertRaises(ValueError):
+            extract()
+
+    def test_route_reading_excludes_pre_apply_and_unrelated_matching_words(self):
+        native = region("Undo", y=600)
+        proof = dict(boxes={"native": native["bounds_css_px"]}, activation=None)
+        summary = dict(recovery_routes=proof)
+        evaluation = dict(applied=False, restored=False, answer_correct=False, observed_answer_supported=False)
+        trace = Trace()
+        trace.add("look", native)
+        end_before_apply = decklab_route_evidence(trace.report(), evaluation, summary)
+        self.assertFalse(end_before_apply["treatment_reached"])
+        self.assertIsNone(end_before_apply["routes"]["native"]["first_read_step"])
+        trace.add("pointer", region("Use this draft", y=450))
+        trace.add("look", region("Undo", y=300))
+        trace.add("stop", region("Undo", affordance="text_block", y=600))
+        evaluation["applied"] = True
+        missed = decklab_route_evidence(trace.report(), evaluation, summary)
+        self.assertTrue(missed["treatment_reached"])
+        self.assertIsNone(missed["first_read_step"])
+        self.assertIsNone(missed["first_read_looks"])
+        self.assertIsNone(missed["routes"]["native"]["activation_step"])
+        trace.steps[-1]["view"]["observed_regions"] = [native]
+        read = decklab_route_evidence(trace.report(), evaluation, summary)
+        self.assertEqual(dict(first_read_step=4, first_read_looks=2, activation_step=None), read["routes"]["native"])
+        evaluation["restored"] = True
+        with self.assertRaises(ValueError):
+            decklab_route_evidence(trace.report(), evaluation, summary)
+
     def test_opportunity_comes_from_the_independent_workflow_check(self):
         for extract, key in ((undo_evidence, "applied"), (csv_evidence, "guidance_opportunity"),
                              (commander_evidence, "search_opportunity")):

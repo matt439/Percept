@@ -648,6 +648,25 @@ The seven release cases reproduced from 26 fresh AuraDream fixtures in `artifact
 
 The built-in DeckLab CSV and AuraDream gallery reference comparisons ran through the updated suite. All four fixtures qualified and disposed their temporary data. Their 107 projected steps, milestone citations and independent verdicts matched the earlier portability suites. Both built-in conformance checks passed, including disposal after interrupting AuraDream. The offline checks passed 305 unit tests, 86 contract checks and all six synthetic recovery episodes.
 
+## Two routes to the same recovery action
+
+The pinned DeckLab and AuraDream comparisons at `artifacts/recovery-routes-release-02` ran 18 matched pairs in 36 fresh, screenshot-free browser fixtures. All 14 design pairs qualified. Each app also reproduced its native repeat and rejected a deliberately omitted second control even though the policy recovered through native. All 36 fixtures recorded cleanup. [Decisions and reproduction commands](RECOVERY_ROUTES.md)
+
+| App | Application commit | Frozen manifest SHA-256 |
+| --- | --- | --- |
+| DeckLab | `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f` | `7de2cee44ed21e1bcfe5b7adcc43e232da2d2fe78240572a22e1da67c2275954` |
+| AuraDream | `59c4bc4f68d0a1daaf36de8b551647ed2ecc4cfe` | `c7497e5d3a3ab86694d242ebca6a88ec00247b418c4b49523bd295eaa0a127bc` |
+
+At default text, DeckLab native Undo recovered on two of the four required constrained paths. With the second Undo it recovered on all four. In `decision/source-2/index.html`, the previously missed top-to-bottom recoveries are `#pair-6-candidate-36` (reference) and `#pair-10-candidate-37` (narrow). Both used the raised button. Outward searches still used native. At 125% the reference top-to-bottom policy recovered at `#pair-8-candidate-38`. Both narrow policies ended at step 41 before Apply under either layout. First-reading differences remain unset for the pairs whose baseline never read Undo. For AuraDream, compare `#pair-2-baseline-15` and `#pair-2-candidate-15` in `decision/source-1/index.html`. Both activated native Restore after 14 looks and returned the requested image. The full structured candidate read both controls at step 1 and activated only native. Across the ordinary design pairs the independent evaluator recorded 17 successful DeckLab policy episodes out of 24 and four successful AuraDream episodes out of four.
+
+To exercise a visible but inert button, run `python -m percept.decklab --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --task undo-routes --layout native-plus-raised --policy full --inert-secondary --output artifacts\inert-undo-control`. In the measured control at `artifacts/dual-undo-inert-01`, the trusted coordinate click arrived at the second button and failed to restore the editor. The fixture rejected that treatment while the full policy completed via native. In separate offline decision checks, removing a required path or the omitted-button control made the advice inconclusive. Substituting a newly measured five-look reference pair into the 40-look AuraDream study also made it inconclusive. Reassigning a recorded native activation to the secondary button in the matrix failed verification against the trace.
+
+The relocated decision opened in offline Chrome at 390 and 1280 CSS pixels. All 2,269 HTML links and 210 JSON links resolved. All 93 distinct cited steps opened, and all 612 projected views, actions and receipts matched the saved traces. No request left the report directory. A separate rebuild reproduced all four exported files byte-for-byte. The five earlier DeckLab decision cases and the earlier AuraDream gallery replay also reproduced byte-for-byte from their published matrices. All 323 unit tests, 86 contract checks and six synthetic recovery episodes passed.
+
+Fresh reference pairs for the earlier DeckLab raised-Undo and AuraDream relocated-Restore scenarios also qualified. Their four policy verdicts and all 95 projected steps matched the corresponding prior suites. An earlier development run of the new DeckLab comparison correctly flagged inputs that changed while it was running. The recorded decisions above use the fresh `release-02` matrices with stable inputs.
+
+A separate local registration for a practice checklist exercised the same workflow with independently named app, task and scenario IDs. Two Clear buttons invoked the course's ordinary reset. The full structured policy cleared the saved ticks through native, and the reference policy missed both layouts. All eight fixtures cleaned up. The `route_choice` command, given that app's registration, reported that neither layout met the reference requirement. [Register another route study](ADAPTERS.md#compare-two-controls-for-the-same-action)
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

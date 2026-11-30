@@ -10,7 +10,7 @@ from .suite_tasks import plan_cases
 def add_selection(parser):
     parser.add_argument("--scenario", action="append", help="select a comparison; repeat for more")
     parser.add_argument("--controls", action="store_true",
-                        help="also run the unchanged and deliberately broken authoring examples")
+                        help="also run unchanged and deliberately broken controls for the selected comparisons")
     parser.add_argument("--profile", choices=("full", "reference", "narrow"))
     parser.add_argument("--rendering", choices=("default", "enlarged"))
     parser.add_argument("--strategy", help="select a search strategy listed for the chosen scenario")
@@ -19,7 +19,13 @@ def add_selection(parser):
 def selected_cases(args, adapter):
     selection = list(args.scenario or adapter.primary)
     if args.controls:
-        selection.extend(s.id for s in adapter.scenarios.values() if s.control)
+        controls = [s for s in adapter.scenarios.values() if s.control]
+        scoped = {s.control_for for s in controls if s.control_for}
+        selected_designs = {adapter.scenarios[name].control_for or name for name in selection
+                            if name in adapter.scenarios}
+        include_general = bool(selected_designs - scoped)
+        selection.extend(s.id for s in controls if s.control_for in selected_designs
+                         or (s.control_for is None and include_general))
     return tuple(plan_cases(tuple(dict.fromkeys(selection)), profile=args.profile,
                             rendering=args.rendering, strategy=args.strategy, catalog=adapter.scenarios))
 

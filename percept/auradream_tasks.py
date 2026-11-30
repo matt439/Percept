@@ -4,6 +4,8 @@ from dataclasses import replace
 from .core import Box
 from .auradream_selection_evidence import selection_evidence
 from .auradream_selection_fixture import selection_fixture_evidence
+from .route_evidence import gallery_route_evidence
+from .route_fixture import route_fixture_evidence
 from .step_evidence import _accepted, _looks_before, _milestone, _one, _result, _word_steps
 from .suite_types import Scenario, TaskDefinition
 
@@ -101,6 +103,15 @@ GALLERY = TaskDefinition(
     evidence=gallery_evidence, profiles=("full", "reference"), renderings=("default",), treatment_at_start=True,
 )
 
+GALLERY_ROUTES = replace(
+    GALLERY, id="gallery-routes", title="Two ways to restore a binned image",
+    question="Does adding an upper-left Restore preserve recovery and improve discovery in the lightbox?",
+    priority="Preserve verified restoration in both profiles and compare reference looks to first reading.",
+    layouts={"native": "Native Restore", "dual-restore": "Native Restore and an upper-left Restore"},
+    fixture_checks={**GALLERY.fixture_checks, "route_probes_verified": True},
+    evidence=gallery_route_evidence, fixture_evidence=route_fixture_evidence,
+)
+
 SETUP = TaskDefinition(
     id="setup-recovery", title="Recover the composer after loading a saved setup",
     question="Where should Undo appear after restoring a saved setup?",
@@ -146,13 +157,19 @@ ROUTE_CONTROL = replace(
                      "The policy still needs the visible label and an ordinary click to restore the requested image.",
 )
 SELECTION_TASK = replace(SELECTION, strategies=SELECTION.strategies + THUMBNAIL_SWEEP.strategies + ROUTE_CONTROL.strategies)
-TASKS = {task.id: task for task in (GALLERY, SETUP, SELECTION_TASK)}
+TASKS = {task.id: task for task in (GALLERY, GALLERY_ROUTES, SETUP, SELECTION_TASK)}
 # This comparison requires a usable native baseline as well as a usable candidate.
 # A revision-history run can still measure a native button that has moved offscreen.
 PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
 GALLERY_RENDERING = replace(GALLERY, renderings=("default", "enlarged"), profiles=("reference",))
 SCENARIOS = {s.id: s for s in (
     Scenario(GALLERY.id, "Restore in the image lightbox", GALLERY, "restore-first"),
+    Scenario("gallery-routes", "Keep native Restore and add upper-left Restore", GALLERY_ROUTES, "dual-restore",
+             route_priority="recovery-then-looks"),
+    Scenario("gallery-routes-unchanged", "Repeat native Restore", GALLERY_ROUTES, "native", "unchanged",
+             control_for="gallery-routes"),
+    Scenario("gallery-routes-broken", "Omit the second Restore", GALLERY_ROUTES, "dual-restore", "broken",
+             control_for="gallery-routes"),
     Scenario(SELECTION.id, "Bin beside the Gallery heading", SELECTION, "bin-beside-heading"),
     Scenario("gallery-thumbnail-sweep", "Find the requested thumbnail with a top-to-bottom sweep",
              THUMBNAIL_SWEEP, "bin-beside-heading"),

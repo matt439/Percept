@@ -35,6 +35,15 @@ class SuiteCommandsTest(TestCase):
         self.assertIn("2 fresh fixtures", preview)
         self.assertEqual(preview.count("native / native"), 1)
 
+    def test_each_recovery_comparison_selects_its_own_controls(self):
+        for app, scenario, count in (("decklab", "undo-routes", 14), ("auradream", "gallery-routes", 4)):
+            preview = self.output("preview", "--app", app, "--scenario", scenario, "--controls")
+            self.assertIn(f"{count} matched pairs, {2 * count} fresh fixtures", preview)
+            self.assertIn(f"{scenario}-unchanged", preview)
+            self.assertIn(f"{scenario}-broken", preview)
+            self.assertNotIn("unchanged-control", preview)
+            self.assertNotIn(f"{scenario}-broken", self.output("preview", "--app", app, "--controls"))
+
     def test_replay_uses_only_the_saved_matrix(self):
         with patch("percept.suite_report.write_report", return_value="moved/index.html") as export:
             self.assertIn("moved/index.html", self.output("replay", "saved/matrix.json", "--output", "moved"))

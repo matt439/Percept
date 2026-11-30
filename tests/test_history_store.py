@@ -155,6 +155,24 @@ class HistoryStoreTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frozen plan"):
             _verified_episodes(self.root, matrix, frozen)
 
+    def test_route_priority_and_control_membership_cannot_change_after_freezing(self):
+        from percept.history_store import _verified_episodes
+        from percept.suite_adapters import get_adapter
+
+        adapter = get_adapter("auradream")
+        header = dict(application=adapter.id, application_revision=adapter.pin, max_looks=None)
+        tampered = (("gallery-routes", "route_priority", "recovery"),
+                    ("gallery-routes-broken", "control_for", "other-study"))
+        for scenario_id, field, replacement in tampered:
+            scenario = adapter.scenarios[scenario_id]
+            plan = dict(scenario=scenario.id, task=scenario.task.id, baseline=scenario.task.baseline,
+                        candidate=scenario.candidate, profile="full", rendering="default",
+                        scan_strategy="coverage", control=scenario.control,
+                        route_priority=scenario.route_priority, control_for=scenario.control_for)
+            plan[field] = replacement
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Frozen comparison"):
+                _verified_episodes(self.root, dict(header, pairs=[{}]), dict(header, pairs=[plan]))
+
 
 if __name__ == "__main__":
     unittest.main()

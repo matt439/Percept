@@ -20,6 +20,7 @@ WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
 LAYOUTS = {
     "marwyn": ("native", "raised-undo", "row-undo"),
+    "undo-routes": ("native", "native-plus-raised"),
     "status-contrast": ("muted-status", "strong-status"),
     "csv-guidance": ("native", "entry-guidance", "entry-field-together", "entry-wrap-restored"),
     "commander-discovery": ("native", "search-first"),
@@ -29,6 +30,7 @@ LAYOUTS = {
     "commander-correction": ("native", "field-guidance"),
 }
 PLACEMENT_HOOKS = {
+    "undo-routes": "decklab_undo_routes.cjs",
     "status-contrast": "status_contrast.cjs",
     "csv-guidance": "csv_treatment.cjs",
     "commander-discovery": "commander_treatment.cjs",
@@ -56,6 +58,8 @@ def main():
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     parser.add_argument("--broken-fixture", action="store_true",
                         help="omit the requested placement to exercise the independent treatment check")
+    parser.add_argument("--inert-secondary", action="store_true",
+                        help="leave the second Undo clickable without attaching its recovery action")
     parser.add_argument("--conformance", action="store_true",
                         help="exercise action receipts and premature completion in the CSV browser fixture")
     parser.add_argument("--recovery-condition", choices=("uninterrupted", "interrupted", "apply-point"),
@@ -83,13 +87,19 @@ def main():
         parser.error("--omit-resume-placement requires --recovery-condition apply-point")
     if args.broken_fixture and args.layout == "native":
         parser.error("--broken-fixture requires a non-native layout to omit")
+    if args.task == "undo-routes" and (not args.policy or settings):
+        parser.error("The Undo routes comparison requires a deterministic --policy profile")
+    if args.inert_secondary and (args.task != "undo-routes" or args.layout != "native-plus-raised"
+                                 or args.broken_fixture):
+        parser.error("--inert-secondary requires undo-routes with the native-plus-raised layout")
     if args.search_case and (args.task not in ("marwyn", "commander-entry") or args.policy != "reference"
                              or args.rendering != "default" or args.recovery_condition or settings
                              or args.broken_fixture or args.conformance):
         parser.error("Search cases require the deterministic reference Marwyn or Commander entry task at default text")
     if args.scan_strategy == "cue-following" and not args.search_case:
         parser.error("The cue-following app strategy requires --search-case")
-    if not args.search_case and args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
+    if not args.search_case and args.scan_strategy == "top-to-bottom" and (args.task not in ("marwyn", "undo-routes")
+                                                                          or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task in ("commander-discovery", "commander-entry", "commander-sheet") and not args.policy:
         parser.error("Commander discovery requires a --policy profile")
@@ -184,6 +194,7 @@ raise SystemExit(0 if qualified else 1)
             fixture_layout = {"entry-field-together": "entry-guidance",
                               "entry-wrap-restored": "entry-field-together"}.get(args.layout, "native")
         env["PERCEPT_FIXTURE_LAYOUT"] = fixture_layout
+        env["PERCEPT_INERT_SECONDARY"] = "1" if args.inert_secondary else "0"
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
