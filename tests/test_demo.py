@@ -37,6 +37,35 @@ class DemoTest(unittest.TestCase):
         self.look(n=4)
         self.assertIn("Mode: trial", self.text())
 
+    def test_scheduled_wait_changes_scene_without_free_constrained_reading(self):
+        for full in (False, True):
+            with self.subTest(full=full):
+                self.app = Synthetic("far")
+                self.ep = Episode(self.app, load_persona(BASELINE), full_view=full)
+                stale = action(self.ep, 4, "pointer", operation="click", point_css_px=point(200,320))
+                delays = []
+
+                def wait(duration_ms):
+                    delays.append(duration_ms)
+                    if duration_ms == 100:
+                        self.app.click(200, 320)
+
+                self.app.wait = wait
+                allowance = self.ep.wait_ms_left
+                self.assertEqual("no_effect", self.ep.apply(action(self.ep, 1, "wait", duration_ms=0))["status"])
+                self.assertEqual("applied", self.ep.apply(action(self.ep, 2, "wait", duration_ms=100))["status"])
+                self.assertEqual(self.ep.wait_ms_left, allowance - 100)
+                self.assertEqual(full, "Mode: trial" in self.text())
+                self.assertEqual(self.ep.private_metrics["looks"], 0)
+                self.assertEqual("stale", self.ep.apply(stale)["status"])
+                self.ep.wait_ms_left = 0
+                self.assertEqual("budget_exhausted",
+                                 self.ep.apply(action(self.ep, 5, "wait", duration_ms=1))["feedback_code"])
+                self.assertEqual([0, 100], delays)
+                if not full:
+                    self.look(n=6)
+                    self.assertIn("Mode: trial", self.text())
+
     def test_private_target_observer_sees_only_admitted_words(self):
         app = Synthetic("far")
         label = Region("target", Box(172, 302, 56, 36), word_boxes("Help", 180, 311),

@@ -711,6 +711,34 @@ The unit suite passed 359 tests, the contract validator passed 86 checks, and al
 
 A final run from the integrated worktree repeated the Restore comparisons at 640 and 960 pixels and both CSV starts. All 26 matched pairs reproduced their qualification or expected control outcome, independent policy verdicts, decisive steps and look counts. All 52 projected traces matched their earlier runs exactly. The matrices are in `artifacts/m26-32-verification/restore-widths` and `artifacts/m26-32-verification/csv-template`.
 
+## Keeping context as the screen changes
+
+These comparisons follow an action that changes the screen. For search, the outcome is which item actually opened after a query change. For list navigation, it is whether the policy opened both named items in order. For form correction, it is whether both intended values survived a reload. Each experiment measures the rendered change separately from the result of the policy's own inputs.
+
+### Pending search results
+
+**Clear the previous query's clickable rows if choosing the first readable result must open the right item.** In the controlled scene, immediate responses let both layouts open Cedar at 1 ms. With a delayed or out-of-order response, keeping the rows let the first-result policy open Birch at 1 ms. Clearing them made it wait until Cedar arrived at 100 ms. A policy that checked the name opened Cedar with either layout. A late Birch response at 200 ms left Cedar in place. These times are points on the fixture clock. [Schedules, stale-click control and reproduction command](PENDING_SEARCH.md)
+
+**Keep DeckLab Commander's existing behaviour of clearing the list on a query change.** All 16 name-checking episodes opened the requested card and preserved the unsaved editor, including the pair with the two cards swapped. The first-available policy exposed the difference. After changing the query to Marwyn, it opened Azami at 1 ms when the old row stayed clickable. With the list cleared, it opened Marwyn at 100 ms. Both episodes reported completion. The actual card heading, detail request and trusted click identified the wrong selection. [Commander comparison and decisive replay steps](COMMANDER_PENDING.md)
+
+### Return to a scrollable list
+
+**Restore the previous position in the 14-row scene.** After closing Harbour, the reference policy read and opened Lighthouse in one paid look from its previous position of 240 CSS pixels. Returning to the top took nine looks and two wheel inputs. The full structured control opened the right item both ways with zero paid looks, but also needed the two wheel inputs from the top. When all four rows fit, the paired traces were identical for each profile. [Scene, replay steps and reproduction command](LIST_RETURN.md)
+
+**In AuraDream, restoring the previous position helped one search when the images were neighbours.** The primary reference search reopened the bin at 859 or zero CSS pixels, depending on the treatment, and missed Lighthouse from both positions. A second search that swept the viewport opened Lighthouse at step 19 from the previous position and restored it at step 40, leaving the other 17 images binned. Starting at the top, that search ended at step 39 without opening Lighthouse. Moving Lighthouse farther from Harbour removed the demonstrated advantage. Neither return position established recovery across both orders. Separate fixture controls verified the complete route in all 14 episodes. [Bin orders, search strategies and replay](BIN_RETURN.md)
+
+### Correction text on an external form
+
+**Putting the message beside the invalid field helped the reference policy read it, but neither layout established a complete correction for that policy.** It took nine paid looks to read the message beside the field and 19 above the form, for either invalid field. It then used the remainder of its 40 looks without editing. The full structured control corrected and saved both field assignments on both layouts. Reload confirmed both the new value and the previously valid edit. A real wrong-field edit and a premature completion claim each failed the evaluator. [External example, replay and reproduction commands](FORM_CORRECTION.md)
+
+### Verification across the five comparisons
+
+The independent audit matched all 1,081 projected steps in 77 timelines to the five standalone reports. It checked 697 paid looks, 184 constrained passive transitions and the stale-row rejection against the public protocol. After moving the reports, all 3,294 internal links resolved in offline Chrome at widths of 390 and 1280 CSS pixels, including 166 distinct cited steps. The reports made no off-file requests.
+
+A second run of the 18 Commander fixtures reproduced all 376 projected steps, independent outcomes, decision matrix and HTML. The 27 two-query scene traces, their browser witnesses and report reproduced byte-for-byte from a copy of Percept with no earlier evidence. Repeating the list scene reproduced all 56 steps and its report. The earlier Commander empty-results and AuraDream caption comparisons reproduced 93 and 65 steps respectively. Both application adapters passed conformance, including disposal after interrupting the AuraDream worker. These results describe deterministic local policies.
+
+The integrated checkout passed 392 unit tests, 86 contract checks and all six synthetic recovery episodes. The five experiment pages link each measured decision to its reproduction instructions and cite steps from the corresponding portable replay.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

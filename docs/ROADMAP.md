@@ -16,13 +16,13 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-**Start with milestone 33**, the controlled pending-results scene. Milestones 26–27 and 29–32 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 33–45 are open. [Measurements and reproduction commands](VALIDATION.md#recovery-and-finding-the-intended-action)
+**Start with milestone 38**, shared public evidence for the external checklist and form tasks. Milestones 26–27 and 29–37 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 38–45 are open. [Recovery and finding the intended action](VALIDATION.md#recovery-and-finding-the-intended-action) · [Keeping context as the screen changes](VALIDATION.md#keeping-context-as-the-screen-changes)
 
 | Stage | Milestones | Decision or deliverable |
 | --- | --- | --- |
 | [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–27 complete, 28 conditional | The extra Restore helped at 640 pixels and default text. Wrapping the enlarged draft count left the narrow policy short of Apply. |
 | [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 complete | The comparisons established the checklist type size, where to put the CSV button at each text size, and where to label the Commander field. The gallery caption choice remains open across image orders. |
-| [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 | Choose how search results update, where a list resumes, and where to explain an invalid entry. |
+| [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 complete | Clearing cached rows preserved the intended selection. List return depended on the search and image order. Inline corrections were read sooner. |
 | [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 | Author evidence outside Percept, compare three designs, recover an interrupted suite and account for a neighbouring task. |
 | [Follow a decision through release](#follow-a-decision-through-release) | 42–45 | Declare a required path and its discovery cost, locate a regression across revisions and reproduce a decision in the app's own source. |
 
@@ -71,6 +71,8 @@ At default text the constrained readers could cite both printing fields and stil
 Focusing search on entry saved the full control one Tab. The reference policy still failed to identify the field that received focus. The keyboard policy currently looks for the name in the focused field's own text. Qualify a rule for associating a separately read label with a visibly focused textbox from their projected positions. Use a second textbox with an unrelated label to test a false association. Freeze that policy, then compare the same label beside the search field or in the sheet heading. Hold focus-on-entry, outline, control order and budgets fixed. Require a paid reading for the reference policy, ordinary typing witnessed in the intended field, Escape and return of focus to Build. Retain the covered-indicator control and a pointer check. Report which layouts support the complete keyboard path. [Keyboard evidence](VALIDATION.md#keyboard-entry-to-commander-search) · [Current keyboard policy](../percept/commander_keyboard_policy.py)
 
 ### Keep context as the screen changes
+
+The [five measured comparisons](VALIDATION.md#keeping-context-as-the-screen-changes) cover milestones 33–37. The sections below retain the original requirements.
 
 #### 33. Decide what a result list shows while a new search is pending
 

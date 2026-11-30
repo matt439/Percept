@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock location</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px Arial, sans-serif; color: #182335; }
+  dialog { width: min(440px, 95vw); margin: auto; padding: 20px; border: 1px solid #747d88; }
+  h1 { font-size: 20px; margin: 0; }
+  form { position: relative; margin-top: 46px; }
+  .field { height: 50px; display: grid; grid-template-columns: 48px 120px; gap: 8px; align-items: center; }
+  label { text-align: right; }
+  input, button { font: inherit; height: 34px; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #112255; outline-offset: -3px; }
+  button { width: 80px; margin: 8px 0 0 56px; }
+  output { position: absolute; left: 0; bottom: calc(100% + 8px); line-height: 20px; white-space: nowrap; }
+  form[data-layout="beside"] output[data-invalid] { left: 184px; bottom: auto; }
+  form[data-layout="beside"] output[data-invalid="bay"] { top: 15px; }
+  form[data-layout="beside"] output[data-invalid="zone"] { top: 65px; }
+</style>
+<main id="main">
+  <dialog id="location" aria-labelledby="heading">
+    <h1 id="heading" tabindex="-1" autofocus>Stock location</h1>
+    <form novalidate>
+      <div class="field"><label for="bay">Bay</label><input id="bay" type="search" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="zone">Zone</label><input id="zone" type="search" autocomplete="off" spellcheck="false"></div>
+      <button id="save" type="submit">Save</button>
+      <output aria-live="polite"></output>
+    </form>
+  </dialog>
+</main>
+<script>
+  const key = 'stock-location';
+  const bay = document.querySelector('#bay'), zone = document.querySelector('#zone');
+  const form = document.querySelector('form'), message = document.querySelector('output');
+  const saved = JSON.parse(localStorage.getItem(key) || '{"bay":"B1","zone":"Z1"}');
+  bay.value = saved.bay;
+  zone.value = saved.zone;
+  form.dataset.layout = new URLSearchParams(location.search).get('layout') || 'above';
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const invalid = !/^B[0-9]$/.test(bay.value) ? 'bay' : !/^Z[0-9]$/.test(zone.value) ? 'zone' : null;
+    if (invalid) {
+      message.dataset.invalid = invalid;
+      message.textContent = invalid === 'bay' ? 'Bay needs B2' : 'Zone needs Z4';
+    } else {
+      localStorage.setItem(key, JSON.stringify({bay:bay.value, zone:zone.value}));
+      delete message.dataset.invalid;
+      message.textContent = 'Saved';
+    }
+  });
+  document.querySelector('#location').showModal();
+</script>
+</html>

@@ -583,6 +583,8 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_RENDERING;
   delete env.PERCEPT_RECOVERY_CONDITION;
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
+  delete env.PERCEPT_PENDING_SCHEDULE;
+  delete env.PERCEPT_PENDING_CHECKPOINTS;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
   const keyboardPolicy = hooks.fieldLabels ? 'percept.commander_field_policy' : 'percept.commander_keyboard_policy';
@@ -625,6 +627,12 @@ async function policyRun(review, page, mode, hooks) {
       if (req.operation === 'capture') {
         current = await capture();
         reply(current);
+      } else if (req.operation === 'pending_wait' && hooks.pendingWait) {
+        await hooks.pendingWait(req.duration_ms);
+        const next = await capture();
+        const changed = JSON.stringify(next) !== JSON.stringify(current);
+        current = next;
+        reply({changed, scene:current});
       } else if (req.operation === 'key' && hooks.keyboard) {
         const accepted = await hooks.key(req.chord, field, current);
         const next = await capture();
@@ -1019,7 +1027,8 @@ async function qualify(review) {
   const task = process.env.PERCEPT_TASK;
   const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
   const correction = task === 'commander-correction';
-  const discovering = task === 'commander-discovery' || entryComparison || correction;
+  const pending = task === 'commander-pending' ? require('./commander_pending.cjs') : null;
+  const discovering = task === 'commander-discovery' || entryComparison || correction || !!pending;
   review.report.task = task || 'marwyn';
   const report = review.report;
   report.mode = 'trusted scripted baseline; not a persona trial';
@@ -1035,7 +1044,7 @@ async function qualify(review) {
   const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || layout;
   const rendering = process.env.PERCEPT_RENDERING || 'default';
   report.layout = layout;
-  const searchPlacement = discovering && !correction ? require('./commander_treatment.cjs') : null;
+  const searchPlacement = discovering && !correction && !pending ? require('./commander_treatment.cjs') : null;
   const undoLayout = discovering ? 'native' : fixtureLayout;
   // The actor sees the projected scene. The original Undo and its handler remain in use.
 
@@ -1129,7 +1138,7 @@ async function qualify(review) {
     return {page, build, capture, applyAndRestore, discovery};
   };
   try {
-    const {page, build, capture, applyAndRestore, discovery} = await openEditor(report);
+    const {page, build, capture, applyAndRestore, discovery} = await openEditor(report, pending?.extraLeader);
     const before = await editorState(page);
     const openProofEditor = async () => {
       await page.context().close();
@@ -1140,7 +1149,10 @@ async function qualify(review) {
       return proof;
     };
     const mode = process.env.PERCEPT_POLICY;
-    if (correction) {
+    if (pending) {
+      await pending.run(review, {page, build, discovery, before, layout, fixtureLayout, mode,
+        openEditor, editorState, snapshot, saveStart, policyRun});
+    } else if (correction) {
       await require('./commander_correction.cjs').run(review, {page, build, discovery, before, layout,
         fixtureLayout, rendering, mode, openEditor, editorState, snapshot, saveStart, policyRun});
     } else if (discovery) {

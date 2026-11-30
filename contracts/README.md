@@ -64,6 +64,8 @@ Every action has a unique `action_id` and the latest `view_id`.
 | `wait` | Wait at most 2 seconds per action and within the persona's total wait allowance. |
 | `stop` | Report completion, abandonment or confusion, with bounded scalar answers and references to previously observed evidence. This is not the evaluator's verdict. |
 
+The pending-search fixture advances a deterministic browser clock on an admitted `wait`. A changed capture revision produces an `applied` receipt. With no visible change, the receipt is `no_effect`. A constrained reader still needs a paid look to read replacement rows. Fixtures without a clock keep the existing passive refresh behaviour.
+
 The navigation benchmark opts its adapter into Tab, Shift+Tab, Escape, Enter and Space. Traversal and Escape are available from the initial view. Enter and Space become available when a button or disclosure has a sampled visible focus outline in the projected field. The browser worker checks the current capture and the identity of the focused element before native activation. The benchmark samples solid, opaque inset outlines with CSS hit tests. Other focus styles require separate qualification. The dedicated DeckLab Commander keyboard comparison uses the same indicator on both focus orders and checks focus on the search field and the initiating control. Each workflow declares the input methods it admits. [Viewing and input conditions](../docs/VALIDATION.md#viewing-and-input-conditions)
 
 A terminal stop remains possible when the action budget is exhausted. Native keyboard behavior may move focus or scroll as it would for a human; the executor must not add corrective focus or scrolling. The following view still goes through the same perception rules.

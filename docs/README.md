@@ -1,6 +1,7 @@
 # Percept documentation
 
-- The [long-term roadmap](ROADMAP.md#next-release-sequence) continues with search results that arrive after the query changes and ends with a release decision in the external course app. [Current work](../TODO.md#now)
+- The [long-term roadmap](ROADMAP.md#next-release-sequence) leads from comparing layouts in an externally registered app to checking the chosen design across releases. [Current work](../TODO.md#now)
+- [Keeping context as the screen changes](VALIDATION.md#keeping-context-as-the-screen-changes) covers stale search results in DeckLab Commander, the return position in a long list and AuraDream's bin, and the placement of a correction on a two-field form. Each comparison includes a reproduction command and a standalone replay.
 - Six local decisions cover adding Restore at 640 pixels, wrapping the enlarged draft count, sizing the checklist button, placing image captions and the CSV template, and labelling the focused Commander field. [Measurements, reproduction commands and conditional Undo comparison](VALIDATION.md#recovery-and-finding-the-intended-action)
 - [Two routes to recovery](RECOVERY_ROUTES.md) compares keeping one control with adding a second Undo in DeckLab or a second Restore in AuraDream.
 - Three local workflows turn measured paths into development decisions. [Choose among Undo placements](DESIGN_CHOICES.md), [author a comparison in a course checkout](EXTERNAL_APP.md), or [check a revision against release requirements](RELEASE_REVIEW.md).

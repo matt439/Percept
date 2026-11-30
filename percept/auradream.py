@@ -190,14 +190,6 @@ def _wait_worker(worker, server, scratch, url, server_info, observed, callback):
 
 
 def run_episode(args, *, on_ready=None):
-    try:
-        import psutil
-    except ImportError as exc:
-        raise ValueError("Install psutil==7.2.2 in Percept's Python for disposable fixture cleanup") from exc
-    checkout, output = args.auradream.resolve(strict=True), args.output.absolute()
-    if (output.resolve().is_relative_to(checkout) or
-            any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (output, *output.parents))):
-        raise ValueError("Choose a fresh evidence directory outside AuraDream without directory links")
     task = TASKS[args.task]
     condition = getattr(args, "recovery_condition", None)
     width = getattr(args, "viewport_width", None)
@@ -231,6 +223,28 @@ def run_episode(args, *, on_ready=None):
         limit = load_persona(NARROW if args.policy == "narrow" else BASELINE)["run_budget"]["max_looks"]
         if not 1 <= args.max_looks <= limit:
             raise ValueError(f"--max-looks must be between 1 and {limit}")
+    return run_fixture(args, on_ready=on_ready)
+
+
+def run_fixture(args, *, on_ready=None, bin_order=None):
+    """Archive one pin, run its own fake server and dispose the owned process tree."""
+    try:
+        import psutil
+    except ImportError as exc:
+        raise ValueError("Install psutil==7.2.2 in Percept's Python for disposable fixture cleanup") from exc
+    checkout, output = args.auradream.resolve(strict=True), args.output.absolute()
+    if (output.resolve().is_relative_to(checkout) or
+            any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (output, *output.parents))):
+        raise ValueError("Choose a fresh evidence directory outside AuraDream without directory links")
+    width = getattr(args, "viewport_width", None)
+    condition = getattr(args, "recovery_condition", None)
+    lifetime = getattr(args, "recovery_lifetime", None)
+    schedule = getattr(args, "timing_schedule", None)
+    worker_script = "auradream_worker.cjs"
+    if bin_order is not None:
+        if bin_order not in ("fixed", "farther") or args.task != "bin-return":
+            raise ValueError("Unexpected bin return fixture")
+        worker_script = "bin_return_worker.cjs"
     browser, module = _browser(args.browser), _playwright(args.playwright)
     node = shutil.which("node")
     if node is None:
@@ -249,6 +263,8 @@ def run_episode(args, *, on_ready=None):
             digest = _source_digest(snapshot)
             report["source"].update(digest=digest, tree=tree)
             env = _environment(scratch)
+            if bin_order is not None:
+                env["PERCEPT_BIN_ORDER"] = bin_order
             options = dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt" else dict(start_new_session=True)
             server = worker = None
             try:
@@ -285,7 +301,7 @@ def run_episode(args, *, on_ready=None):
                     env["PERCEPT_CONFORMANCE"] = "1"
                 if on_ready:
                     env["PERCEPT_READY_ACK"] = "1"
-                worker = psutil.Popen([node, str(ROOT / "percept" / "auradream_worker.cjs")],
+                worker = psutil.Popen([node, str(ROOT / "percept" / worker_script)],
                                       cwd=ROOT, env=env, stdin=subprocess.DEVNULL, **options)
                 code = _wait_worker(worker, server, scratch, url, info, observed, on_ready)
                 summary = json.loads((evidence / "summary.json").read_bytes())

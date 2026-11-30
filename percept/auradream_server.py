@@ -35,6 +35,9 @@ def main():
                     ).rowcount
                     if count != 1:
                         raise ValueError("Expected one synthetic gallery image for each seed")
+            if order := os.environ.get("PERCEPT_BIN_ORDER"):
+                from bin_return_seed import seed_bin
+                seed_bin(scratch, order)
             config = uvicorn.Config(app, **kwargs)
             server = uvicorn.Server(config)
 

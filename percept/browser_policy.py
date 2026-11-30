@@ -523,6 +523,10 @@ def main():
         from .commander_correction_policy import CommanderCorrectionPolicy, CorrectionBrowser
         browser = CorrectionBrowser
         policy = CommanderCorrectionPolicy()
+    elif task == "commander-pending":
+        from .commander_pending_policy import CommanderPendingPolicy, PendingBrowser
+        browser = PendingBrowser
+        policy = CommanderPendingPolicy(os.environ["PERCEPT_PENDING_TARGET"], os.getenv("PERCEPT_PENDING_SELECTION", "named"))
     elif task in CSV_TASKS:
         policy = CsvPolicy(sheet_open=task == "csv-guidance-sheet")
     elif task in ("commander-discovery", "commander-entry", "commander-sheet"):

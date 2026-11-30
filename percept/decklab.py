@@ -31,6 +31,7 @@ LAYOUTS = {
     "commander-keyboard": ("native", "search-on-open", "obscured"),
     "commander-field": ("heading", "beside", "obscured"),
     "commander-correction": ("native", "field-guidance"),
+    "commander-pending": ("keep-clickable", "clear"),
 }
 PLACEMENT_HOOKS = {
     "undo-routes": "decklab_undo_routes.cjs",
@@ -44,6 +45,7 @@ PLACEMENT_HOOKS = {
     "commander-keyboard": "commander_keyboard_worker.cjs",
     "commander-field": "commander_keyboard_worker.cjs",
     "commander-correction": "commander_correction.cjs",
+    "commander-pending": "commander_pending.cjs",
 }
 
 
@@ -62,6 +64,12 @@ def main():
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open"),
                         help="measure the enlarged status with its original or shorter line length")
+    parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
+                        help="response order in a Commander pending-search fixture")
+    parser.add_argument("--pending-target", choices=("Marwyn", "Azami"),
+                        help="Commander to open after correcting the pending query")
+    parser.add_argument("--pending-selection", choices=("named", "first-available"),
+                        help="select by name or exercise the delayed first-available diagnostic")
     parser.add_argument("--layout", default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     parser.add_argument("--broken-fixture", action="store_true",
@@ -79,6 +87,15 @@ def main():
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
+    if args.task == "commander-pending":
+        if (not args.pending_schedule or not args.pending_target or args.policy not in ("reference", "full")
+                or args.rendering != "default" or args.broken_fixture):
+            parser.error("Commander pending search needs a schedule, target, and reference or full policy at default text")
+        if args.pending_selection == "first-available" and (args.policy, args.pending_schedule, args.pending_target) != (
+                "full", "delayed", "Marwyn"):
+            parser.error("The first-available diagnostic uses delayed Marwyn with the full structured control")
+    elif args.pending_schedule or args.pending_target or args.pending_selection:
+        parser.error("Pending schedules and targets apply to --task commander-pending")
     if args.draft_wrap and (args.task not in ("marwyn", "undo-routes") or args.rendering != "enlarged"
                             or not args.policy or settings or args.recovery_condition):
         parser.error("--draft-wrap requires an enlarged deterministic marwyn or undo-routes trial")
@@ -217,6 +234,12 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_INERT_SECONDARY"] = "1" if args.inert_secondary else "0"
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
+        if args.task == "commander-pending":
+            from .pending_schedules import CHECKPOINTS, SCHEDULES
+            env["PERCEPT_PENDING_SCHEDULE"] = json.dumps(SCHEDULES[args.pending_schedule])
+            env["PERCEPT_PENDING_CHECKPOINTS"] = json.dumps(CHECKPOINTS)
+            env["PERCEPT_PENDING_TARGET"] = args.pending_target
+            env["PERCEPT_PENDING_SELECTION"] = args.pending_selection or "named"
         if args.draft_wrap:
             env["PERCEPT_DRAFT_WRAP"] = args.draft_wrap
         else:

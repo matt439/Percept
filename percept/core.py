@@ -444,12 +444,18 @@ class Episode:
                     status, feedback = INPUT_RECEIPTS[outcome]
                     self._sync()
             elif t == "wait":
-                # This prototype treats a wait as a passive refresh, without real-time sleep.
                 if action["duration_ms"] > self.wait_ms_left:
                     feedback = "budget_exhausted"
                 else:
                     self.wait_ms_left -= action["duration_ms"]
-                    status, feedback = "no_effect", "no_visible_change"
+                    # A fixture may deliver scheduled changes on a deterministic clock.
+                    # A wait never charges a look or acquires new constrained text.
+                    wait = getattr(self.adapter, "wait", None)
+                    if wait is not None:
+                        wait(action["duration_ms"])
+                        self._sync()
+                    changed = prior_revision != self._epoch
+                    status, feedback = INPUT_RECEIPTS["applied" if changed else "no_effect"]
             self.action_ids.add(a_id)
         if status in ("rejected", "stale"):
             self.private_metrics["errors"] += 1

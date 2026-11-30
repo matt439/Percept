@@ -127,9 +127,9 @@ async function controlAt(page, point) {
 
 async function runPolicy(page, hooks) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY;
-  const module = env.PERCEPT_CONFORMANCE === '1' ? 'percept.conformance_policy' : 'percept.auradream_policy';
+  const module = hooks.policyModule || (env.PERCEPT_CONFORMANCE === '1' ? 'percept.conformance_policy' : 'percept.auradream_policy');
   const args = ['-m',module,'--task',routes ? 'gallery-restore' : task,'--profile',profile,'--scan-strategy',strategy];
-  const targetSelector = captionOrder ? '[data-percept-selection-target]' : routes ? routes.targetSelector : target;
+  const targetSelector = hooks.targetSelector || (captionOrder ? '[data-percept-selection-target]' : routes ? routes.targetSelector : target);
   if (env.PERCEPT_VIEWPORT_WIDTH) args.push('--measure-viewport');
   if (env.PERCEPT_RECOVERY_CONDITION) args.push('--resume-notices');
   if (env.PERCEPT_MAX_LOOKS) args.push('--max-looks',env.PERCEPT_MAX_LOOKS);
@@ -171,7 +171,9 @@ async function runPolicy(page, hooks) {
         let moved = false;
         if (req.operation === 'click') {
           let id;
-          if (routes) {
+          if (hooks.dispatchClick) {
+            id = await hooks.dispatchClick(page, req);
+          } else if (routes) {
             const event = await routes.click(page, req);
             id = event.trusted ? event.id : '';
           } else {
@@ -219,6 +221,24 @@ async function runPolicy(page, hooks) {
   }
 }
 
+async function signalReady(browser) {
+  const session = await browser.newBrowserCDPSession();
+  const processes = await session.send('SystemInfo.getProcessInfo');
+  await session.detach();
+  const pid = processes.processInfo.find(p => p.type === 'browser')?.id;
+  assert(Number.isInteger(pid) && pid > 0);
+  const marker = path.join(env.PERCEPT_SCRATCH,'browser-ready');
+  fs.writeFileSync(marker+'.tmp',JSON.stringify({browser_pid:pid}));
+  fs.renameSync(marker+'.tmp',marker);
+  if (env.PERCEPT_READY_ACK) {
+    const end = Date.now()+15000;
+    while (!fs.existsSync(path.join(env.PERCEPT_SCRATCH,'browser-continue'))) {
+      assert(Date.now() < end,'Missing fixture readiness acknowledgement');
+      await delay(25);
+    }
+  }
+}
+
 async function main() {
   assert(gallery || selection || task === 'setup-recovery');
   const layout = env.PERCEPT_LAYOUT, installed = env.PERCEPT_FIXTURE_LAYOUT || layout;
@@ -249,21 +269,7 @@ async function main() {
     context = await browser.newContext(contextOptions);
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
-    const session = await browser.newBrowserCDPSession();
-    const processes = await session.send('SystemInfo.getProcessInfo');
-    await session.detach();
-    const pid = processes.processInfo.find(p => p.type === 'browser')?.id;
-    assert(Number.isInteger(pid) && pid > 0);
-    const marker = path.join(env.PERCEPT_SCRATCH,'browser-ready');
-    fs.writeFileSync(marker+'.tmp',JSON.stringify({browser_pid:pid}));
-    fs.renameSync(marker+'.tmp',marker);
-    if (env.PERCEPT_READY_ACK) {
-      const end = Date.now()+15000;
-      while (!fs.existsSync(path.join(env.PERCEPT_SCRATCH,'browser-continue'))) {
-        assert(Date.now() < end,'Missing fixture readiness acknowledgement');
-        await delay(25);
-      }
-    }
+    await signalReady(browser);
     const unexpected = [];
     let actorRunning = false;
     await context.route('**/*', async route => {
@@ -417,4 +423,7 @@ async function main() {
     && (layout !== 'undo-beside-prompt' || report.milestones.ordinary_undo_verified);
 }
 
-main().then(ok => {process.exitCode=ok ? 0 : 1;}).catch(err => {console.error(err); process.exitCode=1;});
+module.exports = {request, ready, inventory, runPolicy, save, signalReady};
+if (require.main === module) {
+  main().then(ok => {process.exitCode=ok ? 0 : 1;}).catch(err => {console.error(err); process.exitCode=1;});
+}

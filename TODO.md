@@ -4,18 +4,19 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**33. What should a search show while new results are pending?** Compare keeping cached rows clickable with clearing them as soon as the query changes. Start in the deterministic two-query scene. Verify which item actually opened under immediate, delayed and out-of-order responses before taking the treatment into Commander search. [Scope and acceptance checks](docs/ROADMAP.md#33-decide-what-a-result-list-shows-while-a-new-search-is-pending)
+**38. Let an external task cite a reading and the action it caused.** Give the course checklist and two-field form a shared public way to connect a projected reading, an admitted action on that control and an independently verified state change. Exercise both examples from an external checkout, reject a same-label click on the wrong control and verify the citations after moving the report. [Scope and acceptance checks](docs/ROADMAP.md#38-let-an-external-task-cite-a-reading-and-the-action-it-caused)
 
 ## Next
 
 - **28. Enlarged Undo remains conditional.** Both ordinary narrow searches spent 40 looks and stopped before Apply on the original and rewrapped previews. Reopen the one- versus two-Undo comparison when a narrow search can apply the full preview at 125%. The default-text regression is verified. [Measured prerequisite and replay](docs/DRAFT_WRAP.md#undo-after-the-enlarged-preview)
-- **34–37. Keep context as the screen changes.** Take the pending-results comparison into Commander search, then test return positions in long lists and correction messages on a two-field form. [Scene and app experiments](docs/ROADMAP.md#keep-context-as-the-screen-changes)
-- **38–41. Help another developer compare designs.** Author external task evidence, compare three candidates, resume an interrupted suite and weigh a neighbouring task. [Developer workflows](docs/ROADMAP.md#help-another-developer-compare-designs)
+- **39–41. Help another developer compare designs.** Compare three candidates, resume an interrupted suite and weigh a neighbouring task. [Developer workflows](docs/ROADMAP.md#help-another-developer-compare-designs)
 - **42–45. Follow a decision through release.** Select required paths from a baseline, check discovery costs across revisions and verify the chosen design in a disposable course checkout. [Release milestones](docs/ROADMAP.md#follow-a-decision-through-release)
 
 ## Completed
 
-Milestones 1–27 and 29–32 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+Milestones 1–27 and 29–37 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **33–37. Keep context as the screen changes.** Clearing cached Commander rows prevented a wrong selection. Restoring list position saved eight looks in the scene and helped one AuraDream search when the images were neighbours. The inline form correction was read ten looks sooner, but the reference search still missed the edit. [Measurements, decisions and replays](docs/VALIDATION.md#keeping-context-as-the-screen-changes)
 
 - **26–27 and 29–32. Find recovery controls and identify the intended action.** At 640 pixels the second Restore helped only at default text. The wrapped draft count enabled a prescribed narrow reading and lost ordinary reference Apply. Twelve-pixel text restored the course checklist path. Gallery caption placement remained dependent on image order. The preferred CSV button placement changed with text size, and the adjacent Commander label supported typing and returning focus to Build. [Measurements, decisions and replays](docs/VALIDATION.md#recovery-and-finding-the-intended-action)
 
