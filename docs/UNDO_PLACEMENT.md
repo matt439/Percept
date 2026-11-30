@@ -114,6 +114,39 @@ python -m percept.preview_width replay $runs --output $brief
 node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
 ```
 
+### Can separate looks establish the enlarged count on one line?
+
+**Yes for the count. Both narrow searches still stopped before Apply.** The word-following reader reached the correct button on its last look and read only `this`. It could identify the button from `Use this` or `this draft`. The ordinary DeckLab preview therefore still leaves the narrow Undo placement question open.
+
+The controlled scene compares the existing line-following reader with an opt-in word-following reader at 375 × 852 CSS px and 125% text. Each constrained reader has to spend a look before acquiring text. The new reader can cite a number, `open` and `slots` from different views. It uses the projected positions to decide which words might belong together. The independent evaluator checks the submitted references against consecutive words from the same source and scene revision.
+
+In the scene, narrow read `open` at step 2, the number at step 3 and `slots` at step 4. This supported both 98 and 47 in three paid looks each. The existing reader exhausted all 40 looks on each count. With `open` missing, both readers left the answer blank on all three profiles. When `slots` came from an adjacent label, the narrow policy cited the same three words at the same steps. The evaluator rejected its claim and those of the reference and full structured word-following readers. The scene report records each submitted answer and links to its evidence.
+
+| DeckLab profile | Current line-following reader | Opt-in word-following reader |
+| --- | --- | --- |
+| Narrow | Read `open` and `98`. Stopped at step 41 without a supported count. | Read `open` at 38, `98` at 39 and `slots` at 40. Verified 98 with one look left. Stopped at 41 without Apply. |
+| Reference | Applied at step 23 with 18 looks left. | Cited `open slots` at 13 and `98 open` at 14. Applied at 16 with 25 looks left. |
+| Full structured | Read the count and applied at step 1 with 40 looks left. | Read the count and applied at step 1 with 40 looks left. |
+
+Both search strategies gave the same preview result within each cell. Reference saved seven looks before Apply. With either reader, its outward search restored the editor through native Undo and the top-to-bottom search missed it. All four full structured runs restored the editor.
+
+Open `artifacts/word-following-study-02/brief/index.html` for the app comparison. In its replay directory, follow `w375-enlarged-narrow-coverage-native.html#step-38` through step 41. After reading `slots`, the policy spent its last look at (187.5, 818), the centre of **Use this draft**. A comparison with a shorter button label would test whether one look there is enough to identify and activate it. [Qualification and replay checks](VALIDATION.md#separate-looks-at-the-enlarged-count)
+
+To reproduce the scene and apply its result to the ordinary DeckLab preview, use fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$scene = 'artifacts/my-word-following-scene'
+$runs = 'artifacts/my-word-following-study'
+$brief = 'artifacts/my-word-following-brief'
+python -m percept.word_following_scene --decklab $deck --output $scene
+python -m percept.word_following_study run --scene $scene --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.word_following_study replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
+Open `index.html` in the scene directory for the submitted citations and their verdicts. Open `index.html` in the rebuilt app brief to follow the projected words through Apply or the final stop. Both native Undo searches use the ordinary count at its original height. The runner opens the placement comparison if both narrow searches reach verified count and Apply and the reference and full structured controls preserve Apply.
+
 ## What the fixtures compare
 
 Every episode starts in the same temporary Marwyn draft preview. The policy has to support **98 open slots** with observed words, apply the draft, find Undo and restore the original editor. The four required paths cross two reading profiles (reference and narrow) with two searches (outward from Apply and top-to-bottom). At each width the standard reader uses the ordinary preview at default text. At 125%, a line-following reader uses a status with three ems of padding on either side. The runner freezes those rules, the 40-look budget, the 852-pixel height and DPR 2 before measuring either width. [Release decision rule](ROADMAP.md#choose-an-undo-placement-that-survives-text-enlargement)

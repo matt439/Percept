@@ -64,7 +64,7 @@ def main():
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open", "after-open-high"),
                         help="measure the enlarged status at its original width, wrapped, or wrapped below the heading")
-    parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count"),
+    parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count", "word-following"),
                         help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
                         help="response order in a Commander pending-search fixture")

@@ -127,14 +127,15 @@ def _read_trial(block, trial, width, rendering, code, *, reader=None, wrap="afte
     return row, _public_steps(trace)
 
 
-def _analyze(folder, width, rendering, commands, *, reader=None):
+def _analyze(folder, width, rendering, commands, *, reader=None, wrap="after-open"):
     block = folder / f"w{width}-{rendering}"
     codes = read(block, "exit-codes.json")
     if set(codes) != {t.name for t in trials()} or any(type(code) is not int for code in codes.values()):
         raise ValueError(f"Incomplete fixture exit codes for {block.name}")
     if reader is None:
         reader = "standard" if rendering == "default" else "follow-line"
-    episodes = {t: _read_trial(block, t, width, rendering, codes[t.name], reader=reader) for t in trials()}
+    episodes = {t: _read_trial(block, t, width, rendering, codes[t.name], reader=reader, wrap=wrap)
+                for t in trials()}
     pairs = []
     for t, (right, after) in episodes.items():
         if t.layout == "native" and t.control is None:

@@ -31,13 +31,18 @@ class PreviewHeightEvidenceTests(unittest.TestCase):
 
         claim = dict(question_key="slots", value=98, evidence=[cite(0), cite(1)])
         step = dict(view=ep.view, action={"answer_items": [claim]})
-        cited, partial = _reading_evidence(capture, "full", [step], [1], 1)
+        cited, partial, rejected = _reading_evidence(capture, "full", [step], [1], 1)
         self.assertFalse(partial)
+        self.assertFalse(rejected)
         self.assertEqual([dict(step=1, **cite(i), chunks=[label]) for i, label in enumerate(["98 open", "slots"])],
                          cited)
         claim["evidence"][1] = cite(2)  # Same displayed text, from the unrelated label.
         with self.assertRaisesRegex(ValueError, "three measured status words"):
             _reading_evidence(capture, "full", [step], [1], 1)
+        _, _, rejected = _reading_evidence(capture, "full", [step], [], 1)
+        self.assertEqual(98, rejected[0]["value"])
+        self.assertEqual(cite(2)["ref"], rejected[0]["citations"][-1]["ref"])
+        self.assertIn("consecutive", rejected[0]["reason"])
 
     def test_a_partial_reading_requires_an_admitted_look_at_the_status(self):
         capture = preview()
@@ -50,8 +55,9 @@ class PreviewHeightEvidenceTests(unittest.TestCase):
             steps.append(dict(view=view, action=action, receipt=ep.apply(action)))
         steps.append(dict(view=ep.view, action={"answer_items": []}))
         self.assertIn(["slots"], [r["observed_text_chunks"] for r in steps[1]["view"]["observed_regions"]])
-        cited, partial = _reading_evidence(capture, "narrow", steps, [], None)
+        cited, partial, rejected = _reading_evidence(capture, "narrow", steps, [], None)
         self.assertFalse(cited)
+        self.assertFalse(rejected)
         self.assertEqual([(3, ["slots"])], [(c["step"], c["chunks"]) for c in partial])
         edited = deepcopy(steps)
         edited[2]["view"]["observed_regions"][0]["observed_text_chunks"] = ["98 open slots"]

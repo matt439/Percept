@@ -4,8 +4,6 @@ Keep only open tasks here. When a task is complete, record the result in its lin
 
 ## NOW
 
-**Can the narrow reader follow the ordinary count across separate looks and still reach Apply?**
+**Can a shorter Apply label make the last narrow look actionable?**
 
-At 375 px and 125% text, the ordinary `open slots` spans 92.66 CSS px in a 75 px reading field. Compare the current reader with an opt-in reader that follows individually observed words on the same line. In a controlled scene, try a second count, a missing word and adjacent words from unrelated labels. Check submitted citations against their source and record any rejected claim.
-
-If it verifies a complete count in the scene, try the ordinary DeckLab preview at its original height with native Undo and the same 40-look budget. Check narrow and reference Apply and the full structured control before comparing recovery placements. [Measured reading limit and working reference paths](docs/UNDO_PLACEMENT.md#does-keeping-the-count-on-one-line-help-at-375-px)
+At 375 px and 125% text, both word-following narrow searches verified 98 with one look left. Their final look at the centre of **Use this draft** exposed only `this`. Compare the ordinary label with **Apply** in the same button, keeping the ordinary count, button bounds, native Undo and 40-look budget fixed. Give both arms the same rule for recognizing either label. Check the observed label, click recipient, independently verified draft change and remaining looks on both narrow, reference and full structured searches. [Count citations and last look](docs/UNDO_PLACEMENT.md#can-separate-looks-establish-the-enlarged-count-on-one-line)

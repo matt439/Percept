@@ -58,25 +58,34 @@ function previewWidthSources(study, replays) {
 function sourceTraces(study, replays) {
   if (replays.some(file => /-(?:padded|ordinary)\.html$/.test(file))) return previewWidthSources(study, replays);
   const sources = new Map();
+  const readerStudy = fs.existsSync(path.join(study, 'word-following', 'w375-enlarged'));
   const blocks = new Set();
+  if (readerStudy) {
+    for (const reader of ['follow-line', 'word-following']) blocks.add(path.join(study, reader, 'w375-enlarged'));
+  }
   for (const file of replays) {
     const match = /^(w\d+-(?:default|enlarged))-(.+)\.html$/.exec(file);
     assert.ok(match, 'Unrecognized Undo replay filename: ' + file);
     const [, block, suffix] = match;
-    const trial = suffix.replace(/native-plus-heading-broken-candidate$/, 'broken-heading')
+    let directory = path.join(study, block);
+    let trial = suffix.replace(/native-plus-heading-broken-candidate$/, 'broken-heading')
       .replace(/native-unchanged-candidate$/, 'unchanged-repeat');
-    const folder = path.join(study, block, trial);
-    sources.set(file, folder);
-    blocks.add(block);
+    if (readerStudy) {
+      const currentReader = suffix.endsWith('-follow-line');
+      directory = path.join(study, currentReader ? 'follow-line' : 'word-following', block);
+      if (currentReader) trial = suffix.replace(/-follow-line$/, '-native');
+    }
+    sources.set(file, path.join(directory, trial));
+    blocks.add(directory);
   }
   const folders = new Set(sources.values());
   assert.equal(folders.size, replays.length, 'Multiple replay files use the same source episode');
   for (const block of blocks) {
-    const measured = JSON.parse(fs.readFileSync(path.join(study, block, 'exit-codes.json'), 'utf8'));
+    const measured = JSON.parse(fs.readFileSync(path.join(block, 'exit-codes.json'), 'utf8'));
     for (const trial of Object.keys(measured)) {
-      assert.ok(folders.has(path.join(study, block, trial)), 'Measured trial missing from replay: ' + trial);
+      assert.ok(folders.has(path.join(block, trial)), 'Measured trial missing from replay: ' + trial);
     }
-    assert.equal([...folders].filter(folder => path.dirname(folder) === path.join(study, block)).length,
+    assert.equal([...folders].filter(folder => path.dirname(folder) === block).length,
       Object.keys(measured).length, 'Replay count differs from the measured trials: ' + block);
   }
   return sources;
