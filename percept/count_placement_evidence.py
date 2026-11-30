@@ -15,26 +15,39 @@ from .undo_placement import _read_trial
 ARMS = {"current": "Current count", "beside-actions": "Count above Apply"}
 
 
-def _editor_captures(evidence, evaluation, native):
-    """Match each policy state change to the same editor in the independent native route."""
+def _editor_captures(evidence, evaluation, native, *, secondary=None, route=None):
+    """Match the changed editor and its restoration to the button the policy clicked."""
+    boxes = [native] if secondary is None else [native, secondary]
     applied = read(evidence, "route-proof-native-applied.json")
     restored = read(evidence, "route-proof-native-after-click.json")
-    if (not all(_undo_target(applied, measured_box(native)))
-            or any(c["label"] == "Undo" and not c["disabled"] for c in restored["controls"])):
-        raise ValueError("The native Undo must appear in the changed editor and retire on restoration")
-    for state, capture in (("applied", applied), ("restored", restored)):
+    if (sum(c["label"] == "Undo" and not c["disabled"] for c in applied["controls"]) != len(boxes)
+            or not all(all(_undo_target(applied, measured_box(box))) for box in boxes)):
+        raise ValueError("Each measured Undo control and label must be visible in the changed editor")
+    outcomes = {"native": restored}
+    if secondary is not None:
+        if read(evidence, "route-proof-secondary-applied.json") != applied:
+            raise ValueError("The independent Undo probes applied different drafts or layouts")
+        outcomes["secondary"] = read(evidence, "route-proof-secondary-after-click.json")
+    if any(c["label"] == "Undo" and not c["disabled"] for final in outcomes.values() for c in final["controls"]):
+        raise ValueError("Every Undo must retire after each independent restoration")
+    # Clicking a different part of the viewport can leave the restored editor at a different scroll position.
+    for state, capture in (("applied", applied), ("restored", outcomes[route or "native"])):
         filename = state + ".json"
         if evaluation[state] != (evidence / filename).is_file() or (
                 evaluation[state] and read(evidence, filename) != capture):
             raise ValueError(f"The policy's {state} editor disagrees with its independent capture")
-    return _digest([applied, restored])
+    return _digest([applied, *outcomes.values()])
 
 
-def _read_arm(folder, trial, arm, code):
-    row, steps = _read_trial(folder / arm, trial, 375, "enlarged", code, reader="word-following", wrap="native")
-    directory = folder / arm / trial.name
+def read_count_trial(block, trial, arm, code):
+    """Verify the common word-following preview, Apply click and independent Undo captures."""
+    row, steps = _read_trial(block, trial, 375, "enlarged", code, reader="word-following", wrap="native")
+    directory = block / trial.name
     evidence = directory / SUITE
     preview = read(evidence, "preview.json")
+    # read_episode's start hash covers this whole capture, fixture dependencies, source and policy settings.
+    if read(evidence, "suite-start.json") != preview:
+        raise ValueError("The hashed fixture start differs from the positioned preview")
     summary = read(evidence, "summary.json")
     measured = geometry(evidence, summary, preview, row, arm)
     row.update(preview_readings(preview, trial.profile, row, steps))
@@ -47,7 +60,9 @@ def _read_arm(folder, trial, arm, code):
                                             evaluation["applied"], row["apply_step"])
     citations = row["count_citations"]
     row["looks_to_supported_count"] = _looks_before(steps, max(c["step"] for c in citations)) if citations else None
-    editors = _editor_captures(evidence, evaluation, measured["native_undo"])
+    route = next((name for name, r in row["routes"].items() if r["activation_step"]), None)
+    editors = _editor_captures(evidence, evaluation, measured["native_undo"],
+                               secondary=row["boxes"].get("secondary"), route=route)
     envelope = read(directory, "run.json")
     if envelope["headless"] is not True or envelope["desktop_input"] is not False or envelope["results"][SUITE] != summary:
         raise ValueError("The headless fixture run and saved browser evidence disagree")
@@ -58,6 +73,10 @@ def _read_arm(folder, trial, arm, code):
         profile=trial.profile, search=trial.search, seed=row["seed"], fixation=row["initial_fixation"],
         budgets=_starting_budgets(steps[0]["view"], trial.profile)))
     return (row, steps), measured
+
+
+def _read_arm(folder, trial, arm, code):
+    return read_count_trial(folder / arm, trial, arm, code)
 
 
 def read_pairs(folder):

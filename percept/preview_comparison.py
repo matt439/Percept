@@ -1,7 +1,6 @@
-"""Run paired enlarged-preview fixtures with native Undo and the word-following reader."""
+"""Run matched enlarged-preview fixtures with the word-following reader."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from itertools import product
 from pathlib import Path
 import sys
 
@@ -12,7 +11,7 @@ from .suite_matrix import _toolchain
 from .undo_placement import _launch
 
 
-def measure(checkout, fixture_python, output, jobs, browser, arms, manifest, read_pairs):
+def measure(checkout, fixture_python, output, jobs, browser, arms, manifest, read_pairs, *, trials_by_arm=None):
     """Freeze inputs, measure each treatment in fresh fixtures and record the qualified pairs."""
     checkout, output = Path(checkout).resolve(), Path(output).resolve()
     if jobs < 1 or output.is_relative_to(checkout):
@@ -31,8 +30,11 @@ def measure(checkout, fixture_python, output, jobs, browser, arms, manifest, rea
         print(f"{arm} {trial.name} exit {code}", flush=True)
         return arm, trial.name, code
 
+    if trials_by_arm is None:
+        trials_by_arm = {arm: TRIALS for arm in arms}
+    conditions = ((arm, trial) for arm in arms for trial in trials_by_arm[arm])
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for arm, name, code in pool.map(launch, product(arms, TRIALS)):
+        for arm, name, code in pool.map(launch, conditions):
             codes[arm][name] = code
     save(output / "exit-codes.json", codes)
     failed = [str(output / arm / "logs" / f"{name}.txt")
@@ -42,7 +44,7 @@ def measure(checkout, fixture_python, output, jobs, browser, arms, manifest, rea
     if frozen != manifest(_toolchain(fixture_python)):
         raise ValueError("The comparison inputs or toolchain changed during measurement")
     pairs = read_pairs(output)
-    save(output / "measurement.json", _receipt(frozen, pairs))
+    save(output / "measurement.json", _receipt(frozen, pairs, arm_count=len(arms)))
     return pairs
 
 
@@ -52,7 +54,7 @@ def verified_pairs(folder, manifest, read_pairs):
     if frozen != manifest(frozen["toolchain"]):
         raise ValueError("The current study inputs differ from the frozen preview comparison")
     pairs = read_pairs(folder)
-    if read(folder, "measurement.json") != _receipt(frozen, pairs):
+    if read(folder, "measurement.json") != _receipt(frozen, pairs, arm_count=len(frozen["arms"])):
         raise ValueError("The saved measurement differs from the verified episode evidence")
     return pairs
 
@@ -60,7 +62,7 @@ def verified_pairs(folder, manifest, read_pairs):
 def run_cli(description, run, replay):
     parser = argparse.ArgumentParser(description=description)
     sub = parser.add_subparsers(dest="action", required=True)
-    measure = sub.add_parser("run", help="measure six paired searches in fresh DeckLab fixtures")
+    measure = sub.add_parser("run", help="measure six matched searches per layout in fresh DeckLab fixtures")
     measure.add_argument("--decklab", type=Path, required=True)
     measure.add_argument("--fixture-python", default=sys.executable)
     measure.add_argument("--output", type=Path, required=True)

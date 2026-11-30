@@ -1,6 +1,6 @@
 # Where should DeckLab put a second Undo?
 
-**Keep native Undo plus the raised button at default text on both phone widths when preserving four recovery paths is the priority.** At 375 px this requires the split-count reader to reach Apply. A button beside the heading also preserved all four paths and saved 13 paid looks on each search from the top. At 125% text the raised layout recovered the most paths at both widths and missed at least one at each. [375 px reading and placement](#reading-the-count-at-375-px)
+**Keep native Undo plus the raised button on the 375 px phone when the enlarged count sits above Apply.** It restored all four required paths at 125% text. At default text, the raised button also preserved all four paths on both phone widths. Heading Undo saved 13 paid looks from the top at 375 px and default text, but both searches from the top missed it at 125%. [Enlarged count above Apply](#which-undo-works-after-moving-the-enlarged-count-above-apply) · [Default split count at 375 px](#reading-the-count-at-375-px)
 
 Each cell counts the deterministic searches that restored the original editor in the original two-width study, out of four required paths. It used the standard reader at default text and the line-following reader at 125%. The full structured searches are additional controls.
 
@@ -188,7 +188,7 @@ Open `index.html` in the rebuilt brief to follow each reading, click and recover
 
 The candidate moved the entire status paragraph from the scrolling body into the preview footer, between **Preview draft** and **Apply**. Its three lines retained their wording and wrapping. The `98 open slots` line moved from y = 585.95 to 719 CSS px. **Cancel** and **Preview draft** each moved up 110 px, and the **Role coverage** heading in the body moved up 102 px. **Apply** stayed at (16, 796) and measured 343 × 44 px. Both narrow searches first read **Apply** at step 11 on both designs.
 
-In the recorded brief at `artifacts/count-placement-release/brief/index.html`, open `replay/w375-enlarged-narrow-coverage-beside-actions-count.html#step-16` to see the final count word, then advance to the Apply click. Step 22 shows the outward search clicking native Undo. In `replay/w375-enlarged-narrow-top-to-bottom-beside-actions-count.html#step-42`, the final fixation was at (258.75, 494.16). Native Undo began at y = 744. Reference from the top stopped at the same fixation. These two misses make the raised and heading placements worth comparing on this preview. [Fixture qualification and replay checks](VALIDATION.md#the-enlarged-count-above-apply)
+In the recorded brief at `artifacts/count-placement-release/brief/index.html`, open `replay/w375-enlarged-narrow-coverage-beside-actions-count.html#step-16` to see the final count word, then advance to the Apply click. Step 22 shows the outward search clicking native Undo. In `replay/w375-enlarged-narrow-top-to-bottom-beside-actions-count.html#step-42`, the final fixation was at (258.75, 494.16). Native Undo began at y = 744. Reference from the top stopped at the same fixation. [Fixture qualification and replay checks](VALIDATION.md#the-enlarged-count-above-apply) · [Raised and heading Undo on this preview](#which-undo-works-after-moving-the-enlarged-count-above-apply)
 
 To repeat the twelve fixtures and verify a portable replay, choose fresh output directories.
 
@@ -200,6 +200,37 @@ python -m percept.count_placement run --decklab $deck --fixture-python "$deck/.v
 python -m percept.count_placement replay $runs --output $brief
 node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
 ```
+
+### Which Undo works after moving the enlarged count above Apply?
+
+**Keep native Undo and add the second button 300 CSS px above it.** With the count above the short **Apply** button at 375 × 852 CSS px and 125% text, this was the only placement that restored the original editor on all four required paths. Both outward searches clicked native Undo as before. Both searches from the top clicked raised Undo with three of their 40 looks left.
+
+| Profile and search | Native alone | Native plus raised | Native plus heading |
+| --- | --- | --- | --- |
+| Narrow, outward from Apply | Native at step 22 | Native at 22 | Native at 22 |
+| Reference, outward from Apply | Native at step 24 | Native at 24 | Native at 24 |
+| Narrow, from the top | Unread at stop 42 | Raised at 39 | Both unread at stop 42 |
+| Reference, from the top | Unread at stop 42 | Raised at 39 | Both unread at stop 42 |
+| Full structured, both searches | Native at step 2 | Read both, clicked native at 2 | Read both, clicked native at 2 |
+
+Each named click restored the original editor. All three layouts had identical projected searches through the Apply action within each path. Narrow cited `98` at step 13, `open` at 15 and `slots` at 16. Reference cited `98 open` at 15 and `open slots` at 16. Both profiles applied at step 17 with 24 looks left. Full structured read the count and applied at step 1 with all 40 looks left.
+
+The native and raised buttons began at (16, 744) and (16, 444). Each measured 85.94 × 44 CSS px. From the top, both constrained searches read and clicked raised Undo after 37 paid looks, including 21 after Apply. Their paired difference in looks to first reading against native alone is unset because native went unread. Outward narrow first read native after 20 total looks and outward reference after 22 on all three layouts.
+
+The heading button began eight pixels to the right of **New deck**, at (183.80, 151). Its word **Undo** spanned x = 203.94–249.59. At step 26 the reference search saw the button shape but its reading field ended at x = 240. At step 27 the next field began at x = 206.25 and cut off the start of the word. Narrow’s corresponding fields ended at 225 and began at 221.25. Both searches finished at y = 494.16 without reading either button. Compare steps 26 and 27 of the heading replay with step 39 of the raised replay for the same search.
+
+To repeat the comparison and open the decision offline, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-count-undo-placement'
+$brief = 'artifacts/my-count-undo-brief'
+python -m percept.count_undo_placement run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.count_undo_placement replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
+Open `index.html` in the rebuilt brief. The 393 px enlarged result in the original two-width study used a different preview and reader. Whether it can preserve all four paths with the count above Apply remains open. [Fixture qualification and replay checks](VALIDATION.md#undo-after-moving-the-enlarged-count-above-apply)
 
 ## What the fixtures compare
 

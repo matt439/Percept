@@ -36,16 +36,17 @@ function inspect() {
 }
 
 // Link each exported episode to its own fixture, even when two trials produced identical steps.
-function pairedPreviewSources(study, replays, arms) {
+function pairedPreviewSources(study, replays, arms, varyingUndo = false) {
   const measured = JSON.parse(fs.readFileSync(path.join(study, 'exit-codes.json'), 'utf8'));
-  assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Expected both preview treatments');
+  assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Unexpected study treatments');
   const sources = new Map();
   for (const [block, arm] of Object.entries(arms)) {
     const trials = Object.entries(measured[block]);
     assert.equal(trials.length, 6, 'Expected both searches on all three profiles for ' + arm);
     for (const [trial, code] of trials) {
-      const match = /^((?:narrow|reference|full)-(?:coverage|top-to-bottom))-native$/.exec(trial);
-      assert.ok(match && code === 0, 'Unexpected preview trial or failed exit: ' + trial);
+      const match = /^((?:narrow|reference|full)-(?:coverage|top-to-bottom))-(.+)$/.exec(trial);
+      assert.ok(match && match[2] === (varyingUndo ? block : 'native') && code === 0,
+        'Unexpected preview trial or failed exit: ' + trial);
       const replay = 'w375-enlarged-' + match[1] + '-' + arm + '.html';
       sources.set(replay, path.join(study, block, trial));
     }
@@ -55,6 +56,10 @@ function pairedPreviewSources(study, replays, arms) {
 }
 
 function sourceTraces(study, replays) {
+  if (fs.existsSync(path.join(study, 'native-plus-raised'))) {
+    const layouts = ['native', 'native-plus-raised', 'native-plus-heading'];
+    return pairedPreviewSources(study, replays, Object.fromEntries(layouts.map(k => [k, k])), true);
+  }
   if (replays.some(file => /-(?:current|beside-actions)-count\.html$/.test(file))) {
     return pairedPreviewSources(study, replays, {current: 'current-count', 'beside-actions': 'beside-actions-count'});
   }

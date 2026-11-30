@@ -883,6 +883,16 @@ In each fixture the trusted worker measured the status and all four preview butt
 
 Open `artifacts/count-placement-release/brief/index.html` for the measured decision. Offline replay rebuilt all 14 public files byte for byte. In a relocated copy, Chrome 158.0.8127.37 opened all 50 distinct step citations at widths of 390 and 1280 CSS px with zero off-bundle requests. All 293 displayed views, actions and receipts matched their source episodes. The receipts are in `artifacts/count-placement-qa-01`. The checkout passed 527 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## Undo after moving the enlarged count above Apply
+
+At 375 × 852 CSS px, DPR 2 and 125% text, only native plus raised Undo restored the original editor on all four constrained paths. Native alone and native plus heading each restored the two outward searches. All six full structured episodes restored via native Undo. The comparison used DeckLab commit `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`. Within each search the status above Apply, short Apply label, word-following reader, centre start, 40-look budget and projected steps through Apply matched across all three layouts. [Recovery by path, heading miss and reproduction commands](UNDO_PLACEMENT.md#which-undo-works-after-moving-the-enlarged-count-above-apply)
+
+Each constrained search applied the expected draft with 24 looks left. The outward searches found native Undo at the same cost on all layouts. From the top, narrow and reference read and clicked raised Undo at step 39 with three looks left. On the heading layout each search inspected the heading row but never acquired the whole word **Undo**. On both the heading and native-only layouts they exhausted their looks at step 42. The paired differences against native alone are unset for these top-to-bottom paths.
+
+All 18 fixtures qualified and cleaned up in each of two runs, with zero screenshots or unexpected writes. Each run independently exercised all 30 installed Undo controls from a fresh Apply and verified that the original editor returned. The policies themselves restored the editor in 14 of the 18 episodes. Across runs, all 230 qualification JSON files matched byte for byte, including the 410 projected steps, actual click recipients and editor checks. The six native-only episodes also reproduced all 138 steps from the earlier count-above-Apply study.
+
+The recorded brief is `artifacts/count-undo-placement-release/brief/index.html`. Offline replay rebuilt all 20 public files byte for byte. Chrome 158.0.8127.37 opened the relocated brief at 390 and 1280 CSS px, followed all 36 distinct step citations and made zero off-bundle requests. All 410 exported observations, actions and receipts matched the measured traces. The replication, replay and test receipts are in `artifacts/count-undo-qa-01`. The checkout passed 534 unit tests, 86 contract checks and all six synthetic demo episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

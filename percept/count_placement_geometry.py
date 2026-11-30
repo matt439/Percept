@@ -34,10 +34,13 @@ def _measure(capture, sample):
 def _geometry(original, preview, summary, row, arm):
     measurements = summary["count_placement"]
     proof = measurements["preview"]
+    routes = {"native"} if row.get("layout", "native") == "native" else {"native", "secondary"}
+    probes = summary["treatment"]["route_probes"]
+    phases = {f"route-proof-{route}-preview" for route in routes}
     if (arm not in ("current", "beside-actions") or proof["arm"] != arm or proof["qualified"] is not True
-            or proof["other_dom_unchanged"] is not True or set(measurements) != {"preview", "route-proof-native-preview"}
-            or measurements["route-proof-native-preview"] != proof):
-        raise ValueError("Expected the declared count placement in the policy preview and independent native probe")
+            or proof["other_dom_unchanged"] is not True or probes.keys() != routes
+            or set(measurements) != {"preview", *phases} or any(measurements[phase] != proof for phase in phases)):
+        raise ValueError("Expected the declared count placement in the policy preview and every independent Undo probe")
     before, after = proof["original"], proof["actual"]
     old_buttons, old_count = _measure(original, before)
     buttons, count = _measure(preview, after)
@@ -64,20 +67,23 @@ def _geometry(original, preview, summary, row, arm):
 
     wrap = summary["draft_wrap"]["preview"]["actual"]
     if (wrap["words"] != after["words"] or wrap["padding_inline_css_px"] != 0
-            or wrap["padding_inline_end_css_px"] != 0 or set(row["boxes"]) != {"native"}
-            or not measured_box(row["boxes"]["native"])):
-        raise ValueError("Count placement requires the same unpadded status and native Undo alone")
+            or wrap["padding_inline_end_css_px"] != 0 or row["boxes"].keys() != routes
+            or not all(measured_box(box) for box in row["boxes"].values())):
+        raise ValueError("Count placement requires the same unpadded status and a box for each Undo")
 
     label = summary["apply_label"]
-    probe = summary["treatment"]["route_probes"]["native"]["apply_label"]
     common = dict(arm="short", original="Use this draft", actual="Apply", bounds=buttons["Apply"])
     centre = dict(zip(("x", "y"), apply.centre()))
     _, text_bounds = _without_label(preview, "Apply", buttons["Apply"])
     rendering = summary["rendering"]["actual"]["labels"]["apply"]
-    if (any(label[k] != v or probe[k] != v for k, v in common.items())
-            or not _recipient_matches(probe["activation"], "Apply", centre, 1)
+    if (any(label[k] != v for k, v in common.items())
             or rendering["bounds"] != text_bounds or rendering["lines"] != 1 or rendering["clipped"] is not False):
-        raise ValueError("The native route probe must activate the same short Apply label at its measured position")
+        raise ValueError("Expected the short Apply label at its measured position")
+    for probe in probes.values():
+        label_proof = probe["apply_label"]
+        if (any(label_proof[k] != v for k, v in common.items())
+                or not _recipient_matches(label_proof["activation"], "Apply", centre, 1)):
+            raise ValueError("Each Undo probe must activate the same short Apply label")
     return dict(buttons=buttons, count_words=count, native_undo=row["boxes"]["native"],
                 original_preview_sha256=_digest(original))
 

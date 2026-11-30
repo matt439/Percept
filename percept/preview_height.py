@@ -61,8 +61,8 @@ def _pairs(folder):
     return pairs
 
 
-def _receipt(frozen, pairs):
-    return dict(manifest_sha256=_digest(frozen), qualified_episodes=2 * len(pairs), evidence_sha256=_digest(pairs))
+def _receipt(frozen, pairs, *, arm_count=2):
+    return dict(manifest_sha256=_digest(frozen), qualified_episodes=arm_count * len(pairs), evidence_sha256=_digest(pairs))
 
 
 def replay(folder, output):
