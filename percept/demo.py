@@ -186,8 +186,9 @@ def run(adapter, profile, seed=0, *, full_view=False, policy=None):
     result = dict(metrics={**ep.private_metrics, "actions": len(trace)},
                   evaluation=adapter.evaluate(ep.reports, ep.answer_proof, **evidence), trace=trace, profile=profile,
                   full_view=full_view, seed=seed)
-    if contextual:
-        result["external"] = policy.report(initial_view, seed)
+    external_report = getattr(policy, "report", None)
+    if external_report:
+        result["external"] = external_report(initial_view, seed)
     return result
 
 

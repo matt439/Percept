@@ -40,6 +40,7 @@ class LiveBrowser:
     def __init__(self, task):
         self.task = task
         self.revision = 0
+        self.template_readings = {}
         self.scene = exchange("capture")
         self.viewport = Box(0, 0, self.scene["width"], self.scene["height"])
 
@@ -103,8 +104,24 @@ class LiveBrowser:
 
     def matches_target(self, chunk):
         if self.task == "csv-guidance":
-            return False  # CSV separates field and template proof from the Undo metric.
+            return False  # CSV acquisition is tied to the original template source below.
         return chunk == "Undo"
+
+    def observe_target_reading(self, view_id, ref, source_words):
+        sources = self.scene.get("csv_template_sources")
+        if not sources:
+            return None
+        citation = {"view_id": view_id, "ref": ref}
+        for epoch, node, index, word in source_words:
+            word = word.lower()
+            if node not in sources or word not in ("blank", "collection"):
+                continue
+            self.template_readings.setdefault((epoch, node, index, word), citation)
+            offset, other = (1, "collection") if word == "blank" else (-1, "blank")
+            prior = self.template_readings.get((epoch, node, index + offset, other))
+            if prior:
+                return [prior, citation] if prior != citation else [citation]
+        return None
 
     def evaluate(self, report, proof=None, *, word_evidence=None):
         answers = {item["question_key"]: item["value"]
@@ -112,7 +129,8 @@ class LiveBrowser:
         slots = answers.get("slots")
         slots_supported = type(slots) is int and supports_phrase(
             (word_evidence or {}).get("slots", ()), (str(slots), "open", "slots"))
-        return exchange("evaluate", answers=answers, proof=proof or {},
+        csv_proof = {"csv_words": word_evidence or {}} if self.task == "csv-guidance" else {}
+        return exchange("evaluate", answers=answers, proof=proof or {}, **csv_proof,
                         slots_supported=slots_supported,
                         claimed_complete=bool(report and report["report_status"] == "complete"))
 
@@ -387,6 +405,8 @@ class CsvPolicy(CoverageScan):
         self.pending = {}
         self.wheel_no_effect = False
         self.after_wheel = False
+        self.found_at_entry = False
+        self.stopping = False
 
     def matches_button(self, label, goal):
         partial = {
@@ -404,7 +424,7 @@ class CsvPolicy(CoverageScan):
         left_lane = [(.18*w, fraction*h) for fraction in (.25,.70,.83,.55,.38,.15,.94,.48,.62,.32,.75)]
         if goal != "collect instructions":
             return left_lane if self.scan_steps % 4 != 3 else []
-        if not self.after_wheel:
+        if not self.after_wheel and not self.found_at_entry:
             # Inspect the fold first when newly expanded content may be below it.
             return [(.31*w,.78*h),(.50*w,.72*h),(.68*w,.70*h),(.50*w,.55*h)]
         points = []
@@ -437,7 +457,7 @@ class CsvPolicy(CoverageScan):
                         continue
                     if any(a == first and b == second for a,b in zip(words, words[1:])):
                         self.proofs[key] = [ref]
-                        break
+                        continue
                     for token in (first, second):
                         if token not in words:
                             continue
@@ -456,6 +476,8 @@ class CsvPolicy(CoverageScan):
                         self.pending[(key, token)] = (box, ref)
 
     def remember(self):
+        if self.stopping:
+            return []  # Current readings are legal at stop; keep the cited memory intact.
         return [p for refs in self.proofs.values() for p in refs] + [
             ref for (key, _), (_, ref) in self.pending.items() if key not in self.proofs]
 
@@ -464,15 +486,36 @@ class CsvPolicy(CoverageScan):
                      evidence=refs) for key,refs in self.proofs.items()]
 
     def next(self, view):
-        if self.stage == 3:
+        if self.stage in (2, 3):
             self._read_fragments(view)
             if len(self.proofs) == 3:
                 self.stage = len(self.stages)
+            elif self.stage == 2 and self.proofs:
+                # A printing field or template is already readable here. Inspect
+                # the guidance in place before looking for the export disclosure.
+                self.found_at_entry = True
+                self.stage = 3
+                self.begin_stage("read")
         return super().next(view)
+
+    def next_with_context(self, view, context):
+        action = self.next(view)
+        self.stopping = action["type"] == "stop"
+        if self.stopping:
+            available = {(item["view_id"], item["ref"]) for item in context}
+            available.update((view["view_id"], region["ref"]) for region in view["observed_regions"]
+                             if region["observed_text_chunks"])
+            answers = [item for item in action["answer_items"]
+                       if all((ref["view_id"], ref["ref"]) in available for ref in item["evidence"])]
+            if len(answers) != len(action["answer_items"]):
+                action.update(answer_items=answers, report_status="confused",
+                              summary="Some earlier answer evidence is no longer retained.")
+        return action
 
     def search(self, view, goal):
         w,h = (view["viewport_css_px"][k] for k in ("width", "height"))
-        willing_to_scroll = self.scan_steps >= 14 or (self.stage == 3 and not self.after_wheel)
+        willing_to_scroll = self.scan_steps >= 14 or (
+            self.stage == 3 and not self.after_wheel and not self.found_at_entry)
         if (self.stage >= 2 and willing_to_scroll and not self.wheel_no_effect
                 and view["budgets"]["actions_remaining"] > 1 and view["budgets"]["looks_remaining"] > 0):
             points = [Box(**r["bounds_css_px"]).centre() for r in view["observed_regions"]
@@ -487,6 +530,7 @@ class CsvPolicy(CoverageScan):
     def accept(self, action, receipt):
         if action["type"] == "pointer" and receipt["status"] == "applied":
             self.wheel_no_effect = False
+            self.pending.clear()
         if action["type"] == "scroll":
             self.wheel_no_effect = receipt["status"] != "applied"
             if not self.wheel_no_effect:

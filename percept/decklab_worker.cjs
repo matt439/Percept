@@ -48,7 +48,8 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     }
     let textNode = 0;
     for (let n; (n = tree.nextNode());) {
-      const sourceNode = textNode++;
+      const sourceNode = window.perceptCsvSources?.id(n) ?? textNode;
+      textNode++;
       const el = n.parentElement;
       if (el.closest('script, style, noscript') || el.getAttribute('aria-hidden') === 'true') continue;
       if (el.checkVisibility && !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
@@ -157,6 +158,7 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     }
     const scene = {width:innerWidth, height:innerHeight, dpr:devicePixelRatio,
       scope:root.tagName === 'DIALOG' ? 'open dialog' : 'main', text, controls};
+    if (window.perceptCsvSources) scene.csv_template_sources = window.perceptCsvSources.templateSourceIds(root);
     return retainFocus ? {scene, focus} : scene;
   };
   const options = {entry, keyboard, retainFocus, fieldSelector:SEARCH_FIELD};
@@ -352,6 +354,31 @@ async function previewRendering(page, name) {
   return {name, scale, ...measurements, qualified};
 }
 
+async function prepareRendering(page, rendering) {
+  if (rendering === 'enlarged') {
+    await page.evaluate(scale => {
+      document.documentElement.style.fontSize = `${scale * 100}%`;
+    }, ENLARGED_TEXT_SCALE);
+  }
+  await page.evaluate(() => document.fonts.ready);
+}
+
+function saveStart(review, scene) {
+  fs.writeFileSync(path.join(review.out, 'suite-start.json'), JSON.stringify(scene,null,2)+'\n', {flag:'wx'});
+}
+
+function undoPlacementProof(measured, requested) {
+  const {before, after} = measured;
+  const near = (left, right) => Math.abs(left - right) < 1;
+  const unchanged = ['x','y','width','height'].every(key => near(before[key],after[key]));
+  const raised = near(before.x, after.x) && near(before.y - 300, after.y)
+    && near(before.width, after.width) && near(before.height, after.height);
+  const qualified = requested === 'native' ? unchanged
+    : requested === 'row-undo' ? measured.adjacent === true && !unchanged : raised;
+  return {...measured, layout:requested, qualified, restored:true,
+    reason:qualified ? null : unchanged ? 'requested-placement-absent' : 'unexpected-placement'};
+}
+
 async function wheel(page, {x,y,dx,dy}) {
   // Track the actual wheel target's ancestor chain, including a nested sheet.
   // Neither the ancestor identity nor its offsets are returned to the actor.
@@ -382,6 +409,10 @@ async function wheel(page, {x,y,dx,dy}) {
 async function policyRun(review, page, mode, hooks) {
   const strategy = process.env.PERCEPT_SCAN_STRATEGY || 'coverage';
   const env = {...process.env, PYTHONUTF8:'1'};
+  // The policy process is told the task, profile and search, never the chosen fixture placement.
+  delete env.PERCEPT_LAYOUT;
+  delete env.PERCEPT_FIXTURE_LAYOUT;
+  delete env.PERCEPT_RENDERING;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
   const child = spawn(process.env.PERCEPT_PYTHON, ['-m','percept.browser_policy',mode,review.report.task,strategy], {
@@ -567,7 +598,7 @@ async function settleCommanderDialog(page) {
     .some(el => titles.includes(el.textContent.trim())), COMMANDER_DRAFT_TITLES, {timeout:2500});
 }
 
-function marwynHooks(review, page, before, capture, discovery = null) {
+function marwynHooks(review, page, before, capture, undoLayout, discovery = null) {
   let applied = false;
   let preview = false, undoActivated = false, createActivated = false;
   const hooks = {
@@ -587,7 +618,7 @@ function marwynHooks(review, page, before, capture, discovery = null) {
         && (!discovery || (state.lists.Commander[0].qty === 1 && state.lists.Deck[0].qty === 1
           && Object.values(state.lists).flat().length === 2 && !state.saving))) {
         applied = true;
-        review.report.undo_treatment = await positionUndo(page, review.report.layout);
+        review.report.undo_treatment = await positionUndo(page, undoLayout);
         await capture('applied');
       }
     },
@@ -633,11 +664,13 @@ function evaluateDiscovery({leader, requests}, createActivated) {
     if (row.operation === 'detail' && searched && row.candidate === leader.name) selected = true;
     if (row.operation === 'draft' && selected && row.candidate === leader.name) requestedDraft = true;
   }
-  return {submitted_matching_search:searched, selected_commander:selected,
+  return {search_opportunity:requests.some(row => row.operation === 'search'),
+    submitted_matching_search:searched, selected_commander:selected,
     requested_draft_for_selection:requestedDraft, create_not_activated:!createActivated};
 }
 
-function csvHooks(review, page) {
+function csvHooks(review, page, treatment) {
+  let reachedImport = false;
   return {
     allowScroll:true,
     async clicked(before) {
@@ -647,23 +680,21 @@ function csvHooks(review, page) {
         await page.locator('dialog[open]').first().waitFor({timeout:500})
           .catch(error => { if (error.name !== 'TimeoutError') throw error; });
       }
+      reachedImport ||= await page.locator('dialog[open] details.col-import-help').count() === 1;
     },
     async evaluate(req, current) {
-      const details = page.locator('dialog[open] details.col-import-help[open]');
-      const disclosureOpened = await details.count() === 1;
-      const correctGuide = disclosureOpened && /set code, collector number/.test(await details.innerText());
-      const templateVisible = disclosureOpened
+      const state = await treatment.status(page,req.csv_words);
+      const {disclosureOpened, correctGuide, supported} = state;
+      const templateVisible = correctGuide && state.templateVisible
         && current.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled);
-      const takesWords = (proof, words) => words.every(word => (proof || []).some(fragment =>
-        fragment.toLowerCase().split(/[^a-z]+/).includes(word)));
-      const setCode = req.answers.set_code === 'set code' && takesWords(req.proof.set_code, ['set','code']);
-      const collector = req.answers.collector_number === 'collector number'
-        && takesWords(req.proof.collector_number, ['collector','number']);
-      const template = req.answers.blank_template === true && takesWords(req.proof.blank_template, ['blank','collection']);
-      if (disclosureOpened) {
+      const setCode = req.answers.set_code === 'set code' && supported.set_code;
+      const collector = req.answers.collector_number === 'collector number' && supported.collector_number;
+      const template = req.answers.blank_template === true && supported.blank_template;
+      if (correctGuide) {
         fs.writeFileSync(path.join(review.out,'csv-at-stop.json'),JSON.stringify(current,null,2)+'\n',{flag:'wx'});
       }
-      return {disclosure_opened:disclosureOpened, guidance_verified:correctGuide,
+      return {guidance_opportunity:reachedImport || state.importSheetPresent,
+        disclosure_opened:disclosureOpened, guidance_verified:correctGuide,
         set_code_supported:setCode, collector_number_supported:collector,
         template_visible:templateVisible, template_observation_supported:template,
         verified_success:correctGuide && setCode && collector && templateVisible && template && req.claimed_complete === true};
@@ -672,9 +703,12 @@ function csvHooks(review, page) {
 }
 
 async function qualifyCsv(review) {
+  const treatment = require('./csv_treatment.cjs');
   const report = review.report;
   report.task = 'csv-guidance';
-  report.layout = 'native';
+  report.layout = process.env.PERCEPT_LAYOUT || 'native';
+  const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || report.layout;
+  const rendering = process.env.PERCEPT_RENDERING || 'default';
   report.mode = 'trusted scripted baseline; not a persona trial';
   report.page_errors = [];
   report.http_errors = [];
@@ -685,6 +719,7 @@ async function qualifyCsv(review) {
   review.select('matt');
   const context = await review.context({width:393,height:900,coarse:true,theme:'light',acceptDownloads:false});
   const page = await context.newPage();
+  await treatment.install(page,fixtureLayout);
   review.observe(page,report.page_errors,report.http_errors);
   const fileChoosers = [];
   page.on('download', file => downloads.push(file.suggestedFilename()));
@@ -703,12 +738,13 @@ async function qualifyCsv(review) {
   const add = page.getByRole('button',{name:'Add cards',exact:true});
   await add.waitFor();
   await page.getByText('No cards recorded yet.',{exact:false}).waitFor();
-  await page.evaluate(() => document.fonts.ready);
+  await prepareRendering(page, rendering);
   const emptyText = await page.locator('#main').innerText();
+  saveStart(review, await snapshot(page));
   const mode = process.env.PERCEPT_POLICY;
   if (mode) {
     report.mode = 'live coordinate-only observation-policy trial';
-    report.policy = await policyRun(review,page,mode,csvHooks(review,page));
+    report.policy = await policyRun(review,page,mode,csvHooks(review,page,treatment));
     const sheet = page.locator('dialog[open]').last();
     if (await sheet.count()) {
       // Post-episode reset is never part of the actor's trace or proof.
@@ -723,7 +759,7 @@ async function qualifyCsv(review) {
     await disclosure.click();
     const template = sheet.getByRole('button',{name:'Download blank collection CSV',exact:true});
     await template.waitFor();
-    assert.match(await sheet.locator('details[open]').innerText(), /set code, collector number/);
+    assert((await treatment.status(page)).correctGuide);
     // Trusted qualification may scroll to capture; the download itself is never clicked.
     await template.scrollIntoViewIfNeeded();
     const captured = await snapshot(page);
@@ -735,6 +771,11 @@ async function qualifyCsv(review) {
   }
   await add.waitFor();
   await page.locator('dialog[open]').first().waitFor({state:'detached',timeout:2500});
+  assert.equal(await page.locator('#main').innerText(),emptyText);
+  // The episode is over. Open a new import sheet from the independently verified empty collection.
+  const {rendering:measuredRendering, ...placement} = await treatment.prove(page,report.layout,rendering);
+  report.treatment = {...placement, layout:report.layout};
+  report.rendering = measuredRendering;
   assert.equal(await page.locator('#main').innerText(),emptyText);
   assert(collectionReads > 0);
   assert.deepEqual(blocked,[]);
@@ -773,126 +814,134 @@ async function qualify(review) {
     'Resolved contrast and assistive-technology experience are not measured',
     'Trusted setup and proof may use named locators; task clicks use supplied CSS coordinates'];
   review.select();
-  const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
-  const page = await context.newPage();
-  review.observe(page, report.page_errors, report.http_errors);
   const name = 'Marwyn, the Nurturer';
   const layout = process.env.PERCEPT_LAYOUT || 'native';
+  const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || layout;
   const rendering = process.env.PERCEPT_RENDERING || 'default';
-  assert(['native','raised-undo','row-undo'].includes(layout));
-  assert(['default','enlarged'].includes(rendering));
   report.layout = layout;
+  const searchPlacement = discovering ? require('./commander_treatment.cjs') : null;
+  const undoLayout = discovering ? 'native' : fixtureLayout;
   // The actor sees the projected scene. The original Undo and its handler remain in use.
 
   const face = {name, free:1, incoming:0, card:null};
   const pick = {name:'Llanowar Elves', quantity:1, reason:'Provides ramp'};
   const unexpectedWrites = [];
   const attemptedTelemetry = [];
-  page.on('request', req => {
-    const endpoint = new URL(req.url()).pathname;
-    if (req.method() === 'POST' && ['/api/visit','/api/errors/report'].includes(endpoint)) {
-      attemptedTelemetry.push(endpoint);
-      return;  // independently corroborated by the fixture network report before qualification
-    }
-    const approved = ['GET', 'HEAD', 'OPTIONS'].includes(req.method()) ||
-      (req.method() === 'POST' && ['/api/commanders/draft','/api/deck/check',
-        '/api/deck/cuts','/api/deck/bracket-replacements','/api/goldfish/what-if'].includes(endpoint));
-    if (!approved) unexpectedWrites.push({method:req.method(), endpoint});
-  });
-  const discovery = discovering ? await installDiscoveryFixture(page,report) : null;
-  if (!discovery) {
-    report.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
-    await page.route('**/api/commanders/candidates?*', route => {
-      const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
-      return route.fulfill({json:{total:found ? 1 : 0, candidates:found ? [{
-        name, names:[name], faces:[face], kind:'single', cards:1, lands:0,
-        categories:[], covered:1, of:40,
-      }] : []}});
+  // DeckLab restores locally saved drafts on reload. The private oracle opens an
+  // independently guarded context so an unfinished trial can retain its actual verdict.
+  const openEditor = async evidence => {
+    const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
+    const page = await context.newPage();
+    review.observe(page, report.page_errors, report.http_errors);
+    if (searchPlacement) await searchPlacement.install(page,fixtureLayout);
+    page.on('request', req => {
+      const endpoint = new URL(req.url()).pathname;
+      if (req.method() === 'POST' && ['/api/visit','/api/errors/report'].includes(endpoint)) {
+        attemptedTelemetry.push(endpoint);
+        return;  // independently corroborated by the fixture network report before qualification
+      }
+      const approved = ['GET', 'HEAD', 'OPTIONS'].includes(req.method()) ||
+        (req.method() === 'POST' && ['/api/commanders/draft','/api/deck/check',
+          '/api/deck/cuts','/api/deck/bracket-replacements','/api/goldfish/what-if'].includes(endpoint));
+      if (!approved) unexpectedWrites.push({method:req.method(), endpoint});
     });
-    await page.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[]}}));
-    await page.route('**/api/commanders/draft', route => {
-      assert.equal(route.request().method(), 'POST');
-      assert.equal(route.request().postDataJSON().name, name);
-      return route.fulfill({json:{commanders:[face], picks:[pick], picked:1,
-        target:99, open_slots:98, open_lands:38, open_spells:60, roles:[], mana_sources:[], incoming:[]}});
-    });
-  }
-  const capture = async phase => {
-    if (phase === 'preview' && !discovering) {
-      report.rendering = await previewRendering(page, rendering);
-      assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);
+    const discovery = discovering ? await installDiscoveryFixture(page,evidence) : null;
+    if (!discovery) {
+      evidence.fixture = {commander:name, pick:pick.name, expected_open_slots:98};
+      await page.route('**/api/commanders/candidates?*', route => {
+        const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
+        return route.fulfill({json:{total:found ? 1 : 0, candidates:found ? [{
+          name, names:[name], faces:[face], kind:'single', cards:1, lands:0,
+          categories:[], covered:1, of:40,
+        }] : []}});
+      });
+      await page.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[]}}));
+      await page.route('**/api/commanders/draft', route => {
+        assert.equal(route.request().method(), 'POST');
+        assert.equal(route.request().postDataJSON().name, name);
+        return route.fulfill({json:{commanders:[face], picks:[pick], picked:1,
+          target:99, open_slots:98, open_lands:38, open_spells:60, roles:[], mana_sources:[], incoming:[]}});
+      });
     }
-    const data = await snapshot(page, {entry:discovering});
-    if (phase === 'applied' || phase === 'layout-proof-applied') {
-      const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
-      report.undo_box = control?.bounds || null;
-      assert(control, 'Undo must remain visible after the layout treatment');
-    }
-    fs.writeFileSync(path.join(review.out, phase+'.json'), JSON.stringify(data,null,2)+'\n', {flag:'wx'});
-    return data;
-  };
-  const clickCoordinate = async (shot, label) => {
-    const matching = shot.controls.filter(c => c.label === label && !c.disabled);
-    assert.equal(matching.length, 1, 'Expected a unique visible control for coordinate baseline');
-    const b = matching[0].bounds;
-    await page.mouse.click(b.x + b.width/2, b.y + b.height/2);
-  };
-  const applyAndRestore = async (preview, build, before, phasePrefix = '') => {
-    await clickCoordinate(preview, 'Use this draft');
-    await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
-      && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
-    report.undo_treatment = await positionUndo(page, layout);
-    const applied = await capture(`${phasePrefix}applied`);
-    await clickCoordinate(applied, 'Undo');
-    await build.waitFor();
-    assert.deepEqual(await editorState(page), before);
-    await capture(`${phasePrefix}restored`);
-  };
-  const prepareRendering = async () => {
-    if (rendering === 'enlarged') {
-      await page.evaluate(scale => {
-        document.documentElement.style.fontSize = `${scale * 100}%`;
-      }, ENLARGED_TEXT_SCALE);
-    }
-    await page.evaluate(() => document.fonts.ready);
-  };
-  try {
+    const capture = async phase => {
+      if (phase === 'preview' && !discovering) {
+        report.rendering = await previewRendering(page, rendering);
+        assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);
+      }
+      const data = await snapshot(page, {entry:discovering});
+      if (phase === 'applied' || phase === 'layout-proof-applied') {
+        const control = data.controls.find(c => c.label === 'Undo' && !c.disabled);
+        report.undo_box = control?.bounds || null;
+        assert(control, 'Undo must remain visible after the layout treatment');
+      }
+      fs.writeFileSync(path.join(review.out, phase+'.json'), JSON.stringify(data,null,2)+'\n', {flag:'wx'});
+      return data;
+    };
+    const clickCoordinate = async (shot, label) => {
+      const matching = shot.controls.filter(c => c.label === label && !c.disabled);
+      assert.equal(matching.length, 1, 'Expected a unique visible control for coordinate baseline');
+      const b = matching[0].bounds;
+      await page.mouse.click(b.x + b.width/2, b.y + b.height/2);
+    };
+    const applyAndRestore = async (preview, build, before, phasePrefix = '') => {
+      await clickCoordinate(preview, 'Use this draft');
+      await page.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
+        && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
+      const measured = await positionUndo(page, undoLayout);
+      report.undo_treatment = measured;
+      const applied = await capture(`${phasePrefix}applied`);
+      await clickCoordinate(applied, 'Undo');
+      await build.waitFor();
+      assert.deepEqual(await editorState(page), before);
+      await capture(`${phasePrefix}restored`);
+      return measured;
+    };
     await page.goto(review.pageUrl('#/new?kind=commander'));
-    await prepareRendering();
+    await prepareRendering(page, rendering);
     const build = page.getByRole('button', {name:'Build from my cards', exact:true});
     await build.waitFor();
+    return {page, build, capture, applyAndRestore, discovery};
+  };
+  try {
+    const {page, build, capture, applyAndRestore, discovery} = await openEditor(report);
     const before = await editorState(page);
+    const openProofEditor = async () => {
+      await page.context().close();
+      const evidence = {milestones:{}};
+      const proof = await openEditor(evidence);
+      assert.deepEqual(await editorState(proof.page), before);
+      if (proof.discovery) report.private_proof_requests = proof.discovery.requests;
+      return proof;
+    };
     const mode = process.env.PERCEPT_POLICY;
     if (discovery) {
       assert(mode, 'Commander discovery requires a policy');
-      assert(layout === 'native', 'Commander discovery uses the native layout');
       assert(!before.saving && !before.dialog_open && Object.values(before.lists).every(list => list.length === 0));
-      await capture('empty-editor');
+      saveStart(review, await capture('empty-editor'));
       report.milestones.empty_editor_verified = true;
       report.mode = 'live observation-policy trial with point and focused text input';
-      report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,discovery));
+      report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout,discovery));
+      const proof = await openProofEditor();
+      const {rendering:measuredRendering, ...placement} = await searchPlacement.prove(proof.page,layout,rendering);
+      report.rendering = measuredRendering;
+      report.treatment = {...placement, layout};
+      assert.deepEqual(await editorState(proof.page),before);
     } else {
       const preview = await openMarwynPreview(page, build, capture, name, 'preview');
+      saveStart(review, preview);
       report.milestones.open_slots_observed = 98;
       if (mode) {
         report.mode = 'live coordinate-only observation-policy trial';
-        report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture));
-        if (report.undo_treatment) {
-          report.undo_treatment_source = 'policy-run';
-        } else {
-          // A pre-Apply policy stop still allows a private layout and restore check.
-          await page.goto(review.pageUrl('#/new?kind=commander'));
-          await page.reload();
-          await prepareRendering();
-          await build.waitFor();
-          const proofBefore = await editorState(page);
-          assert.deepEqual(proofBefore, before);
-          const proof = await openMarwynPreview(page, build, capture, name, 'layout-proof-preview');
-          await applyAndRestore(proof, build, proofBefore, 'layout-proof-');
-          report.undo_treatment_source = 'post-policy-private-proof';
-        }
+        report.policy = await policyRun(review,page,mode,marwynHooks(review,page,before,capture,undoLayout));
+        const policyMeasurement = report.undo_treatment;
+        const proof = await openProofEditor();
+        const proofPreview = await openMarwynPreview(proof.page, proof.build, proof.capture, name, 'layout-proof-preview');
+        const measured = await proof.applyAndRestore(proofPreview, proof.build, before, 'layout-proof-');
+        report.treatment = undoPlacementProof(measured, layout);
+        if (policyMeasurement) report.undo_treatment = policyMeasurement;
+        report.undo_treatment_source = policyMeasurement ? 'policy-run' : 'post-policy-private-proof';
       } else {
-        await applyAndRestore(preview, build, before);
+        report.treatment = undoPlacementProof(await applyAndRestore(preview, build, before), layout);
         report.milestones.applied_privately_verified = true;
         report.milestones.original_editor_restored = true;
       }

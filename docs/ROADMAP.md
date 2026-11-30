@@ -26,7 +26,7 @@ For example, if the goal is to improve recovery without losing a path that alrea
 | [6. Support a second application](#6-support-a-second-application) | An adapter and authoring workflow proven outside DeckLab. |
 | [7. Track design regressions](#7-track-design-regressions) | A local history that can identify a newly broken workflow and verify the fix. |
 
-The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The first enlarged-text runs exposed a status-reading problem. The [perception and navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark) now measures reading, recovery and focus changes in controlled scenes. The next milestone applies paired experiments to several DeckLab design choices. A second application will test whether the method transfers, and regression tracking will show when an earlier choice deserves revisiting.
+The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The first enlarged-text runs exposed a status-reading problem. The [perception and navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark) measures reading, recovery and focus changes in controlled scenes. The [DeckLab experiment suite](VALIDATION.md#decklab-experiment-suite) applies paired comparisons to three workflows. A second application will test whether the method transfers, and regression tracking will show when an earlier choice deserves revisiting.
 
 ## 1. Explain the existing Undo comparison
 
@@ -66,7 +66,7 @@ Make it possible to investigate *why* discovery changes. Develop small browser s
 
 **Demonstration.** Plant a clipped qualifier, an obscured recovery control and a focus-order detour in separate fixtures. Supply a matching unmodified case and a reversal for each. Freeze the policy and settings before opening a held-back variant. Publish which changes the harness detected, what it missed and whether restoring the original design restored the original outcome. These cases give the project a repeatable engineering benchmark on one machine.
 
-**Delivered.** The local benchmark runs these three comparisons with observed pointer or keyboard input, independent browser measurements and a portable step-by-step report. The [qualification record](VALIDATION.md#perception-and-navigation-benchmark) includes the held-back result, matched acquisition profiles and interrupted searches. The next release applies paired experiments to the three DeckLab workflows below.
+**Delivered.** The local benchmark runs these three comparisons with observed pointer or keyboard input, independent browser measurements and a portable step-by-step report. The [qualification record](VALIDATION.md#perception-and-navigation-benchmark) includes the held-back result, matched acquisition profiles and interrupted searches.
 
 ## 5. Author a suite of experiments
 
@@ -78,11 +78,13 @@ Turn the three DeckLab workflows into reusable task definitions. Each specifies 
 | Collection CSV guidance | Is import guidance easier to find at the point of entry or inside the disclosure? | Correct printing fields supported by observed words, template identified and fixture clean. |
 | Commander discovery | Does changing the placement of the search entry help a policy starting in an empty editor? | Valid focused search, intended candidate selected, draft understood, applied and undone. |
 
-CSV currently has a native-layout matrix. Commander has qualified single runs. Both need a controlled layout pair and a treatment check appropriate to their own workflow. For new authoring, include an example of an unchanged control and a deliberately broken fixture so authors can recognize invalid evidence. [CSV evidence](VALIDATION.md#second-workflow-empty-collection-csv-guidance) · [Commander evidence](VALIDATION.md#commander-discovery-from-an-empty-editor)
+The earlier [CSV matrix](VALIDATION.md#second-workflow-empty-collection-csv-guidance) and [Commander runs](VALIDATION.md#commander-discovery-from-an-empty-editor) supplied the native-layout baselines. Each workflow needs a controlled layout pair and its own treatment check. For new authoring, include an example of an unchanged control and a deliberately broken fixture so authors can recognize invalid evidence.
 
 Use the suite to compare several candidate designs against a common baseline. For each candidate, show the conditions in which it adds a verified success, loses one, or leaves the outcome unchanged. When enlargement helps reading but moves a control out of view, link the competing effects to their traces and use a one-change follow-up to test the explanation. The saved decision should tell the developer what to try and which trade-off that choice carries.
 
 **Demonstration.** Run and replay a qualified layout comparison for all three workflows. Add the last task through its definition, policy and fixture hooks with no task-specific edits to the shared matrix or viewer. A deliberately misplaced control must be measurable even when the policy misses it. A broken fixture must be reported separately from a failed policy.
+
+**Delivered.** The shared suite qualified 36 design pairs across four placements and two renderings. Commander uses the same matrix and replay as Undo and CSV. The unchanged control reproduced its trace, and the omitted CSV placement failed qualification even though both policies completed. [Measurements and reproduction](VALIDATION.md#decklab-experiment-suite)
 
 ## 6. Support a second application
 

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Percept · DeckLab layout comparisons</title>
+  <style>
+    :root { color-scheme: light; font: 1rem/1.5 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #18302e; background: #f5f7f4; }
+    main { max-width: 72rem; margin: auto; padding: 1rem clamp(.4rem, 3vw, 2rem) 3rem; }
+    h1, h2, h3 { line-height: 1.2; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.7rem); }
+    h2 { margin: 0 0 .65rem; }
+    section, article.step { background: white; border-top: 3px solid #24705a; padding: clamp(1rem, 3vw, 2rem); margin: 1.3rem 0; overflow-wrap: anywhere; }
+    #decisions article { border-top: 1px solid #dbe3de; }
+    a { color: #145975; text-underline-offset: .18em; }
+    a:focus-visible, summary:focus-visible { outline: .18rem solid #146356; outline-offset: .2rem; }
+    .layouts, .pair { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); }
+    .layouts > div { min-width: 0; border-top: 1px solid #b7cec3; }
+    li { margin-bottom: .3rem; }
+    .step { display: none; }
+    .step:target { display: block; }
+    nav { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem; background: #edf2ef; }
+    details { margin: 1rem 0; }
+    summary { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>DeckLab layout comparisons</h1>
+    <p>Results come from deterministic policies using the listed viewing profiles. A look counts a deliberate observation under the profile’s reading budget.</p>
+    <!-- REPORT -->
+  </main>
+</body>
+</html>

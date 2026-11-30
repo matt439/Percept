@@ -143,6 +143,7 @@ class Episode:
         self.receipts = []
         self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None,
                                 "scroll_attempts": 0, "scrolls_applied": 0}
+        self._observe_target_reading = getattr(adapter, "observe_target_reading", None)
         self._regions = ()
         self._text = {}
         self._cursor = {}
@@ -240,7 +241,16 @@ class Episode:
                 prev = i
             ref = self._id("ref", len(shapes))
             if chunks:
-                self._current_readings[self._id("view"), ref] = Reading(tuple(chunks), tuple(source_words))
+                view_id = self._id("view")
+                admitted = Reading(tuple(chunks), tuple(source_words))
+                self._current_readings[view_id, ref] = admitted
+                # A trusted adapter can recognize its target from word provenance.
+                # The observer receives only words admitted to this projected region.
+                if self._observe_target_reading and self.private_metrics["looks_before_target_read"] is None:
+                    evidence = self._observe_target_reading(view_id, ref, admitted.source_words)
+                    if evidence:
+                        self.private_metrics["target_read_evidence"] = evidence
+                        self.private_metrics["looks_before_target_read"] = self.private_metrics["looks"]
             bounds = vars(Box(**box.rounded(grid, self.viewport)).intersection(fovea))
             hit_area = Box(**bounds)
             clickable = region.button or region.text_entry

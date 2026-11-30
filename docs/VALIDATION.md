@@ -321,6 +321,46 @@ The sticky-cover fixture uses an opaque, pointer-intercepting rectangle. The pro
 
 The task wording comparison uses two prompts recognized by the deterministic policy's small declared vocabulary. The interruption is a temporary modal presented after a specified paid look. The settings and results describe these policies on this browser. Participant evidence remains [deferred](#deferred-human-validation-pilot).
 
+## DeckLab experiment suite
+
+List scenarios or preview exactly which pairs will run. Each pair uses two independently started fixtures at the [pinned DeckLab revision](#pinned-decklab-browser-qualification). The default selection compares Undo beside the changed row, CSV guidance at the import entry, and Commander search above the instructions. Select `raised-undo` to compare a second Undo candidate with the same native baseline. The two authoring controls use the full structured profile at default text unless another condition is selected.
+
+```powershell
+python -m percept.suite list
+python -m percept.suite preview --scenario commander-discovery --profile reference
+python -m percept.suite run --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --scenario undo-recovery --scenario raised-undo --scenario csv-guidance --scenario commander-discovery --controls --jobs 4 --output artifacts\decklab-suite
+python -m percept.suite replay artifacts\decklab-suite\matrix.json --output artifacts\decklab-suite-replay
+```
+
+Use fresh output directories. `run` produces `matrix.json` and `replay/index.html`. To regenerate the HTML, keep the matrix and each episode's `percept-qualification/policy-trace.json` and `summary.json` at their original relative paths. The exporter verifies the trace hash, independent verdict and step citations. The resulting HTML can be moved or opened offline on its own. Its step links expose the exact projected words, action and receipt. The episode directories contain additional trusted measurements and raw captures and are intended for local inspection.
+
+For each rendering, the design priority is to preserve a verified completion and gain one where possible. Compare candidates within the same profile and strategy. Give conditional advice if different strategies favor different placements. A policy that stops before the changed screen gives no evidence about discovering the target there. A paired difference in looks requires a supported reading in both episodes.
+
+### Authoring a comparison
+
+In [the task catalog](../percept/suite_tasks.py), define the starting state, goal, candidate layouts, available conditions, permitted actions and evidence required for success. The policy operates on projected observations. The browser fixture owns the ordinary input, independent evaluation and measured placement. Each task's [evidence function](../percept/suite_evidence.py) links its milestones to the projected steps. Commander uses the shared matrix and viewer through these definitions, its search policy and its [private placement hook](../percept/commander_treatment.cjs).
+
+Use `--scenario unchanged-control` to compare two fresh native CSV fixtures. Use `--scenario broken-fixture` to request the entry placement while deliberately leaving the native layout in place. The runner evaluates the policy and measures the placement independently. A successful task on the broken example can therefore have an unqualified fixture and an inconclusive layout verdict.
+
+### Qualified suite on 30 November 2026
+
+The full command above produced 38 pairs in `artifacts/decklab-suite-20261130-02` on Chrome 158.0.8127.37 and pinned Playwright 1.65.0. All 36 design comparisons qualified and both authoring controls gave their expected results. All 76 fixtures closed their browsers and removed temporary data, with zero screenshots and persistent writes. The independent evaluator verified 36 of 72 design episodes and all four control episodes. The frozen manifest SHA-256 was `b3c111ec1f585406d9cc369adac1c531ee5861a2bc119d7e6f693eb08315efdc`.
+
+| Decision | Default text | 125% text |
+| --- | --- | --- |
+| Native Undo or Undo beside Marwyn | Keep native. Coverage recovered only with native for reference and narrow. Moving Undo to the row added no recovery. | Reference coverage still recovered only with native. Both narrow strategies ended before Apply on both layouts. |
+| Native Undo or Undo raised 300 CSS px | The scan direction changes the choice. Coverage recovered only with native, and top-to-bottom recovered only with raised Undo for both constrained profiles. | The same trade-off held for reference. The narrow policy never reached Apply. Full structured recovered with every Undo placement at both sizes. |
+| CSV guidance inside the disclosure or at the import entry | Keep the disclosure for verified completion. Full, reference and narrow all completed native and missed at the entry. Reference and narrow substantiated both printing fields on the changed layout but missed the template. | Full structured completed both. It first read the template after 14 looks inside the disclosure and immediately at the entry. Reference and narrow ended before reaching the import sheet on both layouts. |
+| Commander search below or above the instructions | Moving search up 72 CSS px gave no completion gain. Full structured and reference completed both. Reference identified search after nine looks and completed in 27 on each. Narrow never opened the search sheet. | Private input checks confirmed a 90 CSS-pixel rise and a functioning search on the changed layout. Full structured completed both. Reference and narrow exhausted their budgets before reaching search. |
+
+**What the CSV traces explain.** Hold the entry layout and full structured policy fixed and change only the text rendering. At default size, step 3 shows the template and splits `collector` from `number` across lines. The policy's fragment rule failed to join them and it exhausted its 40 looks. At 125%, the same step shows `collector number` together and the policy submits a verified answer with zero looks. Open `#pair-25-candidate-3` and `#pair-26-candidate-3` in the replay. The reference default comparison gives a different failure. The native policy acquired the original template label at step 14 after nine looks. In the changed layout the template measured 480 CSS px higher, but its words never reached that policy together or across supported readings. See `#pair-27-baseline-14` and `#pair-27-candidate-46`. Its paired look difference is unset.
+
+**Authoring controls.** The native CSV repeat reproduced its projected trace, verdict and stationary template. In the broken example both policies completed, but the private check measured the template at y=944 CSS px in both layouts. It rejected the requested move to y=464 with `requested-placement-absent`. The broken candidate was the only unqualified fixture. Its outcome contributes no design recommendation.
+
+An earlier development run exposed DeckLab restoring a dirty draft from browser storage after reload. The final Undo and Commander placement checks use a fresh guarded browser context after the policy verdict. A policy can therefore leave its draft applied while the private check independently verifies the treatment and exercises the original control.
+
+**Offline replay check.** Regenerating from the matrix, summaries and traces in a clean directory produced byte-identical HTML. Opening the renamed HTML alone in offline Chrome reproduced all 2,019 projected steps. All 6,429 internal links resolved and 76 sampled citations opened the expected steps. The report fit a 390 CSS-pixel viewport and made zero external requests. The report's SHA-256 was `b4da3fb5d1ab5bd3358158842ff532eacf4bab6333b9b83c2d082dc0749d12a6`. These measurements describe deterministic policies. Participant validation remains deferred.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

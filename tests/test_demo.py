@@ -37,6 +37,31 @@ class DemoTest(unittest.TestCase):
         self.look(n=4)
         self.assertIn("Mode: trial", self.text())
 
+    def test_private_target_observer_sees_only_admitted_words(self):
+        app = Synthetic("far")
+        label = Region("target", Box(172, 302, 56, 36), word_boxes("Help", 180, 311),
+                       button=True, word_sources=(("original-label", 0),))
+        app.capture = lambda: (4, (label,))
+
+        def observe(view_id, ref, words):
+            self.assertEqual(words, ((4, "original-label", 0, "Help"),))
+            return [dict(view_id=view_id, ref=ref)]
+
+        app.observe_target_reading = observe
+        for full in (False, True):
+            with self.subTest(full=full):
+                episode = Episode(app, load_persona(NARROW), full_view=full)
+                if not full:
+                    episode.apply(action(episode, 1, "wait", duration_ms=0))
+                    self.assertIsNone(episode.private_metrics["looks_before_target_read"])
+                    self.assertNotIn("target_read_evidence", episode.private_metrics)
+                    episode.apply(action(episode, 2, "look", point_css_px=point(200, 320), dwell_ms=250))
+                self.assertEqual(episode.private_metrics["looks_before_target_read"], 0 if full else 1)
+                ref = episode.view["observed_regions"][0]["ref"]
+                self.assertEqual(episode.private_metrics["target_read_evidence"],
+                                 [dict(view_id=episode.view["view_id"], ref=ref)])
+                self.assertNotIn("original-label", json.dumps(episode.view))
+
     def test_changed_scene_on_stale_or_invalid_action_refreshes_full_control(self):
         for full in (False, True):
             for invalid in (False, True):

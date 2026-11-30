@@ -4,14 +4,15 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-- **Deliver the DeckLab experiment suite.** Give a developer one command to list, preview, run and replay matched layout pairs for Undo recovery, CSV guidance and Commander discovery. Add controlled placements for CSV and Commander. Verify each treatment independently of whether the policy reaches it, and qualify an unchanged control and a broken fixture. The last workflow should plug into the shared matrix and viewer through its task definition, policy and fixture hooks. [Suite acceptance](docs/ROADMAP.md#5-author-a-suite-of-experiments)
+- **Support a second application.** Select an independently maintained local app with synthetic data and two reversible tasks. Qualify both comparisons through the same runner and viewer, document the adapter boundary, and rerun the DeckLab suite to check for regressions. [Portability acceptance](docs/ROADMAP.md#6-support-a-second-application)
 
 ## Long-term milestones
 
-- **Second application.** Qualify two tasks in a different local application and use the port to establish a reusable adapter interface. [Portability acceptance](docs/ROADMAP.md#6-support-a-second-application)
 - **Regression history.** Compare pinned revisions, locate a lost milestone and verify its return after a fix. [Mature release acceptance](docs/ROADMAP.md#7-track-design-regressions)
 
 ## Completed
+
+- **DeckLab experiment suite.** One command lists, previews, runs and replays Undo, CSV and Commander comparisons. All 36 design pairs qualified at default and enlarged text. The unchanged control reproduced its trace, and the broken placement was detected despite a successful policy. [Results and reproduction](docs/VALIDATION.md#decklab-experiment-suite)
 
 - **Perception and navigation benchmark.** One local command qualifies the clipped label, sticky-covered Undo and keyboard focus detour, including reversals and a held-back cover position. Its portable report opens the decisive projected steps. [Results and reproduction](docs/VALIDATION.md#perception-and-navigation-benchmark)
 

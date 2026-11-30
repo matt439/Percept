@@ -18,6 +18,15 @@ SCAN_STRATEGIES = ("coverage", "top-to-bottom")
 RENDERINGS = ("default", "enlarged")
 WORKER = ROOT / "percept" / "decklab_worker.cjs"
 DEPENDENCIES = ("playwright-core", "acorn", "eslint-scope", "esrecurse", "estraverse")
+LAYOUTS = {
+    "marwyn": ("native", "raised-undo", "row-undo"),
+    "csv-guidance": ("native", "entry-guidance"),
+    "commander-discovery": ("native", "search-first"),
+}
+PLACEMENT_HOOKS = {
+    "csv-guidance": "csv_treatment.cjs",
+    "commander-discovery": "commander_treatment.cjs",
+}
 
 
 def main():
@@ -27,21 +36,23 @@ def main():
     parser.add_argument("--fixture-python", default=sys.executable, help="Python with pinned DeckLab fixture prerequisites")
     parser.add_argument("--browser", default=None, help="optional installed Chrome/Chromium/Edge executable")
     parser.add_argument("--policy", choices=("full", "reference", "narrow"), help="run observation-only policy rather than scripted baseline")
-    parser.add_argument("--task", choices=("marwyn", "csv-guidance", "commander-discovery"), default="marwyn",
+    parser.add_argument("--task", choices=LAYOUTS, default="marwyn",
                         help="select a disposable fixture workflow")
     parser.add_argument("--scan-strategy", choices=SCAN_STRATEGIES, default="coverage",
                         help="choose the scan order for a Marwyn policy run")
-    parser.add_argument("--layout", choices=("native", "raised-undo", "row-undo"), default="native",
+    parser.add_argument("--layout", default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
+    parser.add_argument("--broken-fixture", action="store_true",
+                        help="omit the requested placement to exercise the independent treatment check")
     parser.add_argument("--rendering", choices=RENDERINGS, default="default",
                         help="default text or 125%% root font size at the same viewport")
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
-    if args.task != "marwyn" and args.layout != "native":
-        parser.error("Undo layout treatment is only available for marwyn")
-    if args.task != "marwyn" and args.rendering != "default":
-        parser.error("Enlarged text is only available for marwyn")
+    if args.layout not in LAYOUTS[args.task]:
+        parser.error(f"Available layouts for {args.task}: {', '.join(LAYOUTS[args.task])}")
+    if args.broken_fixture and args.layout == "native":
+        parser.error("--broken-fixture requires a non-native layout to omit")
     if args.scan_strategy == "top-to-bottom" and (args.task != "marwyn" or not args.policy):
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task == "commander-discovery" and not args.policy:
@@ -77,6 +88,8 @@ def main():
                 parser.error(f"Local {name} does not match the pinned lockfile")
             shutil.copytree(local, dir_worker / "node_modules" / name)
         shutil.copy2(WORKER, dir_worker / f"{SUITE}.js")
+        if hook := PLACEMENT_HOOKS.get(args.task):
+            shutil.copy2(WORKER.with_name(hook), dir_worker / hook)
         # Use the original runner's ownership, isolation and cleanup logic, extending only
         # the suite registry in this temporary process.
         bridge = """
@@ -93,8 +106,13 @@ if report.get('error'):
     print(report['error'], file=sys.stderr)
 # The original runner reports disposal of its wrapper temp root separately.
 clean = report['cleanup'].get('fixture_temporary_data_removed')
-print(f"Qualified: {report['completed']}; fixture temporary data removed: {clean}")
-raise SystemExit(0 if report['completed'] and clean else 1)
+summary_path = out / 'percept-qualification' / 'summary.json'
+summary = json.loads(summary_path.read_text(encoding='utf-8')) if summary_path.exists() else {}
+treatment_ok = summary.get('treatment', {}).get('qualified') is True
+rendering_ok = summary.get('rendering', {}).get('qualified') is True
+qualified = report['completed'] and clean and treatment_ok and rendering_ok
+print(f"Qualified: {bool(qualified)}; fixture temporary data removed: {clean}")
+raise SystemExit(0 if qualified else 1)
 """
         # A Windows venv stub starts a second PID; use the real interpreter with
         # that venv's dependencies so the fixture can prove its true child identity.
@@ -106,6 +124,7 @@ raise SystemExit(0 if report['completed'] and clean else 1)
         env["PERCEPT_ROOT"] = str(ROOT)
         env["PERCEPT_PYTHON"] = sys.executable
         env["PERCEPT_LAYOUT"] = args.layout
+        env["PERCEPT_FIXTURE_LAYOUT"] = "native" if args.broken_fixture else args.layout
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy

@@ -18,6 +18,7 @@ RENDERINGS = ("default", "enlarged")
 POLICY_PROTOCOL_FIELDS = {"task", "seed", "schema_version", "viewport_css_px", "fixation_css_px", "budgets", "recent_turns"}
 INPUTS = ("percept/core.py", "percept/demo.py", "percept/browser_policy.py",
           "percept/decklab_worker.cjs", "percept/decklab.py", "percept/matrix.py",
+          "percept/csv_treatment.cjs",
           "contracts/action.schema.json", "contracts/action-result.schema.json",
           "contracts/persona.schema.json", "contracts/view.schema.json",
           "contracts/personas/attentive-foveated-baseline.json", "contracts/personas/narrow-field-only.json")

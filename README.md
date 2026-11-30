@@ -27,6 +27,18 @@ The [125% status-reading benchmark](docs/VALIDATION.md#enlarged-status-reading-b
 
 In the [clipped-qualifier benchmark](docs/VALIDATION.md#clipped-status-qualifier-at-125-text), clipping the end of `slots` removed the evidence for answering 98. Restoring the word restored the reference and full structured answers. The narrow profile could read `slots` again, but its aperture still prevented it from reading `open slots` together.
 
+## Compare DeckLab layouts
+
+Use the experiment suite to compare Undo placements, collection import guidance, or the Commander search entry. Preview the conditions and fixture count before running a comparison.
+
+```powershell
+python -m percept.suite list
+python -m percept.suite preview --scenario csv-guidance --profile reference
+python -m percept.suite run --scenario csv-guidance --profile reference --decklab C:\Projects\DeckLab --fixture-python C:\Projects\DeckLab\.venv\Scripts\python.exe --output artifacts\csv-placement
+```
+
+Open `artifacts/csv-placement/replay/index.html` for the design decision and the projected steps behind it. The [suite validation record](docs/VALIDATION.md#decklab-experiment-suite) gives the results for all three workflows and explains how to run the controls.
+
 ## Run the browser benchmark
 
 Run the perception and navigation benchmark with a local DeckLab checkout that has the pinned Playwright dependency. The command opens disposable offline browser scenes and writes a standalone report. Choose a new output directory for each run.
