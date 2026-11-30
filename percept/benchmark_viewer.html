@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>Percept · Perception and navigation benchmark</title>
+  <style>
+    :root {color-scheme: light; font: 1rem/1.55 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #182e39; background: #f6f7f4}
+    body {margin: 0}
+    main {max-width: 74rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem)}
+    h1, h2, h3, h4 {line-height: 1.2}
+    h1 {font-size: clamp(1.8rem, 5vw, 2.8rem); margin: 0 0 1.5rem}
+    h2 {margin-top: 0}
+    section, article {background: white; border-top: 3px solid #17685b; padding: clamp(1rem, 3vw, 2rem); margin-bottom: 1.5rem}
+    a {color: #145d6d; text-underline-offset: .18em}
+    a:focus-visible, summary:focus-visible {outline: .2rem solid #0c6857; outline-offset: .18rem}
+    .table-wrap {overflow-x: auto}
+    table {border-collapse: collapse; width: 100%; font-size: .95rem}
+    th, td {padding: .6rem .75rem; text-align: left; vertical-align: top; border-bottom: 1px solid #ced7ce}
+    th:first-child, td:first-child {padding-left: 0}
+    td a {white-space: nowrap}
+    .warning {background: #fff2cd; padding: .65rem; color: #573b00}
+    .step {display: none}
+    .step:target {display: block}
+    nav {display: flex; flex-wrap: wrap; gap: 1.5rem; margin-bottom: 1rem}
+    .pair {display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr))}
+    pre {margin: .5rem 0; padding: .75rem; background: #eef2f0; overflow-wrap: anywhere; white-space: pre-wrap}
+    details {margin: 1rem 0}
+    summary {cursor: pointer}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Perception and navigation benchmark</h1>
+    <!-- REPORT -->
+    <section>
+      <h2>Measurement limits</h2>
+      <p>The sticky-cover trials measure opaque rectangles that intercept pointer input. Word samples can miss an obstruction between sample points. The focus trials use a solid inset outline. Other overlay and focus styles remain unqualified.</p>
+      <p>Looks count deliberate policy observations under engineering presets. Human participants were outside this benchmark.</p>
+    </section>
+  </main>
+</body>
+</html>

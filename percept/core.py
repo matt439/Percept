@@ -10,6 +10,13 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[1]
 APPEARANCE = dict(luminance="mid", contrast="unknown", hue="ambiguous", prominence="medium")
+NAVIGATION_CHORDS = ("Tab", "Shift+Tab", "Escape")
+ACTIVATION_CHORDS = ("Enter", "Space")
+INPUT_RECEIPTS = {
+    "applied": ("applied", "accepted"),
+    "no_effect": ("no_effect", "no_visible_change"),
+    "stale": ("stale", "stale_view"),
+}
 
 
 @lru_cache
@@ -64,6 +71,25 @@ class Region:
     text_entry: bool = False
     focused: bool = False
     word_sources: tuple = ()    # trusted (text node, token index) per measured word, when available
+    focus_points: tuple = ()    # trusted CSS-pixel samples of a visible button outline
+    segment_starts: frozenset = frozenset()  # word offsets of separate measured runs inside this control
+
+    def continues_chunk(self, index):
+        """Keep measured gaps and line breaks when capture rows share a control."""
+        if index not in self.segment_starts:
+            return True  # Inside one measured segment, or a synthetic region with one label.
+        before, after = self.word_sources[index - 1:index + 1]
+        if before and after and before[0] == after[0] and after[1] != before[1] + 1:
+            return False
+        left, right = self.words[index - 1][1], self.words[index][1]
+        # Use the extractor's four CSS-pixel line tolerance. A normal inline
+        # span can have a different font height and still share a bottom edge.
+        same_line = (abs(left.y - right.y) <= 4
+                     or abs(left.y + left.height - right.y - right.height) <= 4)
+        gap = max(left.x, right.x) - min(left.x + left.width, right.x + right.width)
+        # One em admits ordinary visible word spacing across inline elements.
+        # Apply this geometry rule irrespective of the private source node.
+        return same_line and gap <= self.font_css_px
 
 
 @dataclass(frozen=True)
@@ -92,8 +118,8 @@ def word_boxes(label, x, y, font=16):
 
 
 class Episode:
-    """Adapter contract: viewport, capture(), click(x,y), optional scroll and type_text, and private evaluate()."""
-    def __init__(self, adapter, persona, seed=0, *, full_view=False):
+    """Project adapter captures and broker bounded input, including opt-in key chords."""
+    def __init__(self, adapter, persona, seed=0, *, full_view=False, initial_fixation=None):
         validator("persona").validate(persona)
         self.adapter = adapter
         self.sensor = persona["enforced_sensor"]
@@ -102,7 +128,11 @@ class Episode:
         self.looks_left = persona["run_budget"]["max_looks"]
         self.wait_ms_left = persona["run_budget"]["max_wait_total_ms"]
         self.viewport = adapter.viewport
-        self.fixation = self.viewport.centre()
+        self.fixation = self.viewport.centre() if initial_fixation is None else tuple(initial_fixation)
+        if (len(self.fixation) != 2
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in self.fixation)
+                or not self.viewport.contains(*self.fixation)):
+            raise ValueError("Initial fixation must be a finite point inside the viewport")
         self.full_view = full_view
         self.seed = seed
         self.tick = 0
@@ -156,6 +186,7 @@ class Episode:
         shapes, cues, permissions = [], [], {}
         self._current_readings = {}
         focus_ref = None
+        focused_button = False
         available = reading["max_words_per_look"] if acquire else self._read_left
         for region in self._regions:
             box = region.box
@@ -197,7 +228,7 @@ class Episode:
                 word = region.words[i][0]
                 if len(word) > 160:
                     continue
-                if i != prev + 1 or len(chunks[-1]) + len(word) + 1 > 160:
+                if i != prev + 1 or not region.continues_chunk(i) or len(chunks[-1]) + len(word) + 1 > 160:
                     if len(chunks) >= 8:
                         break
                     chunks.append(region.words[i][0])
@@ -220,9 +251,12 @@ class Episode:
             edge_visible = (fovea.x <= box.x or fovea.y <= box.y
                             or fovea.x + fovea.width >= box.x + box.width
                             or fovea.y + fovea.height >= box.y + box.height)
-            focused = region.text_entry and region.focused and edge_visible
+            outline_visible = any(fovea.contains(x, y) and self.viewport.contains(x, y)
+                                  for x, y in region.focus_points)
+            focused = region.focused and (region.text_entry and edge_visible or region.button and outline_visible)
             if focused:
                 focus_ref = ref
+                focused_button = region.button
             affordance = "text_field_like" if region.text_entry else "button_like" if region.button else "text_block"
             shapes.append(dict(ref=ref, bounds_css_px=bounds, geometry_quality="rounded",
                                perceived_affordance=affordance,
@@ -236,10 +270,14 @@ class Episode:
                 self.private_metrics["looks_before_target_read"] = self.private_metrics["looks"]
         self._admitted = permissions
         self._read_left = available
+        key_chords = getattr(self.adapter, "key_chords", ())
+        allowed_keys = [key for key in NAVIGATION_CHORDS if key in key_chords]
+        if focused_button:
+            allowed_keys.extend(key for key in ACTIVATION_CHORDS if key in key_chords)
         result = dict(schema_version="0.1", kind="view", channel="visual", view_id=self._id("view"),
                       viewport_css_px=dict(width=self.viewport.width, height=self.viewport.height),
                       geometry_grid_css_px=grid, fixation_css_px=dict(zip(("x", "y"), self.fixation)),
-                      observed_regions=shapes, peripheral_cues=cues, focus_ref=focus_ref, allowed_key_chords=[],
+                      observed_regions=shapes, peripheral_cues=cues, focus_ref=focus_ref, allowed_key_chords=allowed_keys,
                       budgets=dict(actions_remaining=self.actions_left, looks_remaining=self.looks_left,
                                    read_words_remaining=available, memory_items_remaining=self.memory_limit))
         validator("view").validate(result)
@@ -261,6 +299,7 @@ class Episode:
 
     def apply(self, action):
         """Receipts contain no trusted target labels or exceptions."""
+        prior_revision = self._epoch
         # No parser or schema exception is ever handed back as an action receipt.
         if not validator("action").is_valid(action):
             self.private_metrics["errors"] += 1
@@ -271,7 +310,7 @@ class Episode:
                 self.actions_left -= 1
                 self._sync()
                 self.tick += 1
-                self.view = self._project(acquire=False)
+                self.view = self._project(acquire=self.full_view and prior_revision != self._epoch)
                 next_view = self.view["view_id"]
             receipt = dict(schema_version="0.1", kind="action_result", action_id=invalid,
                            view_id=original_view, status="rejected", feedback_code="invalid_action",
@@ -288,7 +327,6 @@ class Episode:
         else:
             self.actions_left -= 1
             advance = True
-            prior_revision = self._epoch
             self._sync()
             if old_view != self.view["view_id"] or prior_revision != self._epoch:
                 status, feedback = "stale", "stale_view"
@@ -310,6 +348,7 @@ class Episode:
                         if words:
                             self.answer_word_evidence[key] = words
                     status, feedback = "applied", "accepted"
+                    advance = False  # Accepted stop has no subsequent observation.
             elif t in ("look", "pointer"):
                 p = action["point_css_px"]
                 x, y = p["x"], p["y"]
@@ -351,6 +390,10 @@ class Episode:
                         status, feedback = "no_effect", "no_visible_change"
                     # Even a non-scrolling wheel can move the pointer and change the scene.
                     self._sync()
+            elif t == "key":
+                if action["chord"] in self.view["allowed_key_chords"]:
+                    status, feedback = INPUT_RECEIPTS[self.adapter.press_key(action["chord"])]
+                    self._sync()
             elif t == "type_text":
                 focus = self.view["focus_ref"]
                 field = next((r for r in self.view["observed_regions"] if r["ref"] == focus), None)
@@ -360,11 +403,7 @@ class Episode:
                 elif (field and field["can_type_if_focused"] and "focus_ring" in field["visible_cues"]
                       and (type_text := getattr(self.adapter, "type_text", None)) is not None):
                     outcome = type_text(text)
-                    status, feedback = {
-                        "applied": ("applied", "accepted"),
-                        "no_effect": ("no_effect", "no_visible_change"),
-                        "stale": ("stale", "stale_view"),
-                    }[outcome]
+                    status, feedback = INPUT_RECEIPTS[outcome]
                     self._sync()
             elif t == "wait":
                 # This prototype treats a wait as a passive refresh, without real-time sleep.
@@ -378,7 +417,7 @@ class Episode:
             self.private_metrics["errors"] += 1
         if advance:
             self.tick += 1
-            self.view = self._project(acquire=acquire or (self.full_view and status == "applied"))
+            self.view = self._project(acquire=acquire or (self.full_view and prior_revision != self._epoch))
         receipt = dict(schema_version="0.1", kind="action_result", action_id=a_id, view_id=old_view,
                        status=status, feedback_code=feedback,
                        new_view_id=self.view["view_id"] if advance else None, evidence_refs=[])

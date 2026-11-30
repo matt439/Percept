@@ -62,6 +62,8 @@ Every action has a unique `action_id` and the latest `view_id`.
 | `wait` | Wait at most 2 seconds per action and within the persona's total wait allowance. |
 | `stop` | Report completion, abandonment or confusion, with bounded scalar answers and references to previously observed evidence. This is not the evaluator's verdict. |
 
+The navigation benchmark opts its adapter into Tab, Shift+Tab, Escape, Enter and Space. Traversal and Escape are available from the initial view. Enter and Space become available when a button or disclosure has a sampled visible focus outline in the projected field. The browser worker checks the current capture and the identity of the focused element before native activation. The benchmark samples solid, opaque inset outlines with CSS hit tests. Other focus styles require separate qualification. The pinned DeckLab workflows retain their existing pointer and focused text-entry controls.
+
 A terminal stop remains possible when the action budget is exhausted. Native keyboard behavior may move focus or scroll as it would for a human; the executor must not add corrective focus or scrolling. The following view still goes through the same perception rules.
 
 Refs are random and specific to one view. Every new view rotates refs, including after a no-effect action. Repeated action IDs are rejected. A separate trusted trace may retain a mapping for replay and evidence; it does not reveal stable DOM identities to the agent.
@@ -73,6 +75,10 @@ The persona separates enforced sensor constraints from soft policy. Field masks,
 All numeric values in the example are **uncalibrated engineering presets**. A 14 CSS-pixel threshold is not a visual-acuity measurement. A rectangular aperture is not a diagnosis. Color grouping is not validated representation of any particular person's color vision. Match future profiles to measured task behavior and report uncertainty.
 
 Explicit looks consume the look allowance, including the initial acquisition. Passive click, key, scroll and wait refreshes must not reveal new text chunks or replenish the reading allowance. They may retain already acquired text only where it remains visually eligible, and show coarse cues that something changed. A further charged look is required to acquire new labels, field values or status text. Knowing what the agent typed is not evidence that the UI accepted it.
+
+The constrained reader charges each newly acquired word against that look's region and total allowances. Eligible words acquired earlier can reappear in the same chunk. A three-word reader can see a five-word label after two paid looks if repeated looks may reveal more. The initial constrained view has zero acquired words and zero remaining reading allowance. The illustrative view shows three acquired words after one paid look.
+
+`check_view` checks the constrained public envelope against the number of charged looks. For a transition audit, `check_word_acquisition` takes a trusted history of (content revision, source, word position, word text) receipts, the new charges for each view ref, and the receipts projected under each ref. It checks the region charge, the total debit against the remaining word allowance, and every retained or newly displayed word against its source receipt. Keep these ledgers on the trusted side. The full structured engineering control has a separate projection and can read immediately.
 
 The optional `check_text_acquisition` guard checks new view chunks against a private acquisition ledger, using stable text-source keys and per-run content revisions. Without that ledger, `check_transition` alone cannot detect fresh text smuggled into a schema-valid passive refresh. This guard does not prove visibility, source provenance or geometry. Random visibility decisions must be stable for the same content revision, persona seed and quantized fixation; never reseed from the newly randomized view ID. Otherwise repeated passive refreshes can gradually reveal unavailable text.
 
@@ -107,7 +113,7 @@ The `commander-discovery` browser task implements this inventory experiment. It 
 
 ## Run the validation
 
-Validated with Python 3.12.14 and jsonschema 4.26.0. In an isolated development environment, install the pinned requirement if needed, then run:
+Validated with Python 3.14.2 and jsonschema 4.26.0. In an isolated development environment, install the pinned requirement if needed, then run:
 
 ```bash
 python3 -m pip install -r requirements.txt

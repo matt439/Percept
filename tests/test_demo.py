@@ -37,6 +37,33 @@ class DemoTest(unittest.TestCase):
         self.look(n=4)
         self.assertIn("Mode: trial", self.text())
 
+    def test_changed_scene_on_stale_or_invalid_action_refreshes_full_control(self):
+        for full in (False, True):
+            for invalid in (False, True):
+                with self.subTest(full=full, invalid=invalid):
+                    self.app = Synthetic("far")
+                    self.ep = Episode(self.app, load_persona(BASELINE), full_view=full)
+                    request = {} if invalid else action(self.ep, 1, "wait", duration_ms=0)
+                    self.app.click(200, 320)
+                    receipt = self.ep.apply(request)
+                    self.assertEqual("rejected" if invalid else "stale", receipt["status"])
+                    self.assertEqual(full, "Mode: trial" in self.text())
+                    before = self.text()
+                    self.ep.apply(action(self.ep, 2, "wait", duration_ms=0))
+                    self.assertEqual(before, self.text())
+                    self.assertEqual(0, self.ep.private_metrics["looks"])
+                    if not full:
+                        self.look(n=3)
+                        self.assertIn("Mode: trial", self.text())
+
+    def test_accepted_stop_has_no_following_observation(self):
+        view_id = self.ep.view["view_id"]
+        receipt = self.ep.apply(action(self.ep, 1, "stop", report_status="abandon",
+                                       summary="Finished.", answer_items=[], evidence=[]))
+        self.assertEqual("applied", receipt["status"])
+        self.assertIsNone(receipt["new_view_id"])
+        self.assertEqual(view_id, self.ep.view["view_id"])
+
     def test_scroll_moves_exactly_and_requires_new_paid_look(self):
         calls = []
 

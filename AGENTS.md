@@ -15,6 +15,7 @@ Percept tests whether a layout change affects what a policy discovers when it ha
 | `percept/decklab.py`, `percept/decklab_worker.cjs` | Pinned fixture launcher and trusted browser worker for capture, input and evaluation. |
 | `percept/browser_policy.py` | Browser observation adapter and deterministic policies for Undo and CSV guidance. |
 | `percept/matrix.py` | Fresh-fixture comparisons across layouts and profiles, with input hashes and qualification checks. |
+| `percept/benchmark.py` | Run the local perception and navigation scenes, freeze inputs and export findings and projected steps. |
 | [`contracts/`](contracts/README.md) | JSON Schemas, matched persona presets, illustrative examples and the offline contract validator. |
 | `tests/` | Offline unit tests for the synthetic episode, browser policies and matrix evidence checks. |
 | [`docs/`](docs/README.md) | Plans, design ideas, run instructions and recorded validation evidence. |

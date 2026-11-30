@@ -41,7 +41,7 @@ def evidence_set(view: dict) -> set[tuple[str, str]]:
     return {(view['view_id'], r) for r in refs(view)}
 
 def check_view(view: dict, persona: dict) -> None:
-    """Checks a projection envelope, not whether its content was actually perceived."""
+    """Check the constrained visual envelope. Public chunks alone cannot prove a charge."""
     validate('view', view)
     validate('persona', persona)
     rows = view['observed_regions']
@@ -49,6 +49,11 @@ def check_view(view: dict, persona: dict) -> None:
         raise ContractError('duplicate_ref')
     if view['focus_ref'] is not None and view['focus_ref'] not in refs(view):
         raise ContractError('unobserved_focus')
+    ring_refs = [r['ref'] for r in rows if 'focus_ring' in r['visible_cues']]
+    if ring_refs != ([view['focus_ref']] if view['focus_ref'] is not None else []):
+        raise ContractError('focus_must_match_observed_ring')
+    if not ring_refs and set(view['allowed_key_chords']) & {'Enter', 'Space'}:
+        raise ContractError('activation_requires_observed_focus')
     if not in_viewport(view['fixation_css_px'], view):
         raise ContractError('fixation_outside_viewport')
     sensor = persona['enforced_sensor']
@@ -73,11 +78,20 @@ def check_view(view: dict, persona: dict) -> None:
                 or box['x'] + box['width'] > field_right
                 or box['y'] + box['height'] > field_bottom):
             raise ContractError('region_outside_declared_aperture')
+    reading = sensor['reading']
+    looks_used = persona['run_budget']['max_looks'] - view['budgets']['looks_remaining']
+    actions_used = persona['run_budget']['max_actions'] - view['budgets']['actions_remaining']
+    if not 0 <= looks_used <= actions_used:
+        raise ContractError('look_and_action_budgets_disagree')
+    remaining = view['budgets']['read_words_remaining']
+    if not looks_used and remaining:
+        raise ContractError('reading_budget_before_first_look')
+    region_looks = looks_used if reading['repeated_looks_may_reveal_more'] else min(looks_used, 1)
     word_count = 0
     for row in rows:
         chunks = row['observed_text_chunks'] or []
         count = sum(len(s.split()) for s in chunks)  # Example language: English.
-        if count > sensor['reading']['max_words_per_region']:
+        if count > region_looks * reading['max_words_per_region']:
             raise ContractError('region_read_budget_exceeded')
         if chunks and row['reading_availability'] in ('unavailable', 'not_text'):
             raise ContractError('unavailable_text_exposed')
@@ -90,10 +104,11 @@ def check_view(view: dict, persona: dict) -> None:
         b = row['bounds_css_px']
         if b['width'] <= 0 or b['height'] <= 0 or b['x'] < 0 or b['y'] < 0 or b['x'] + b['width'] > view['viewport_css_px']['width'] or b['y'] + b['height'] > view['viewport_css_px']['height']:
             raise ContractError('observed_region_outside_viewport')
-    if word_count + view['budgets']['read_words_remaining'] > sensor['reading']['max_words_per_look']:
+    # Prior acquisitions can be eligible again. Only newly acquired words consume
+    # the current look's allowance. This is an upper bound on visible words over
+    # the episode, exact for one look. The private word ledger checks each charge.
+    if word_count + remaining > looks_used * reading['max_words_per_look']:
         raise ContractError('read_budget_double_counted')
-    if word_count > sensor['reading']['max_words_per_look']:
-        raise ContractError('view_read_budget_exceeded')
     for key, maximum in [('actions_remaining', persona['run_budget']['max_actions']), ('looks_remaining', persona['run_budget']['max_looks']), ('memory_items_remaining', persona['memory']['max_items'])]:
         if view['budgets'][key] > maximum:
             raise ContractError('budget_above_persona_limit')
@@ -209,6 +224,44 @@ def check_text_acquisition(action: dict, result: dict, next_view: dict, prior_ac
                     raise ContractError('new_text_without_charged_look')
 
 
+def check_word_acquisition(action, result, next_view, persona, *, prior_acquired, charged_by_ref, projected_by_ref):
+    """Audit a constrained transition with trusted per-word receipts (revision, source, index, text).
+
+    charged_by_ref includes words charged but suppressed by public representation
+    limits. projected_by_ref lists word receipts in public order. Neither mapping
+    nor the returned acquisition history belongs in a policy observation.
+    """
+    check_view(next_view, persona)
+    if (result['new_view_id'] != next_view['view_id'] or result['action_id'] != action['action_id']
+            or result['view_id'] != action['view_id']):
+        raise ContractError('acquisition_transition_mismatch')
+    if (set(charged_by_ref) | set(projected_by_ref)) - refs(next_view):
+        raise ContractError('word_receipt_outside_current_view')
+    reading = persona['enforced_sensor']['reading']
+    fresh = set()
+    charged_look = action['type'] == 'look' and result['status'] in ('applied', 'no_effect')
+    for region in next_view['observed_regions']:
+        ref = region['ref']
+        charged = charged_by_ref.get(ref, ())
+        if len(charged) > reading['max_words_per_region']:
+            raise ContractError('per_look_region_charge_exceeded')
+        if charged and not charged_look:
+            raise ContractError('charge_without_look')
+        for word in charged:
+            if word in prior_acquired or word in fresh:
+                raise ContractError('word_charged_twice')
+            fresh.add(word)
+        words = projected_by_ref.get(ref, ())
+        chunks = region['observed_text_chunks'] or []
+        if [word[-1] for word in words] != [w for chunk in chunks for w in chunk.split()]:
+            raise ContractError('projected_words_without_matching_receipt')
+        if any(word not in prior_acquired and word not in charged for word in words):
+            raise ContractError('projected_word_without_acquisition')
+    if charged_look and len(fresh) + next_view['budgets']['read_words_remaining'] != reading['max_words_per_look']:
+        raise ContractError('look_charge_and_remaining_budget_disagree')
+    return prior_acquired | fresh
+
+
 def self_test() -> int:
     count = 0
     def ok(label, f):
@@ -273,6 +326,17 @@ def self_test() -> int:
     ok('observed focused text field',lambda:check_action(typed,v,p))
     bad=copy.deepcopy(v);bad['focus_ref']=None
     rejects('unfocused text entry',lambda:check_action(typed,bad,p))
+    key={**base,'type':'key','chord':'Tab'}
+    unfocused=copy.deepcopy(v)
+    unfocused['focus_ref']=None
+    unfocused['observed_regions'][0]['visible_cues']=[]
+    unfocused['allowed_key_chords']=['Tab','Shift+Tab','Escape']
+    ok('traversal without an observed focus ring',lambda:check_action(key,unfocused,p))
+    rejects('hidden activation cannot be advertised',lambda:check_view(
+        dict(unfocused,allowed_key_chords=['Tab','Enter']),p))
+    rejects('focus ref requires a matching visible ring',lambda:check_view(
+        dict(unfocused,focus_ref=unfocused['observed_regions'][0]['ref']),p))
+    rejects('key must be offered in this view',lambda:check_action(dict(key,chord='Delete'),v,p))
     look={**base,'type':'look','point_css_px':{'x':300,'y':120},'dwell_ms':200}
     ok('look may inspect a new viewport region',lambda:check_action(look,v,p))
     bad=copy.deepcopy(v);bad['budgets']['looks_remaining']=0
@@ -290,6 +354,17 @@ def self_test() -> int:
     rejects('text exposed from unreadable region',lambda:check_view(bad,p))
     bad=copy.deepcopy(v);bad['observed_regions'][1]['observed_text_chunks']=['This exposes many more than three words']
     rejects('reading limit',lambda:check_view(bad,p))
+    bad=copy.deepcopy(v);bad['budgets'].update(looks_remaining=20,read_words_remaining=0)
+    rejects('initial constrained view cannot contain words',lambda:check_view(bad,p))
+    bad=copy.deepcopy(v);bad['budgets']['read_words_remaining']=6
+    rejects('new words and remaining allowance exceed a single look',lambda:check_view(bad,p))
+    cumulative=example('view-next')
+    cumulative['observed_regions'][1]['observed_text_chunks']=['Use this visible control']
+    cumulative['budgets'].update(actions_remaining=38,looks_remaining=18,read_words_remaining=6)
+    ok('two paid looks can expose a cumulative chunk',lambda:check_view(cumulative,p))
+    fixed_prefix=copy.deepcopy(p)
+    fixed_prefix['enforced_sensor']['reading']['repeated_looks_may_reveal_more']=False
+    rejects('fixed-prefix reader cannot accumulate a longer region',lambda:check_view(cumulative,fixed_prefix))
     next_v, result=example('view-next'),example('action-result')
     ok('valid public transition',lambda:check_transition(a,result,v,next_v,p))
     bad=copy.deepcopy(next_v);bad['budgets']['actions_remaining']=40
@@ -314,6 +389,26 @@ def self_test() -> int:
     rejects('passive refresh cannot acquire new text',lambda:check_text_acquisition(a,result,new_view,prior_acquired,new_projection))
     ok('charged look permits new acquisition receipts',lambda:check_text_acquisition(look,result,new_view,prior_acquired,new_projection))
     rejects('projection text must match private receipt',lambda:check_text_acquisition(a,result,new_view,prior_acquired,private_projection))
+    # This second look retains the first three words and charges two newly seen
+    # words. The overcharge control still fits the public two-look envelope.
+    ok('second paid look preserves earlier words',lambda:check_transition(look,result,v,cumulative,p))
+    first_ref, second_ref = [r['ref'] for r in cumulative['observed_regions']]
+    name = (0,0,0,'Name')
+    words = [(0,1,i,w) for i,w in enumerate('Use this visible control'.split())]
+    projection = {first_ref:[name], second_ref:words}
+    def audit(action=look, prior=frozenset((name, *words[:2])), charged=None, projected=None, view=cumulative):
+        check_word_acquisition(action, result, view, p, prior_acquired=prior,
+                               charged_by_ref={second_ref:words[2:]} if charged is None else charged,
+                               projected_by_ref=projection if projected is None else projected)
+    ok('receipt ledger charges only the newly acquired words',audit)
+    rejects('four new words cannot be charged to a three-word region', lambda:audit(
+        prior={name}, charged={second_ref:words}))
+    rejects('retained positions cannot be charged twice',lambda:audit(charged={second_ref:words[1:]}))
+    rejects('same word at a different source position needs a charge',lambda:audit(
+        projected={**projection,first_ref:[(0,1,99,'Name')]}))
+    rejects('passive transition cannot admit an acquisition charge',lambda:audit(action=a))
+    rejects('word charges must account for remaining look allowance',lambda:audit(view=dict(
+        cumulative,budgets=dict(cumulative['budgets'],read_words_remaining=7))))
     stop=example('action-stop')
     ok('bounded stop report',lambda:check_action(stop,v,p))
     bad=copy.deepcopy(stop);bad['evidence']=[{'view_id':'view-xxxxxxxx','ref':'ref-xxxxxxxx'}]

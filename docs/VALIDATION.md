@@ -28,7 +28,7 @@ For an independent trial use a new output directory and `--policy reference` or 
 - The browser qualifier verifies **98 open slots** from measured DOM word ranges and clicks each control by its actual CSS coordinate. It checks that temporary application and Undo restore the original editor title and card lists, and that no persistent write is requested.
 - The policy gets the projected visual observations only and asks the broker to perform bounded point clicks. Its completion claim is checked separately against editor state and the task answer. The full-structured condition relaxes the field but still has schema and projection caps.
 - A successful process exit confirms isolation, evidence, and clean disposal; it does not imply the policy passed. Read the separate `policy.evaluation` and `policy.metrics` in `percept-qualification/summary.json`. `policy-trace.json` contains the projected views, actions and receipts. Raw preview/apply/restore captures are separate private evidence and should not be given to a policy.
-- Within the open dialog or main editor, the extractor checks viewport bounds and hit-tests each word at its centre. When a word crosses a possible horizontal overflow boundary, it also tests the affected end on the same midline. Glyph visibility, complex backgrounds and assistive-technology output remain unmeasured. The viewport shape and reading limits are engineering settings.
+- Within the open dialog or main editor, the extractor checks viewport bounds and hit-tests each word at its centre. It also tests the affected end at a possible horizontal overflow boundary and checks both midline ends for an intercepting sticky or fixed element. Glyph visibility, complex backgrounds and assistive-technology output remain unmeasured. The viewport shape and reading limits are engineering settings.
 
 ## Paired browser layout experiment
 
@@ -271,6 +271,55 @@ python -m percept.report @matrices --replay-viewer "$evidence\undo-replay.html" 
 Open `undo-replay.html` locally to compare the views, actions and receipts around verified Apply. The replay includes projected data and separately marked evaluator milestones. It works as a standalone file. Keep the brief and viewer alongside one another when moving both, so the relative step links continue to resolve. The JSON bundle can also regenerate the viewer from another checkout. Use `--findings <path>` with `render` to preload exported findings.
 
 In the default foveated coverage pair, use **First Undo observation** to inspect native Undo at step 17 alongside the row placement at the same point after Apply. The last step in the row placement shows budget exhaustion with the target unread. For the saved model pair, Apply is unknown and the viewer aligns the runs from the episode start. Its last step shows a rejected look after the budget had run out. Enter a note at any paired step and use **Export findings** to save the step links. **Import findings** restores them in a copy of the same viewer.
+
+## Perception and navigation benchmark
+
+From the repository root, run the benchmark against the Playwright version in the pinned DeckLab lockfile. Use a new output directory. Pass `--browser <executable>` to select a local Chromium installation. The scenes run offline in disposable contexts using HTML and synthetic state supplied by Percept.
+
+```powershell
+python -m percept.benchmark --decklab C:\Projects\DeckLab --output artifacts\perception-navigation
+```
+
+Open `index.html` in the output directory. The first table compares original, changed and restored outcomes. Follow a fixture link and a cited step to inspect the actual projected view and receipt. Previous and next step links stay inside the HTML file when it moves. Each component also writes its policy-facing steps in `projected-traces.json`, its checks and independent evaluations in `summary.json`, and separate trusted browser measurements.
+
+The runner writes `frozen-inputs.json` before the first scene, including source and preset hashes, the browser dependency pin, and the predicted result for the held-back strip position. It checks those hashes after running the development cases and again after the held-back comparison. `--development-only` runs the controls without opening the held-back scene. The complete command returns a nonzero exit code for failed qualification, inconsistent policy evidence or changed inputs. A measured policy failure, such as a verified inability to recover, can be an expected benchmark result.
+
+### Qualified comparisons on 30 November 2026
+
+All six components qualified in `artifacts/percept-benchmark-20261130` with Chrome 158.0.8127.37, Playwright 1.65.0, Node v24.14.0 and Python 3.14.2. The first run's frozen manifest had SHA-256 `46b725be8d299b35ee39f364264d14c10320b4478ca78300cda9bca334b29d5f`. The reference, narrow and full controls used the same policy across each layout comparison. A full control can read immediately within its projection limits.
+
+| Planted change | What changed in the episode | What reversal established |
+| --- | --- | --- |
+| Clip the end of `slots` at 125% text | The reference and full policies lost the evidence to answer 98. The narrow policy lost the word too, but its original aperture already prevented a supported answer. | All three original projections, actions, receipts and evaluations returned. |
+| Move a sticky strip over the middle of Undo | It covered 58.3% of the button and all of `change` in `Undo change`. All three policies read `Undo` but had no permitted button to click. An independent click at (200, 300) actually hit the strip. | Removing the strip restored the original traces and verified recovery for all three. |
+| Put a detour in the disclosure's Tab order | Reference keyboard recovery took three forward Tabs and five looks, up from two Tabs and four looks. The full keyboard control took the extra Tab and used zero looks. Both pointer traces matched their originals. | All 12 navigation policy episodes restored the edit and closed the dialog. The four restored-layout traces matched their originals exactly. |
+| Shift the strip away from the click point (held back) | It covered 22.2% of the button and 9.0% of the word `change`. The reference and full policies lost that word but recovered. The narrow policy missed the visual change because it already read only `Undo`. The independent center click reached the button. | Removing the offset strip reproduced the three original traces and evaluations. |
+
+The independent keyboard probe used forward and backward Tab, Space, Enter and Escape. Scrolling the disclosure hid the active Review control and the broker rejected Enter before browser dispatch. Scrolling back exposed the focus outline. Escape closed the native dialog and returned focus to Review. Browser events recorded the actual key and modifier. Constrained policies needed a paid look to read newly focused text.
+
+**Rendering and acquisition.** A seven-word label occupied one line at a 660 CSS-pixel viewport, wrapped to two at 330, and returned to one when restored. At 16 CSS px, the reference policy read all five words of `We can see it now` on its first look. The short-reading profile read three words then five across two looks. The narrow profile acquired only `can see it` and the 18-pixel threshold suppressed the label. Across ten trials, visually identical Apply buttons produced the same observations through the requested click. Only the working button changed Ready to Saved. Full structured saw the changed status on refresh, while each constrained profile needed its next paid look. The evaluator checked the final state and the observed word supporting the answer.
+
+**Search and interruption.** The thirty search episodes held the budget at ten looks and 24 actions. From the center, coverage recovered only with Undo beside Apply and top-to-bottom recovered only with upper Undo. The cue-following policy recovered both, reading Undo after two and four looks respectively. The report links the upper-layout step where an unproductive cue led it back to the sweep. Alternate wording reproduced these outcomes. Moving the starting fixation to the upper corner caused all six episodes to end before Apply. Interrupting after one paid look preserved the baseline recovery pattern. Interrupting after two removed the top-to-bottom policy's upper-layout recovery. Across the 15 matched pairs, the first-read difference remains unset wherever either policy missed Undo.
+
+**Repeat and replay.** A second complete run in `artifacts/percept-benchmark-20261130-repeat` reproduced all 93 projected trial and probe traces, all six component summaries and the standalone HTML byte for byte. Both manifests matched all 29 current input hashes. A browser check opened a moved copy of the report by itself, checked all 1,582 internal links, and stepped backward and forward from the held-back reference finding. Its only request was for the local HTML file.
+
+### Pinned DeckLab regressions
+
+The enlarged Marwyn coverage matrix, native CSV matrix and Commander full/reference runs used fresh disposable fixtures under `artifacts/navigation-decklab-20261130-02`. All 11 qualified at the [pinned DeckLab revision](#pinned-decklab-browser-qualification). Each closed its browser and removed its temporary data with zero screenshots and persistent writes. The independent policy evaluator verified eight task completions. The three misses matched their earlier qualified runs.
+
+| Workflow | Full structured | Reference | Narrow |
+| --- | --- | --- | --- |
+| Marwyn at 125%, native / row Undo | Both recovered with 0 looks | Native recovered in 20. Row exhausted 40 after Apply | Both exhausted 40 before Apply |
+| CSV guidance | Verified in 0 looks | Verified in 21 | Verified in 35 |
+| Commander discovery | Verified in 0 looks | Verified in 27 | Outside this regression run |
+
+All three Marwyn pairs matched starting conditions and qualified the placement after Apply with independent controls. The paired first-read differences were zero for full structured and unset for reference and narrow. The CSV and Marwyn matrices retained stable input hashes. Commander retained observed-focus typing in both profiles. The opted-in keyboard benchmark supplied the new key chords. These DeckLab runs offered none.
+
+### Measurement limits
+
+The sticky-cover fixture uses an opaque, pointer-intercepting rectangle. The production extractor samples a word at its midline center and checks its ends for an intercepting sticky or fixed element. The independent fixture measures rectangle intersections and records the recipient of a real pointer event. Unsampled slivers, transparent overlays, overlays that pass pointer input through, complex paint order and individual glyph visibility remain unqualified. The keyboard fixture uses a painted solid inset outline whose sampled points must reach the projection before the policy can activate the focused control. Other focus styles require their own controls.
+
+The task wording comparison uses two prompts recognized by the deterministic policy's small declared vocabulary. The interruption is a temporary modal presented after a specified paid look. The settings and results describe these policies on this browser. Participant evidence remains [deferred](#deferred-human-validation-pilot).
 
 ## Deferred human validation pilot
 

@@ -1,5 +1,5 @@
-Validation date: 27 November 2026
-Python 3.12.14; jsonschema 4.26.0
+Validation date: 30 November 2026
+Python 3.14.2; jsonschema 4.26.0
 Contract validation only; no browser, agent trial or human study executed.
 
 PASS schema capture
@@ -44,6 +44,10 @@ PASS observed region without permission
 PASS reference and point must agree
 PASS observed focused text field
 PASS unfocused text entry
+PASS traversal without an observed focus ring
+PASS hidden activation cannot be advertised
+PASS focus ref requires a matching visible ring
+PASS key must be offered in this view
 PASS look may inspect a new viewport region
 PASS exhausted look budget
 PASS scroll at observed region
@@ -53,6 +57,10 @@ PASS replayed action id
 PASS duplicate view refs
 PASS text exposed from unreadable region
 PASS reading limit
+PASS initial constrained view cannot contain words
+PASS new words and remaining allowance exceed a single look
+PASS two paid looks can expose a cumulative chunk
+PASS fixed-prefix reader cannot accumulate a longer region
 PASS valid public transition
 PASS transition budget increase
 PASS action result correlation
@@ -65,10 +73,17 @@ PASS passive refresh retains only acquired text
 PASS passive refresh cannot acquire new text
 PASS charged look permits new acquisition receipts
 PASS projection text must match private receipt
+PASS second paid look preserves earlier words
+PASS receipt ledger charges only the newly acquired words
+PASS four new words cannot be charged to a three-word region
+PASS retained positions cannot be charged twice
+PASS same word at a different source position needs a charge
+PASS passive transition cannot admit an acquisition charge
+PASS word charges must account for remaining look allowance
 PASS bounded stop report
 PASS fabricated report evidence
 PASS evicted evidence cannot be cited from trace
 PASS retained evidence validated against receipt
 PASS memory cannot invent past receipt
 
-68 checks passed. Contract validation only; no browser, persona trial or human study ran.
+83 checks passed. Contract validation only; no browser, persona trial or human study ran.

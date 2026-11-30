@@ -92,8 +92,8 @@
     "Control+A"
   ],
   "budgets": {
-    "actions_remaining": 40,
-    "looks_remaining": 20,
+    "actions_remaining": 39,
+    "looks_remaining": 19,
     "read_words_remaining": 5,
     "memory_items_remaining": 5
   }

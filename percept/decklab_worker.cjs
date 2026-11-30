@@ -10,9 +10,9 @@ const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
 const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
 const ENLARGED_TEXT_SCALE = 1.25;
 
-async function snapshot(page, {entry = false, retainFocus = false} = {}) {
+async function snapshot(page, {entry = false, keyboard = false, retainFocus = false} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
-  const sample = ({entry, retainFocus, fieldSelector}) => {
+  const sample = ({entry, keyboard, retainFocus, fieldSelector}) => {
     const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
     const tree = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const text = [];
@@ -33,6 +33,18 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
       }
       clipCache.set(el, bounds);
       return bounds;
+    }
+    // A pointer-intercepting sticky/fixed overlay can enter at the end of a word
+    // without reaching its centre. An adjacent inline element or the text's own
+    // ancestor can also receive an edge hit; those aren't evidence of an overlay.
+    function floatingCover(el, x, y) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || el.contains(hit) || hit.contains(el)) return false;
+      for (let node = hit; node && !node.contains(el); node = node.parentElement) {
+        const position = getComputedStyle(node).position;
+        if (position === 'sticky' || position === 'fixed') return true;
+      }
+      return false;
     }
     let textNode = 0;
     for (let n; (n = tree.nextNode());) {
@@ -65,19 +77,53 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
         const midline = r.y + r.height / 2;
         const hit = x => el.contains(document.elementFromPoint(x, midline));
         if (!hit(r.x + r.width / 2) || (r.left + inset < clip.left && !hit(r.left + inset))
-            || (r.right - inset > clip.right && !hit(r.right - inset))) { flush(); continue; }
+            || (r.right - inset > clip.right && !hit(r.right - inset))
+            || floatingCover(el, r.left + inset, midline)
+            || floatingCover(el, r.right - inset, midline)) { flush(); continue; }
         if (segment.length && Math.abs(segment.at(-1).box.y - r.y) > 4) flush();
         segment.push({text:word[0], box:rect(r), source_index:sourceIndex});
       }
       flush();
     }
+    // The keyboard fixture uses an opaque solid inset outline on focus-visible.
+    // Retain hit-tested samples of that outline so projection can clip the cue to
+    // the current aperture. Other focus styles need their own measurement.
+    function outlinePoints(el, r) {
+      if (el !== document.activeElement || !el.matches(':focus-visible')
+          || !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) return [];
+      const style = getComputedStyle(el);
+      const width = parseFloat(style.outlineWidth);
+      const inset = -parseFloat(style.outlineOffset) - width / 2;
+      if (style.outlineStyle !== 'solid' || width <= 0 || inset <= 0
+          || 2 * inset >= Math.min(r.width, r.height)
+          || !/^rgb\([\d., %]+\)$/.test(style.outlineColor)) return [];
+      const points = [];
+      for (const fraction of [0.25, 0.5, 0.75]) {
+        const x = r.left + fraction * r.width, y = r.top + fraction * r.height;
+        points.push({x, y:r.top + inset}, {x, y:r.bottom - inset},
+          {x:r.left + inset, y}, {x:r.right - inset, y});
+      }
+      return points.filter(({x,y}) => el.contains(document.elementFromPoint(x,y)));
+    }
+    let focus = null;
     const controls = [...document.querySelectorAll('button, summary')].filter(b => {
-      if (document.querySelector('dialog[open]') && !root.contains(b)) return false;
+      if ((keyboard || document.querySelector('dialog[open]')) && !root.contains(b)) return false;
       const r = b.getBoundingClientRect();
       if (!inside(r)) return false;
       return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-    }).map(b => ({bounds:rect(b.getBoundingClientRect()), label:b.innerText.trim(), disabled:!!b.disabled}));
-    let focus = null;
+    }).map(b => {
+      const bounds = b.getBoundingClientRect();
+      const control = {bounds:rect(bounds), label:b.innerText.trim(), disabled:!!b.disabled};
+      if (keyboard && !control.disabled) {
+        const points = outlinePoints(b, bounds);
+        if (points.length) {
+          control.focused = true;
+          control.focus_points = points;
+          focus = b;
+        }
+      }
+      return control;
+    });
     const field = entry && root.querySelector(fieldSelector);
     if (field) {
       const bounds = field.getBoundingClientRect();
@@ -113,7 +159,7 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
       scope:root.tagName === 'DIALOG' ? 'open dialog' : 'main', text, controls};
     return retainFocus ? {scene, focus} : scene;
   };
-  const options = {entry, retainFocus, fieldSelector:SEARCH_FIELD};
+  const options = {entry, keyboard, retainFocus, fieldSelector:SEARCH_FIELD};
   if (!retainFocus) return page.evaluate(sample, options);
   const observed = await page.evaluateHandle(sample, options);
   let sceneHandle;
@@ -127,6 +173,57 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
   } finally {
     await sceneHandle?.dispose();
     await observed.dispose();
+  }
+}
+
+// The saved handle belongs to the capture that produced the projected focus.
+// Playwright's page keyboard dispatch preserves native traversal and scrolling.
+// Never focus a locator (which would silently move focus to a stale target).
+async function pressKey(page, chord, field, scene) {
+  if (!['Tab', 'Shift+Tab', 'Escape', 'Enter', 'Space'].includes(chord)) return false;
+  const fresh = await snapshot(page, {keyboard:true, retainFocus:true});
+  let guard;
+  try {
+    if (JSON.stringify(fresh.scene) !== JSON.stringify(scene)) return false;
+    if (chord === 'Enter' || chord === 'Space') {
+      if (!field || !fresh.field || !await field.evaluate((saved, current) => saved === current, fresh.field)) {
+        return false;
+      }
+      // A focus change between preflight and native keydown (or Space keyup)
+      // must not activate a different control. Keep this guard in the fixture
+      // for this key only. Enter may legitimately move focus on keydown.
+      guard = await field.evaluateHandle((target, code) => {
+        let stale = false;
+        function check(event) {
+          if (event.code !== code || (event.type === 'keyup' && code === 'Enter')) return;
+          if (document.activeElement !== target || event.target !== target || !target.matches(':focus-visible')) {
+            stale = true;
+          }
+          if (stale) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }
+        window.addEventListener('keydown', check, true);
+        window.addEventListener('keyup', check, true);
+        return {
+          accepted:() => !stale,
+          dispose:() => {
+            window.removeEventListener('keydown', check, true);
+            window.removeEventListener('keyup', check, true);
+          },
+        };
+      }, chord);
+    }
+    await page.keyboard.press(chord);
+    return !guard || await guard.evaluate(g => g.accepted());
+  } finally {
+    try {
+      if (guard) await guard.evaluate(g => g.dispose());
+    } finally {
+      await guard?.dispose();
+      await fresh.field?.dispose();
+    }
   }
 }
 
@@ -813,5 +910,5 @@ async function qualify(review) {
   }
 }
 
-module.exports = {snapshot};
+module.exports = {snapshot, pressKey};
 if (require.main === module) require('./common.js').run('percept-qualification', qualify);

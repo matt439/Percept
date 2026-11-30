@@ -22,13 +22,13 @@ PRIVATE_NODE = 882311
 
 
 class ReadingEvidenceTest(unittest.TestCase):
-    def start(self, rows, *, controls=(), memory_items=8):
+    def start(self, rows, *, controls=(), memory_items=8, full=False):
         scene = dict(width=393, height=600, text=rows, controls=controls)
         with patch("percept.browser_policy.exchange", return_value=scene):
             self.browser = LiveBrowser("undo")
         persona = load_persona(BASELINE)
         persona["memory"]["max_items"] = memory_items
-        self.ep = Episode(self.browser, persona)
+        self.ep = Episode(self.browser, persona, full_view=full)
         self.step = 0
 
     def perform(self, kind, **fields):
@@ -103,6 +103,27 @@ class ReadingEvidenceTest(unittest.TestCase):
         self.look(112)
         self.assertEqual("applied", self.stop([self.citation("98 open slots")])["status"])
         self.assertFalse(self.supported())
+
+    def test_compact_control_projection_preserves_missing_words_wraps_and_visual_spacing(self):
+        bounds = dict(x=58, y=285, width=110, height=58)
+        control = dict(bounds=bounds, disabled=False)
+        first = row(PRIVATE_NODE, [("Undo", 0, 66, 30)])
+        cases = [
+            # A covered middle word is absent from capture. The assembled
+            # control must not imply that its two surviving words were adjacent.
+            (row(PRIVATE_NODE, [("change", 2, 103, 45)]), ["Undo", "change"]),
+            (row(PRIVATE_NODE, [("change", 1, 66, 45)], y=323), ["Undo", "change"]),
+            (row(PRIVATE_NODE + 1, [("change", 0, 120, 45)]), ["Undo", "change"]),
+            (row(PRIVATE_NODE + 1, [("change", 0, 103, 45)]), ["Undo change"]),
+        ]
+        for full in (False, True):
+            for suffix, expected in cases:
+                with self.subTest(full=full, suffix=suffix):
+                    self.start([first, suffix], controls=[control], full=full)
+                    if not full:
+                        self.assertFalse(any(r["observed_text_chunks"] for r in self.ep.view["observed_regions"]))
+                        self.assertEqual("applied", self.look(112)["status"])
+                    self.citation(*expected)
 
     def test_same_node_and_indexes_from_different_revisions_do_not_match(self):
         self.start([row(PRIVATE_NODE, COUNT + [SLOTS])])

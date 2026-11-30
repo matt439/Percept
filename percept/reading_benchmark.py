@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from .benchmark_io import playwright_dependency
 from .browser_policy import DraftPolicy, LiveBrowser
 from .core import Box, Episode, ROOT, supports_phrase
 from .decklab import PIN
@@ -249,13 +250,7 @@ def challenge_evaluator(capture, trace):
 
 
 def capture_scenes(decklab, browser):
-    module = decklab.resolve() / "decklab" / "ui_review" / "node_modules" / "playwright-core"
-    lock = subprocess.check_output(["git", "-C", str(decklab), "show",
-                                    f"{PIN}:decklab/ui_review/package-lock.json"], text=True)
-    expected = json.loads(lock)["packages"]["node_modules/playwright-core"]["version"]
-    version = json.loads((module / "package.json").read_text(encoding="utf-8"))["version"]
-    if version != expected:
-        raise ValueError(f"Local playwright-core {version} differs from pinned {expected}")
+    module, version = playwright_dependency(decklab)
     args = ["node", str(ROOT / "percept" / "reading_scene.cjs"), str(module)]
     if browser:
         args.append(str(browser.resolve(strict=True)))
@@ -263,16 +258,47 @@ def capture_scenes(decklab, browser):
     return dict(**data, playwright_core=version, dependency_pin=PIN)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--decklab", required=True, type=Path, help="read-only source of pinned Playwright dependency")
-    parser.add_argument("--output", required=True, type=Path, help="new directory for captures, projections and verdicts")
-    parser.add_argument("--browser", type=Path, help="optional Chromium executable (default: installed Chrome)")
-    args = parser.parse_args()
-    out = args.output.resolve()
-    if args.decklab.resolve() in (out, *out.parents) or out.exists():
-        parser.error("Choose a new evidence directory outside the DeckLab checkout")
-    captured = capture_scenes(args.decklab, args.browser)
+def clipping_findings(comparison, traces):
+    findings = []
+    for variant, trials in comparison["trials"].items():
+        for mode, result in trials.items():
+            evidence = result["evaluation"]
+            chunks = list(dict.fromkeys(chunk for view in result["observed_chunks"] for chunk in view))
+            answer = evidence["answer"]
+            outcome = "No answer" if answer is None else f"Answer {answer} ({evidence['answer_verdict']})"
+            findings.append(dict(condition=f"{variant} · {mode}", outcome=outcome,
+                                 explanation=f"{result['looks']} charged looks. The policy read "
+                                             + (", ".join(repr(c) for c in chunks) or "no text") + ".",
+                                 trace=["clipping_comparison", variant, mode],
+                                 step=len(traces[variant][mode])))
+    return findings
+
+
+def clipping_outcomes(comparison):
+    rows = []
+    for mode, reversed_ok in comparison["reversal"].items():
+        trials = [comparison["trials"].get(v, {}).get(mode) for v in CLIPPING_VARIANTS]
+        if not all(trials):
+            continue
+        outcomes, acquired = [], []
+        for trial_result in trials:
+            evidence = trial_result["evaluation"]
+            outcomes.append(f"Answer {evidence['answer']} ({evidence['answer_verdict']})"
+                            if evidence["answer"] is not None else "Unanswered")
+            acquired.append(any("slots" in chunk.split() for view in trial_result["observed_chunks"]
+                                for chunk in view))
+        effect = "No change in the answer"
+        if acquired[0] and not acquired[1]:
+            effect = ("Clipping removed the word and the verified answer" if outcomes[0] != outcomes[1]
+                      else "Clipping hid the word. The intact aperture already prevented a supported answer")
+        rows.append(dict(condition=f"Clipped status · {mode}", original=outcomes[0], changed=outcomes[1],
+                         restored=outcomes[2], effect=effect,
+                         reversal="Original trace and evaluation reproduced" if reversed_ok else "Reversal differed"))
+    return rows
+
+
+def run_benchmark(decklab, browser, out):
+    captured = capture_scenes(decklab, browser)
     scenes, trials, traces = {}, {}, {}
     for name in ("phrase", "separate-labels"):
         record = captured["scenes"][name]
@@ -292,14 +318,30 @@ def main():
                                     traces["separate-labels"]["count-first"])
     report = dict(browser_version=captured["browser_version"], playwright_core=captured["playwright_core"],
                   profile=BASELINE, seed=0, scene_qualification=qualified, measured=scenes,
-                  policy_checks_passed=passed, trials=trials, false_claim_control=challenge,
-                  clipping_comparison=comparison)
+                  policy_checks_passed=passed and challenge["passed"], trials=trials, false_claim_control=challenge,
+                  clipping_comparison=comparison, findings=clipping_findings(comparison, traces["clipping_comparison"]),
+                  comparisons=clipping_outcomes(comparison))
     out.mkdir(parents=True, exist_ok=False)
     for filename, value in (("captures.json", captured), ("projected-traces.json", traces), ("summary.json", report)):
         (out / filename).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--decklab", required=True, type=Path, help="read-only source of pinned Playwright dependency")
+    parser.add_argument("--output", required=True, type=Path, help="new directory for captures, projections and verdicts")
+    parser.add_argument("--browser", type=Path, help="optional Chromium executable (default: installed Chrome)")
+    args = parser.parse_args()
+    out = args.output.resolve()
+    if args.decklab.resolve() in (out, *out.parents) or out.exists():
+        parser.error("Choose a new evidence directory outside the DeckLab checkout")
+    report = run_benchmark(args.decklab, args.browser, out)
+    qualified, passed = report["scene_qualification"], report["policy_checks_passed"]
+    challenge = report["false_claim_control"]
     print(f"Scenes qualified: {qualified}. Policy checks passed: {passed}. "
           f"False claim rejected by evaluator: {challenge['passed']}. {out / 'summary.json'}")
-    return 0 if qualified and passed and challenge["passed"] else 1
+    return 0 if qualified and passed else 1
 
 
 if __name__ == "__main__":

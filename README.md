@@ -27,7 +27,17 @@ The [125% status-reading benchmark](docs/VALIDATION.md#enlarged-status-reading-b
 
 In the [clipped-qualifier benchmark](docs/VALIDATION.md#clipped-status-qualifier-at-125-text), clipping the end of `slots` removed the evidence for answering 98. Restoring the word restored the reference and full structured answers. The narrow profile could read `slots` again, but its aperture still prevented it from reading `open slots` together.
 
-## Project docs
+## Run the browser benchmark
+
+Run the perception and navigation benchmark with a local DeckLab checkout that has the pinned Playwright dependency. The command opens disposable offline browser scenes and writes a standalone report. Choose a new output directory for each run.
+
+```powershell
+python -m percept.benchmark --decklab C:\Projects\DeckLab --output artifacts\perception-navigation
+```
+
+Open `artifacts/perception-navigation/index.html` to compare the original, changed and restored layouts. Each finding links to its projected observation, action and receipt. The [benchmark results](docs/VALIDATION.md#perception-and-navigation-benchmark) cover clipping, sticky covers, keyboard focus, viewport reflow, reading limits and interrupted search.
+
+## Documentation
 
 - [Documentation](docs/README.md) links the original plan, design contracts and exploratory ideas.
 - [TODO.md](TODO.md#now) tracks open work.

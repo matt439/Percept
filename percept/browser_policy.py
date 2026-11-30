@@ -44,7 +44,7 @@ class LiveBrowser:
         self.viewport = Box(0, 0, self.scene["width"], self.scene["height"])
 
     def capture(self):
-        controls = [(r, Box(**r["bounds"]), []) for r in self.scene["controls"] if not r["disabled"]]
+        controls = [(r, Box(**r["bounds"]), [], set()) for r in self.scene["controls"] if not r["disabled"]]
         regions = []
         # The raw capture's text and styles are private. Reconstruct text only from admitted
         # measured word boxes, never from controls' private composed labels or AX.
@@ -55,9 +55,13 @@ class LiveBrowser:
             sources = tuple((row["source_node"], w["source_index"])
                             if "source_node" in row and "source_index" in w else None
                             for w in row["words"])
-            match = next((pending for _, box, pending in controls if all(box.fits(b) for _, b in words)), None)
+            match = next(((pending, starts) for _, box, pending, starts in controls
+                          if all(box.fits(b) for _, b in words)), None)
             if match is not None:
-                match.extend((w, b, row["font_css_px"], source) for (w, b), source in zip(words, sources))
+                pending, starts = match
+                if pending:
+                    starts.add(len(pending))
+                pending.extend((w, b, row["font_css_px"], source) for (w, b), source in zip(words, sources))
             else:
                 regions.append(Region(f"row-{len(regions)}", union([b for _, b in words]),
                                       tuple(words), font_css_px=row["font_css_px"], contrast=None,
@@ -67,8 +71,10 @@ class LiveBrowser:
                    button=not control.get("text_entry", False),
                    font_css_px=min((f for _, _, f, _ in words), default=16), contrast=None,
                    text_entry=control.get("text_entry", False), focused=control.get("focused", False),
-                   word_sources=tuple(source for _, _, _, source in words))
-            for i, (control, box, words) in enumerate(controls)
+                   word_sources=tuple(source for _, _, _, source in words),
+                   segment_starts=frozenset(starts),
+                   focus_points=tuple((p["x"], p["y"]) for p in control.get("focus_points", ())))
+            for i, (control, box, words, starts) in enumerate(controls)
         ]
         return self.revision, tuple(visual_controls + regions)
 

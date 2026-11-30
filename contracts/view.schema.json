@@ -325,6 +325,7 @@
       "minItems": 0
     },
     "focus_ref": {
+      "description": "Reference to the observed region with a visible focus ring in this projection, or null.",
       "anyOf": [
         {
           "type": "string",
@@ -336,6 +337,7 @@
       ]
     },
     "allowed_key_chords": {
+      "description": "Input offered in this view. Activation requires observed focus. Individual adapters support a subset of these chords.",
       "type": "array",
       "items": {
         "enum": [

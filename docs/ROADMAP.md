@@ -26,7 +26,7 @@ For example, if the goal is to improve recovery without losing a path that alrea
 | [6. Support a second application](#6-support-a-second-application) | An adapter and authoring workflow proven outside DeckLab. |
 | [7. Track design regressions](#7-track-design-regressions) | A local history that can identify a newly broken workflow and verify the fix. |
 
-The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The enlarged-text runs stopped before Apply under the constrained profiles, so the perception benchmark starts with a controlled scene that exercises the observed status fragments. The suite applies the method to several design choices, the second application tests whether it transfers, and regression tracking shows when an earlier choice deserves revisiting. The [v0.1 plan](PLAN.md) and [validation record](VALIDATION.md) cover the prototype already built.
+The [offline Undo brief](VALIDATION.md#offline-undo-design-brief), [row placement comparison](VALIDATION.md#undo-beside-the-changed-marwyn-row), and [replay viewer](VALIDATION.md#offline-undo-replay) cover the first three milestones. The first enlarged-text runs exposed a status-reading problem. The [perception and navigation benchmark](VALIDATION.md#perception-and-navigation-benchmark) now measures reading, recovery and focus changes in controlled scenes. The next milestone applies paired experiments to several DeckLab design choices. A second application will test whether the method transfers, and regression tracking will show when an earlier choice deserves revisiting.
 
 ## 1. Explain the existing Undo comparison
 
@@ -65,6 +65,8 @@ Make it possible to investigate *why* discovery changes. Develop small browser s
 - **Policy behaviour.** Compare the existing sweep strategies with a policy that follows newly observed cues and changes course after no progress. Vary starting fixation, task wording and interruption point independently. Keep policies on the same observation boundary and budgets. Preserve cases where a policy never reaches the layout change. A local model can enter the same comparison when it can reach the changed state in a control task.
 
 **Demonstration.** Plant a clipped qualifier, an obscured recovery control and a focus-order detour in separate fixtures. Supply a matching unmodified case and a reversal for each. Freeze the policy and settings before opening a held-back variant. Publish which changes the harness detected, what it missed and whether restoring the original design restored the original outcome. These cases give the project a repeatable engineering benchmark on one machine.
+
+**Delivered.** The local benchmark runs these three comparisons with observed pointer or keyboard input, independent browser measurements and a portable step-by-step report. The [qualification record](VALIDATION.md#perception-and-navigation-benchmark) includes the held-back result, matched acquisition profiles and interrupted searches. The next release applies paired experiments to the three DeckLab workflows below.
 
 ## 5. Author a suite of experiments
 
