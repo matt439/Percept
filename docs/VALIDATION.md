@@ -835,6 +835,16 @@ At 393 px and default text, the 24 split-count design episodes reproduced the ea
 
 The recorded app decision is `artifacts/split-count-placement-02/brief/index.html`. Its offline rebuild reproduced all 28 public files byte for byte. At each of 390 and 1280 CSS px, relocated Chrome resolved 1,702 HTML links and 72 decision links, opened all 82 distinct cited steps and made zero off-bundle requests. Every exported view, action and receipt matched its original episode. The study directory contains the receipts in `qa/relocated.json`, `qa/rebuild.json` and `qa/raw-evaluation.json`. The integrated checkout passed 468 unit tests, 86 contract checks and all six synthetic demo episodes. [Reproduction commands](UNDO_PLACEMENT.md#reproduce-the-split-count-study)
 
+## Raising the enlarged count at 375 px
+
+The follow-line reader compared the original padded draft status with the same status directly below the Marwyn heading. Both layouts used the pinned DeckLab revision `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`, a 375 × 852 CSS px viewport at DPR 2, 125% text, the centre starting fixation and 40 paid looks. Native Undo was the only recovery control. The geometric checks matched the captured source words to their measured ranges. The top of `98 open` moved from y = 585.95 to 255.70 and `slots` from 615.95 to 285.70. The four preview buttons and native Undo retained their bounds. [Reproduction and cited steps](UNDO_PLACEMENT.md#does-raising-the-enlarged-count-help-at-375-px)
+
+All twelve fresh fixtures qualified and cleaned up with zero screenshots or persistent writes. The six baseline runs reproduced the saved 375 px enlarged native episodes, including all 156 projected steps, their status geometry and independent verdicts. In each pair the verifier reconstructed the policy's pre-Apply views from the capture and paid looks, then matched the reported citations to their source words.
+
+Both narrow searches ended before Apply on each layout. At the existing height their only count word was `98` at step 40. Below the heading they acquired `98 open` at step 41 with zero looks remaining, and never acquired `slots`. Reference verified the count and applied on both layouts. The higher status consumed 12 additional looks before Apply on each search. Both full structured controls read and applied at step 1 in each layout. The preview comparison therefore kept Undo fixed.
+
+The recorded brief is `artifacts/preview-height-01/brief/index.html`. The offline rebuild reproduced all 14 files byte for byte. In relocated Chrome 158.0.8127.37 with Playwright 1.65.0, the brief opened all 30 distinct cited steps at both 390 and 1280 CSS px with zero off-bundle requests. All 321 displayed views, actions and receipts matched the saved traces. The audit receipts are in `artifacts/preview-height-qa-01`. The checkout passed 478 unit tests, 86 contract checks and all six synthetic demo episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

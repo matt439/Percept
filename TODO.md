@@ -4,11 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**Open design question.** At 375 px and 125% text the narrow reader saw only `98` on its last look. Would placing the two-line count higher in the preview let narrow reach Apply and preserve reference Apply within 40 looks? Compare it with the measured enlarged preview, holding the `98 open` / `slots` wrap, button positions, starting fixation and reader fixed. Record the cited words, Apply step and remaining budget before comparing recovery placements. [Enlarged preview evidence](docs/UNDO_PLACEMENT.md#what-happened-at-375-pixels)
+**Open design question.** At 375 px and 125% text, the ordinary status already fits `98 open slots` on one line before the fixture adds its three-em padding. Does that ordinary preview let narrow reach Apply while preserving reference Apply? Compare both line lengths at the original height with native Undo, the same buttons, reader, starting fixation and 40-look budget. Record the cited words, Apply step and remaining looks before revisiting Undo. [Why the higher two-line count fell short](docs/UNDO_PLACEMENT.md#does-raising-the-enlarged-count-help-at-375-px)
 
 ## Completed
 
 Milestones 1–54 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **Compare the enlarged count at two heights.** Moving the status below the heading kept the same wrap and raised the count 330.25 CSS px. Narrow read `98 open` with zero looks left and still missed Apply. Reference applied with 10 looks left, down from 22. Keep the original height. [Evidence and reproduction](docs/UNDO_PLACEMENT.md#does-raising-the-enlarged-count-help-at-375-px)
 
 - **51–54. Choose Undo after a split count at 375 px.** At default text both constrained profiles verified the count and applied the draft. Native plus raised and native plus heading each restored all four required paths. Heading saved 13 looks on each search from the top. [Controlled reader, placement decision and reproduction](docs/UNDO_PLACEMENT.md#reading-the-count-at-375-px)
 

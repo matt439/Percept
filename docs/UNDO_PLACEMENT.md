@@ -58,6 +58,35 @@ The reference reader did support the count at steps 15 and 17 and clicked Apply 
 
 This result left a prerequisite for assessing placement at 375 px. Could a reader support a bare count on one line and `open slots` on the next, using the ordinary preview and the same budget? The [follow-up study](ROADMAP.md#decide-where-undo-belongs-at-375-px-and-default-text) starts with native Undo fixed.
 
+### Does raising the enlarged count help at 375 px?
+
+**Keep the count in its existing position.** Moving it below the Marwyn heading preserved reference Apply but left only 10 of 40 looks for recovery, down from 22. Both narrow searches ended in the preview on both layouts.
+
+The candidate moves the existing status block immediately after the heading. Its text, type size, line breaks and horizontal position stay the same. This moves the count up 330.25 CSS px and moves the introduction and theme field label down 132 px. All four preview buttons keep their bounds. **Use this draft** starts at (16, 796) on both layouts. Each pair used the line-following reader, the same starting fixation at (187.5, 426) and native Undo.
+
+| Profile, both search strategies | Existing status | Status below the heading |
+| --- | --- | --- |
+| Narrow | Read only `98` at step 40. Stopped at step 41 with zero looks left. | First read `98` at step 34 and `open` at step 36. Read `98 open` together at step 41 with zero looks left. Never read `slots`. |
+| Reference | Cited `98 open` at step 15 and `slots` at 17. Applied at step 19 with 22 looks left. | Cited `98 open` at step 27 and `slots` at 29. Applied at step 31 with 10 looks left. |
+| Full structured | Cited both fragments and applied at step 1 with 40 looks left. | Cited both fragments and applied at step 1 with 40 looks left. |
+
+On the higher layout, narrow's final reading was at the right of the first count line. The word `slots` started on the next line at x = 76. Open `replay/w375-enlarged-narrow-coverage-higher.html#step-41` in the brief to see the observed words, remaining budget and stop. Reference's `replay/w375-enlarged-reference-coverage-higher.html#step-31` shows the successful click. With no narrow Apply, neither search reached a screen where changing Undo could help. [Fixture qualification and replay checks](VALIDATION.md#raising-the-enlarged-count-at-375-px)
+
+The initial browser capture records another available design. Before the fixture adds its three-em padding, the ordinary status fits `98 open slots` on one line at this width and all four buttons have the same bounds. The two height trials both used the padded status. The ordinary status is the [next comparison](../TODO.md#now).
+
+To reproduce the comparison in twelve fresh fixtures and rebuild its brief offline, use new output paths from the Percept checkout.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-preview-height'
+$brief = 'artifacts/my-preview-height-brief'
+python -m percept.preview_height run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.preview_height replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core"
+```
+
+Open `index.html` in the rebuilt brief, or `brief/index.html` under the study directory.
+
 ## What the fixtures compare
 
 Every episode starts in the same temporary Marwyn draft preview. The policy has to support **98 open slots** with observed words, apply the draft, find Undo and restore the original editor. The four required paths cross two reading profiles (reference and narrow) with two searches (outward from Apply and top-to-bottom). At each width the standard reader uses the ordinary preview at default text. At 125%, a line-following reader uses a status with three ems of padding on either side. The runner freezes those rules, the 40-look budget, the 852-pixel height and DPR 2 before measuring either width. [Release decision rule](ROADMAP.md#choose-an-undo-placement-that-survives-text-enlargement)

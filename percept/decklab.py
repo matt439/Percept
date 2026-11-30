@@ -62,8 +62,8 @@ def main():
                         help="choose the scan order for a Marwyn policy run")
     parser.add_argument("--search-case", choices=("baseline", "fixation", "paraphrase", "distractor"),
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
-    parser.add_argument("--draft-wrap", choices=("native", "after-open"),
-                        help="measure the enlarged status with its original or shorter line length")
+    parser.add_argument("--draft-wrap", choices=("native", "after-open", "after-open-high"),
+                        help="measure the enlarged status at its original width, wrapped, or wrapped below the heading")
     parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count"),
                         help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),

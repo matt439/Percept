@@ -72,7 +72,7 @@ def _manifest(runtime):
                 inputs=_inputs(), toolchain=runtime)
 
 
-def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *, reader=None):
+def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *, reader=None, wrap=None):
     command = [sys.executable, "-m", "percept.decklab", "--decklab", str(checkout),
                "--fixture-python", str(fixture_python), "--output", str(block / trial.name),
                "--task", UNDO_ROUTES.id, "--viewport-width", str(width), "--rendering", rendering,
@@ -80,7 +80,11 @@ def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *
     if reader is not None:
         command += ["--draft-reader", reader]
     elif rendering == "enlarged":
-        command += ["--draft-reader", "follow-line", "--draft-wrap", "after-open"]
+        command += ["--draft-reader", "follow-line"]
+        if wrap is None:
+            wrap = "after-open"
+    if wrap is not None:
+        command += ["--draft-wrap", wrap]
     if trial.control == "broken":
         command.append("--broken-fixture")
     if browser:
@@ -89,7 +93,7 @@ def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *
         return subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
 
 
-def _read_trial(block, trial, width, rendering, code, *, reader=None):
+def _read_trial(block, trial, width, rendering, code, *, reader=None, wrap="after-open"):
     from .draft_wrap import qualified_route_preview
 
     folder = block / trial.name
@@ -108,7 +112,7 @@ def _read_trial(block, trial, width, rendering, code, *, reader=None):
     if any(source.get("draft_reader", "standard") != reader for source in (summary["policy"], trace)):
         raise ValueError(f"{row['directory']}: unexpected draft reader")
     if rendering == "enlarged":
-        row["preview_lines"] = qualified_route_preview(folder, width)
+        row["preview_lines"] = qualified_route_preview(folder, width, wrap)
     elif "draft_wrap" in summary:
         raise ValueError(f"{row['directory']}: default text requires the ordinary preview")
     else:

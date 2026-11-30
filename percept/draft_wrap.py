@@ -82,7 +82,7 @@ def qualified_route_preview(directory, width, layout="after-open"):
             or before["font_css_px"] != 20 or after["font_css_px"] != 20 or before["font"] != after["font"]
             or [w["text"] for w in before["words"]] != [w["text"] for w in after["words"]]):
         raise ValueError("Unqualified enlarged draft status or changed wording or font")
-    if layout == "after-open":
+    if layout in ("after-open", "after-open-high"):
         if not (after["padding_inline_css_px"] == after["padding_inline_end_css_px"] == 60
                 and 0 < after["content_width_css_px"] < before["content_width_css_px"]):
             raise ValueError("The enlarged status did not receive the frozen three-em padding")
@@ -100,14 +100,28 @@ def qualified_route_preview(directory, width, layout="after-open"):
     original_lines = lines(status_words(original, before))
     phrase = status_words(capture, after)
     actual_lines = lines(phrase)
+    if layout == "after-open-high":
+        if actual_lines != ["98 open", "slots"] or not same_wrap_higher(proof):
+            raise ValueError("The raised status did not preserve the wrapped text and preview buttons")
     if width == 393:
-        expected = ["98 open", "slots"] if layout == "after-open" else ["98 open slots"]
+        expected = ["98 open slots"] if layout == "native" else ["98 open", "slots"]
         slots = phrase[-1]
         first_on_line = next(w for w in after["words"] if abs(w["y"] - slots["y"]) < .5)
         if (original_lines != ["98 open slots"] or actual_lines != expected
-                or layout == "after-open" and (first_on_line != slots or slots["x"] >= phrase[0]["x"])):
+                or layout != "native" and (first_on_line != slots or slots["x"] >= phrase[0]["x"])):
             raise ValueError("The original width did not reproduce the qualified status lines")
     return dict(original_lines=original_lines, actual_lines=actual_lines)
+
+
+def same_wrap_higher(proof):
+    wrapped, actual = proof["wrapped"], proof["actual"]
+    before, after = wrapped["words"], actual["words"]
+    shift = before[0]["y"] - after[0]["y"]
+    return (shift > 0 and len(before) == len(after)
+            and all(wrapped[key] == actual[key] for key in wrapped if key != "words")
+            and all(dict(word, y=word["y"] - shift) == moved for word, moved in zip(before, after))
+            and proof["buttons_before"] == proof["buttons_after"]
+            and any(button["text"] == "Use this draft" for button in proof["buttons_after"]))
 
 
 def measure(directory, profile, search, wrap, code):
