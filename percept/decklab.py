@@ -64,8 +64,8 @@ def main():
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open"),
                         help="measure the enlarged status with its original or shorter line length")
-    parser.add_argument("--draft-reader", choices=("standard", "follow-line"),
-                        help="select the status reader for a deterministic enlarged draft preview")
+    parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count"),
+                        help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),
                         help="response order in a Commander pending-search fixture")
     parser.add_argument("--pending-target", choices=("Marwyn", "Azami"),
@@ -100,9 +100,13 @@ def main():
             parser.error("The first-available diagnostic uses delayed Marwyn with the full structured control")
     elif args.pending_schedule or args.pending_target or args.pending_selection:
         parser.error("Pending schedules and targets apply to --task commander-pending")
-    if (args.draft_wrap or args.draft_reader) and (args.task not in ("marwyn", "undo-routes") or args.rendering != "enlarged"
-                            or not args.policy or settings or args.recovery_condition):
-        parser.error("--draft-wrap and --draft-reader require an enlarged deterministic marwyn or undo-routes trial")
+    if (args.draft_wrap or args.draft_reader) and (args.task not in ("marwyn", "undo-routes")
+            or not args.policy or settings or args.recovery_condition or args.search_case):
+        parser.error("Draft reading options require a deterministic marwyn or undo-routes trial")
+    if (args.draft_wrap or args.draft_reader == "follow-line") and args.rendering != "enlarged":
+        parser.error("--draft-wrap and the follow-line reader require enlarged text")
+    if args.draft_reader == "split-count" and args.rendering != "default":
+        parser.error("The split-count reader uses the ordinary default-text preview")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
         parser.error("Use --task status-contrast with --rendering enlarged and a status layout. "
                      "The paired reader runs through python -m percept.status_contrast.")

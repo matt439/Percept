@@ -16,6 +16,21 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
+### Decide where Undo belongs at 375 px and default text
+
+**Release goal (milestones 51–54).** At 375 × 852 CSS px the ordinary Marwyn preview put `98` at the end of one line and `open slots` at the start of the next. Even full structured saw both fragments and spent its 40 looks before Apply. With the preview and look budget fixed, find out whether a reader can support the count and whether the existing raised Undo or another placement restores the editor on all four required paths. [Original measurements](UNDO_PLACEMENT.md#what-happened-at-375-pixels)
+
+| Milestone | Acceptance check |
+| --- | --- |
+| **51. Qualify the split reading** | Use an opt-in reader and compare it with the standard reader. Test the wrap with 98 and a different count. Include an unrelated adjacent label whose words could form a plausible answer. Record exactly what each policy cited and whether the independent evaluator accepted the claim. |
+| **52. Reach Apply on the ordinary preview** | Use the pinned, disposable DeckLab fixture with native Undo and unchanged default CSS. Record the count citations, verified Apply and remaining looks, or the last supported step, for reference, narrow and full structured. Constrained profiles must pay for newly read text. |
+| **53. Compare the four placements** | Compare native alone, native plus raised, native plus heading and native plus Marwyn row. Hold the reader, task, budget and pre-Apply route fixed within each pair. Exercise both searches, the full controls, the unchanged repeat and omitted-button control. For paths that end in the preview, retain the end-to-end failure and identify where evidence about placement ends. Check agreement with the 393 px default baseline. |
+| **54. Publish the decision** | Show which controls the policy read and clicked, which editors were independently restored and which fixtures qualified and completed cleanup. Link the decisive steps in a portable offline brief, rebuild it from saved evidence and exercise its relocated links. Record the reproduction commands and results. |
+
+Use the established recovery priority. A placement must restore the editor on the reference and narrow searches both outward from Apply and from the top, with successful full controls. Prefer native alone if it qualifies, then the existing raised placement. Report a faster alternative separately when recovery ties. If all candidates miss a required path, identify that path and the condition in which a narrower recommendation holds. Compute a difference in looks to first reading only when both layouts were read.
+
+**Measured decision.** Under the split-count reader, keep the existing raised Undo for the four default-text paths at 375 px. Heading Undo restored those same paths and saved 13 looks on each search from the top. Native alone and native plus row recovered only the two outward searches. [Count citations, Apply and the route to each button](UNDO_PLACEMENT.md#reading-the-count-at-375-px)
+
 ### Choose an Undo placement that survives text enlargement
 
 **Release goal (milestones 46–50).** Give a DeckLab developer a reproducible answer to one question. Where should Undo appear after applying a draft so that both the search from the top and the search outward from Apply can restore the editor? Each search must work for both the reference and narrow profiles. The current raised button preserved all four paths at default text and three at 125%. The enlarged narrow search from the top stopped at y = 272.64 CSS px, above the raised button at y = 444. A button beside the editor heading tests discovery from the top. A button beside Marwyn tests discovery at the content that Apply changed. [Existing measurements and replay](DRAFT_LINE_READING.md#enlarged-undo-after-apply)

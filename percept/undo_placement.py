@@ -72,12 +72,14 @@ def _manifest(runtime):
                 inputs=_inputs(), toolchain=runtime)
 
 
-def _launch(block, trial, width, rendering, checkout, fixture_python, browser):
+def _launch(block, trial, width, rendering, checkout, fixture_python, browser, *, reader=None):
     command = [sys.executable, "-m", "percept.decklab", "--decklab", str(checkout),
                "--fixture-python", str(fixture_python), "--output", str(block / trial.name),
                "--task", UNDO_ROUTES.id, "--viewport-width", str(width), "--rendering", rendering,
                "--policy", trial.profile, "--scan-strategy", trial.search, "--layout", trial.layout]
-    if rendering == "enlarged":
+    if reader is not None:
+        command += ["--draft-reader", reader]
+    elif rendering == "enlarged":
         command += ["--draft-reader", "follow-line", "--draft-wrap", "after-open"]
     if trial.control == "broken":
         command.append("--broken-fixture")
@@ -87,7 +89,7 @@ def _launch(block, trial, width, rendering, checkout, fixture_python, browser):
         return subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
 
 
-def _read_trial(block, trial, width, rendering, code):
+def _read_trial(block, trial, width, rendering, code, *, reader=None):
     from .draft_wrap import qualified_route_preview
 
     folder = block / trial.name
@@ -101,7 +103,8 @@ def _read_trial(block, trial, width, rendering, code):
             or row["budgets"]["looks_remaining"] != 40 or not row["start_sha256"]
             or not all(bool(m["steps"]) == m["verified"] for m in row["milestones"])):
         raise ValueError(f"{row['directory']}: viewport, budgets, milestones or fixture writes differ")
-    reader = "follow-line" if rendering == "enlarged" else "standard"
+    if reader is None:
+        reader = "follow-line" if rendering == "enlarged" else "standard"
     if any(source.get("draft_reader", "standard") != reader for source in (summary["policy"], trace)):
         raise ValueError(f"{row['directory']}: unexpected draft reader")
     if rendering == "enlarged":
@@ -120,12 +123,14 @@ def _read_trial(block, trial, width, rendering, code):
     return row, _public_steps(trace)
 
 
-def _analyze(folder, width, rendering, commands):
+def _analyze(folder, width, rendering, commands, *, reader=None):
     block = folder / f"w{width}-{rendering}"
     codes = read(block, "exit-codes.json")
     if set(codes) != {t.name for t in trials()} or any(type(code) is not int for code in codes.values()):
         raise ValueError(f"Incomplete fixture exit codes for {block.name}")
-    episodes = {t: _read_trial(block, t, width, rendering, codes[t.name]) for t in trials()}
+    if reader is None:
+        reader = "standard" if rendering == "default" else "follow-line"
+    episodes = {t: _read_trial(block, t, width, rendering, codes[t.name], reader=reader) for t in trials()}
     pairs = []
     for t, (right, after) in episodes.items():
         if t.layout == "native" and t.control is None:
@@ -140,7 +145,7 @@ def _analyze(folder, width, rendering, commands):
                 pair["control_expectation_met"] = False
         pair.update(matched_search_through_apply=same, priority=PRIORITY)
         pairs.append(pair)
-    return dict(width=width, rendering=rendering, reader="standard" if rendering == "default" else "follow-line",
+    return dict(width=width, rendering=rendering, reader=reader,
                 pairs=pairs, stable_inputs=True, application_revision=PIN, reproduction=commands,
                 traces={row["directory"]: steps for row, steps in episodes.values()})
 

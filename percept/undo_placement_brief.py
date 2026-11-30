@@ -153,9 +153,9 @@ def _replay(folder, row, steps, run, title, anchor):
     (folder / run["replay"]).write_text(_page(title, header + timeline), encoding="utf-8")
 
 
-def _condition(folder, summary):
+def _condition(folder, summary, *, expected_reader=None):
     width, rendering = summary["width"], summary["rendering"]
-    if ((width, rendering) not in CONDITIONS or summary["reader"] != READERS[rendering]
+    if ((width, rendering) not in CONDITIONS or summary["reader"] != (expected_reader or READERS[rendering])
             or summary.get("application_revision", PIN) != PIN):
         raise ValueError("Unexpected revision, viewport, rendering or reader")
     anchor = f"condition-{width}-{rendering}"

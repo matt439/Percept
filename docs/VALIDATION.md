@@ -823,6 +823,18 @@ All 96 design episodes and four unchanged controls qualified. The four omitted-b
 
 The offline rebuild reproduced all 106 public files byte for byte. The relocated brief opened all 252 distinct cited steps in Chrome at 390 and 1280 CSS px. At each width the audit verified 9,025 HTML links and 224 decision links, with zero requests outside the bundle. A separate check matched all 2,794 exported steps to the raw episode views, actions and receipts. The receipts are `qa/relocated.json`, `qa/raw-verification.json` and `rebuild-check.json` under `artifacts/undo-placement-release`. The final checkout passed 451 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## Undo after a split count at 375 px
+
+At 375 × 852 CSS px, DPR 2 and default text, the ordinary DeckLab status ended one line with `98` and began the next with `open slots`. Both constrained split-count readers cited the qualifier at step 7 and the number at step 8. Reference applied at step 14 with 27 looks left, narrow at step 15 with 26. Full structured applied at step 1. The earlier standard reader ended before Apply on every path at this width. [Controlled reading, app evidence and reproduction](UNDO_PLACEMENT.md#reading-the-count-at-375-px)
+
+Native plus raised and native plus heading restored all four required paths. Native alone and native plus Marwyn row restored the two outward paths. The eight full structured design controls recovered. Under the declared recovery priority, keep the existing raised placement. For lower discovery cost from the top, heading saved 13 paid looks in each profile. All 24 design fixtures and the unchanged repeat qualified. Deliberately omitting heading Undo failed its treatment check even though full structured recovered through native. All 26 fixtures recorded cleanup, with 44 independently verified coordinate-click probes across the installed controls. A second measurement reproduced all 26 policy traces byte for byte, including 486 projected steps.
+
+The controlled scene verified 13 answers, recorded 20 unanswered searches and rejected three claims assembled from unrelated labels across 36 episodes. All six disposable contexts and Chrome closed. The report in `artifacts/split-count-scenes-01/index.html` resolved 2,742 links at each of 390 and 1280 CSS px in offline Chrome. All 916 exported steps matched the projected traces, with zero off-bundle requests. See `qa/relocated.json` in the scene directory.
+
+At 393 px and default text, the 24 split-count design episodes reproduced the earlier standard-reader outcomes, reading costs and all 480 projected steps. Across both widths, 49 of 50 fixtures qualified and all 50 recorded cleanup. The one expected qualification failure was the omitted heading at 375 px.
+
+The recorded app decision is `artifacts/split-count-placement-02/brief/index.html`. Its offline rebuild reproduced all 28 public files byte for byte. At each of 390 and 1280 CSS px, relocated Chrome resolved 1,702 HTML links and 72 decision links, opened all 82 distinct cited steps and made zero off-bundle requests. Every exported view, action and receipt matched its original episode. The study directory contains the receipts in `qa/relocated.json`, `qa/rebuild.json` and `qa/raw-evaluation.json`. The integrated checkout passed 468 unit tests, 86 contract checks and all six synthetic demo episodes. [Reproduction commands](UNDO_PLACEMENT.md#reproduce-the-split-count-study)
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

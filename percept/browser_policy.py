@@ -506,7 +506,7 @@ def main():
     scan_strategy = sys.argv[3] if len(sys.argv) > 3 else "coverage"
     profile = NARROW if mode == "narrow" else BASELINE
     reader = os.environ.pop("PERCEPT_DRAFT_READER", None)
-    if reader is not None and (reader not in ("standard", "follow-line")
+    if reader is not None and (reader not in ("standard", "follow-line", "split-count")
                                or task not in ("marwyn", "undo-routes")):
         raise ValueError("Choose a supported draft reader for a Marwyn or Undo routes episode")
     search_case = os.environ.pop("PERCEPT_SEARCH_CASE", None)
@@ -541,6 +541,9 @@ def main():
         if reader == "follow-line":
             from .draft_line_reader import LineFollowingDraftPolicy
             draft_policy = LineFollowingDraftPolicy
+        elif reader == "split-count":
+            from .split_count_reader import SplitCountDraftPolicy
+            draft_policy = SplitCountDraftPolicy
         policy = draft_policy(["read", "Use this draft", "Undo"], "slots", "", scan_strategy=scan_strategy)
     selected_strategy = policy.scan_strategy
     selected_reader = policy.draft_reader if reader is not None else None

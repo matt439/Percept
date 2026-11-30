@@ -1,8 +1,8 @@
 # Where should DeckLab put a second Undo?
 
-**Keep native Undo plus the raised button at 393 pixels and default text.** The same placement preserved the most recoveries with enlarged text at both widths, but it missed at least one required path in each. At 375 pixels and default text, every policy stopped in the preview before Undo appeared. The measurements support a choice for the first condition only.
+**Keep native Undo plus the raised button at default text on both phone widths when preserving four recovery paths is the priority.** At 375 px this requires the split-count reader to reach Apply. A button beside the heading also preserved all four paths and saved 13 paid looks on each search from the top. At 125% text the raised layout recovered the most paths at both widths and missed at least one at each. [375 px reading and placement](#reading-the-count-at-375-px)
 
-Each cell counts the deterministic searches that restored the original editor, out of four required paths. The full structured searches are additional controls.
+Each cell counts the deterministic searches that restored the original editor in the original two-width study, out of four required paths. It used the standard reader at default text and the line-following reader at 125%. The full structured searches are additional controls.
 
 | Viewport width and text | Native alone | Plus raised | Plus heading | Plus Marwyn row | Design decision |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -10,6 +10,27 @@ Each cell counts the deterministic searches that restored the original editor, o
 | 393 px, 125% | 2 | 3 | 2 | 2 | No placement recovers the narrow search from the top. |
 | 375 px, default | 0 | 0 | 0 | 0 | Placement inconclusive. Even full structured misses Apply. |
 | 375 px, 125% | 1 | 2 | 1 | 1 | Raised preserves both reference searches. Both narrow searches miss Apply. |
+
+## Reading the count at 375 px
+
+At default text, the opt-in `split-count` reader can cite a number at the right of a line together with `open slots` at the left of the following line. It uses projected words and positions. The evaluator checks that those words occurred consecutively in the same source and scene revision. The policy can mistake two adjacent labels for a single phrase.
+
+In the controlled browser scene, reference verified either 98 or 47 after ten paid looks, narrow after six, and full structured in the initial view. The standard reader spent all 40 looks without answering on the same splits. Giving the qualifier a different source preserved every projected view, action and receipt. The three split-count readers still claimed 98, and the evaluator rejected all three claims. Replacing `slots` with `tables` left both readers unanswered on every profile. Across six scenes and 36 episodes there were 13 verified answers, 20 unanswered searches and three rejected claims.
+
+In the scene report, compare narrow's claim of 98 at `#component-1-run-8-7`, its claim of 47 at `#component-1-run-14-7`, and its rejected claim at `#component-1-run-20-7`. The repeated split reproduced the original traces. The relocated report opened all 46 cited steps at 390 and 1280 px, and all 916 exported steps matched the saved projections, actions and receipts.
+
+In the ordinary DeckLab preview, both constrained profiles read `open slots` at step 7, then `98` at step 8. Reference clicked **Use this draft** at step 14 with 27 looks left. Narrow clicked at step 15 with 26 left. Both full structured searches cited both fragments and clicked Apply in their first view.
+
+| Required split-count path at 375 px | Native alone | Plus raised | Plus heading | Plus Marwyn row |
+| --- | --- | --- | --- | --- |
+| Reference, outward from Apply | Native, step 17 | Native, step 17 | Native, step 17 | Native, step 17 |
+| Narrow, outward from Apply | Native, step 22 | Native, step 22 | Native, step 22 | Native, step 22 |
+| Reference, from the top | Unread | Raised, step 36 | Heading, step 23 | Unread |
+| Narrow, from the top | Unread | Raised, step 37 | Heading, step 24 | Unread |
+
+Each named click restored the original editor. From the top, reference first read heading Undo after 21 paid looks and raised Undo after 34. Narrow used 22 and 35 respectively. For the narrow search compare `replay/w375-default-narrow-top-to-bottom-native-plus-heading.html#step-24` with `replay/w375-default-narrow-top-to-bottom-native-plus-raised.html#step-37` in the split-count brief. Native alone went unread on that path, so its paired cost difference with each alternative remains unset.
+
+The same reader reproduced all 480 earlier projected steps and the recovery outcomes across the 24 default-text episodes at 393 px. Open `artifacts/split-count-placement-02/brief/index.html` for the 375 px decision and 393 px comparison, or `artifacts/split-count-scenes-01/index.html` for the controlled reading. [Qualification and offline verification](VALIDATION.md#undo-after-a-split-count-at-375-px)
 
 ## The default-text choice at 393 pixels
 
@@ -35,7 +56,7 @@ At 125% text the same frozen padding produced the same two lines at both widths,
 
 The reference reader did support the count at steps 15 and 17 and clicked Apply at step 19. Its outward search recovered through native Undo at step 25 across all four layouts. From the top, only raised Undo restored the editor, at step 41 after 39 paid looks. Compare `replay/w375-enlarged-reference-top-to-bottom-native-plus-raised.html#step-41` with `replay/w375-enlarged-reference-top-to-bottom-native-plus-heading.html#step-42`.
 
-A placement choice for all four 375-pixel paths needs a preview on which the missing searches can verify the count and click Apply within the same budget. That prerequisite can be tested with native Undo held fixed.
+This result left a prerequisite for assessing placement at 375 px. Could a reader support a bare count on one line and `open slots` on the next, using the ordinary preview and the same budget? The [follow-up study](ROADMAP.md#decide-where-undo-belongs-at-375-px-and-default-text) starts with native Undo fixed.
 
 ## What the fixtures compare
 
@@ -69,4 +90,23 @@ python -m percept.undo_placement replay $study --output $rebuilt
 node percept/undo_placement_audit.cjs $rebuilt $playwright
 ```
 
-Open `brief/index.html` under the study directory, or `index.html` in the rebuilt brief. Move the entire brief directory to keep its decision JSON and step links together. The replay command rechecks the saved episodes. The audit opens a relocated copy in offline Chrome at widths of 390 and 1280 CSS px and checks that its citations reach the projected steps. The recorded brief is `artifacts/undo-placement-release/brief/index.html`. Its study uses DeckLab commit `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`.
+Open `brief/index.html` under the study directory, or `index.html` in the rebuilt brief. Move the entire brief directory to keep its decision JSON and step links together. The original replay checks the implementation against the byte hashes in `frozen-inputs.json`, including source-file line endings. The recorded study at `artifacts/undo-placement-release` used the Percept sources committed as `20ac3048` and DeckLab pin `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`. Its exported `brief/index.html` opens directly. To generate new paired evidence on another checkout, run the measure and replay commands above in that checkout. The audit opens a relocated copy in offline Chrome at widths of 390 and 1280 CSS px and checks that its citations reach the projected steps.
+
+### Reproduce the split-count study
+
+Use a completed ordinary placement study for the 393 px standard-reader reference. The example below uses the existing `artifacts/undo-placement-release`. On a fresh checkout, the preceding `percept.undo_placement run` command creates a reference at `$study`; pass that path as `--baseline`. Each output path below must be new.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$fixture = "$deck/.venv/Scripts/python.exe"
+$playwright = "$deck/decklab/ui_review/node_modules/playwright-core"
+$scene = 'artifacts/my-split-count-scenes'
+$runs = 'artifacts/my-split-count-placement'
+$brief = 'artifacts/my-split-count-brief'
+python -m percept.split_count_scene --decklab $deck --output $scene
+python -m percept.split_count_placement run --decklab $deck --fixture-python $fixture --scene $scene --baseline artifacts/undo-placement-release --output $runs --jobs 4
+python -m percept.split_count_placement replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief $playwright --study $runs
+```
+
+Open `$scene/index.html` for the controlled reading evidence and `$brief/index.html` for the app decision. The app runner checks the saved scene, measures native Undo on the ordinary 375 px preview, and opens the other placements if a constrained path verifies the count and applies the draft. It also repeats the 24 design episodes at 393 px. The saved app study carries its standard-reader reference for offline rebuilding.

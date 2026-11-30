@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {fileURLToPath, pathToFileURL} = require('node:url');
+const {isDeepStrictEqual} = require('node:util');
 
 function decisionLinks(value, links = []) {
   for (const [key, child] of Object.entries(value)) {
@@ -34,7 +35,34 @@ function inspect() {
   return {links, ids, steps, width: document.documentElement.scrollWidth};
 }
 
-async function verify(browser, files, root, jsonLinks, width) {
+// Link each exported episode to its own fixture, even when two trials produced identical steps.
+function sourceTraces(study, replays) {
+  const sources = new Map();
+  const blocks = new Set();
+  for (const file of replays) {
+    const match = /^(w\d+-(?:default|enlarged))-(.+)\.html$/.exec(file);
+    assert.ok(match, 'Unrecognized Undo replay filename: ' + file);
+    const [, block, suffix] = match;
+    const trial = suffix.replace(/native-plus-heading-broken-candidate$/, 'broken-heading')
+      .replace(/native-unchanged-candidate$/, 'unchanged-repeat');
+    const folder = path.join(study, block, trial);
+    sources.set(file, folder);
+    blocks.add(block);
+  }
+  const folders = new Set(sources.values());
+  assert.equal(folders.size, replays.length, 'Multiple replay files use the same source episode');
+  for (const block of blocks) {
+    const measured = JSON.parse(fs.readFileSync(path.join(study, block, 'exit-codes.json'), 'utf8'));
+    for (const trial of Object.keys(measured)) {
+      assert.ok(folders.has(path.join(study, block, trial)), 'Measured trial missing from replay: ' + trial);
+    }
+    assert.equal([...folders].filter(folder => path.dirname(folder) === path.join(study, block)).length,
+      Object.keys(measured).length, 'Replay count differs from the measured trials: ' + block);
+  }
+  return sources;
+}
+
+async function verify(browser, files, root, jsonLinks, width, sources) {
   const context = await browser.newContext({viewport: {width, height: 852}, offline: true});
   try {
     const page = await context.newPage();
@@ -79,6 +107,17 @@ async function verify(browser, files, root, jsonLinks, width) {
       }
       assert.ok(data.steps.length, 'Replay is empty: ' + file);
       steps += data.steps.length;
+      if (sources) {
+        const rendered = await page.locator('article.step').evaluateAll(articles =>
+          articles.map(article => [...article.querySelectorAll('pre')].map(pre => JSON.parse(pre.textContent))));
+        const folder = sources.get(path.basename(file));
+        const raw = JSON.parse(fs.readFileSync(path.join(folder, 'percept-qualification', 'policy-trace.json'), 'utf8'));
+        assert.equal(rendered.length, raw.trace.length, 'Displayed step count differs from the source trace: ' + file);
+        for (const [index, {view, action, receipt}] of raw.trace.entries()) {
+          assert.ok(isDeepStrictEqual(rendered[index], [view, action, receipt]),
+            'Displayed view, action or receipt differs from the source trace: ' + file + '#step-' + (index + 1));
+        }
+      }
       const bad = await page.evaluate(({cited, width}) => cited.filter(id => {
         location.hash = id;
         const el = document.querySelector('.step:target');
@@ -120,13 +159,22 @@ async function verify(browser, files, root, jsonLinks, width) {
   }
 }
 
-async function main([brief, playwright, executablePath]) {
-  if (!brief || !playwright) throw Error('Usage: node percept/undo_placement_audit.cjs BRIEF_DIR PLAYWRIGHT_DIR [CHROME_EXE]');
+async function main([brief, playwright, ...args]) {
+  let executablePath, study;
+  if (args.length && args[0] !== '--study') executablePath = args.shift();
+  if (args[0] === '--study' && args[1]) {
+    study = path.resolve(args[1]);
+    args.splice(0, 2);
+  }
+  if (!brief || !playwright || args.length) {
+    throw Error('Usage: node percept/undo_placement_audit.cjs BRIEF_DIR PLAYWRIGHT_DIR [CHROME_EXE] [--study STUDY_DIR]');
+  }
   const {chromium} = require(path.resolve(playwright));
   const temp = path.resolve(os.tmpdir());
   const root = fs.mkdtempSync(path.join(temp, 'percept-undo-report-'));
   try {
     const replay = fs.readdirSync(path.join(brief, 'replay')).filter(name => name.endsWith('.html')).sort();
+    const sources = study && sourceTraces(study, replay);
     const names = ['index.html', 'decision.json', ...replay.map(name => 'replay/' + name)];
     fs.mkdirSync(path.join(root, 'replay'));
     const hash = createHash('sha256');
@@ -142,8 +190,11 @@ async function main([brief, playwright, executablePath]) {
     const browser = await chromium.launch(executablePath ? {executablePath} : {channel: 'chrome'});
     try {
       const results = [];
-      for (const width of [390, 1280]) results.push(await verify(browser, files, root, jsonLinks, width));
-      return {public_files_sha256: hash.digest('hex'), browser: browser.version(), results};
+      for (const width of [390, 1280]) results.push(await verify(browser, files, root, jsonLinks, width,
+        width === 390 ? sources : null));
+      const receipt = {public_files_sha256: hash.digest('hex'), browser: browser.version(), results};
+      if (sources) receipt.matched_raw_traces = {episodes: sources.size, projected_steps: results[0].projected_steps};
+      return receipt;
     } finally {
       await browser.close();
     }

@@ -4,11 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**Open design question.** Can the default-text reader verify the count when the line ends with `98` and the next begins with `open slots`? At 375 CSS px even the full structured control saw both fragments and stopped before Apply. Qualify this reading in a controlled scene with a second count and an unrelated adjacent label, then repeat the ordinary preview before comparing Undo placements at that width. [Measured paths and reproduction](docs/UNDO_PLACEMENT.md)
+**Open design question.** At 375 px and 125% text the narrow reader saw only `98` on its last look. Would placing the two-line count higher in the preview let narrow reach Apply and preserve reference Apply within 40 looks? Compare it with the measured enlarged preview, holding the `98 open` / `slots` wrap, button positions, starting fixation and reader fixed. Record the cited words, Apply step and remaining budget before comparing recovery placements. [Enlarged preview evidence](docs/UNDO_PLACEMENT.md#what-happened-at-375-pixels)
 
 ## Completed
 
-Milestones 1–50 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+Milestones 1–54 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **51–54. Choose Undo after a split count at 375 px.** At default text both constrained profiles verified the count and applied the draft. Native plus raised and native plus heading each restored all four required paths. Heading saved 13 looks on each search from the top. [Controlled reader, placement decision and reproduction](docs/UNDO_PLACEMENT.md#reading-the-count-at-375-px)
 
 - **46–50. Choose Undo across two phone widths.** At 393 px and default text, the heading and raised buttons preserved all four recoveries. Heading saved 13 looks on each search from the top. At 125% the raised button preserved three paths at 393 px and two at 375 px. At 375 px and default text, every policy ended before Apply. [Four-layout decision and offline brief](docs/UNDO_PLACEMENT.md)
 

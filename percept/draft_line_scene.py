@@ -30,9 +30,14 @@ def inputs():
 
 
 def trial(capture, count, profile, reader):
+    return run_reader(capture, count, profile, READERS[reader])
+
+
+def run_reader(capture, count, profile, policy_class):
+    """Run an ordinary draft reader and resolve its claim to the projected steps."""
     full = profile == "full-structured"
     episode = run(ReadingScene(capture, expected_count=count), MODES[profile], full_view=full,
-                  policy=READERS[reader](["read"], "slots", ""), max_looks=40)
+                  policy=policy_class(["read"], "slots", ""), max_looks=40)
     trace, verdict = episode["trace"], episode["evaluation"]
     looks = episode["metrics"]["looks"]
     readings = {(step["view"]["view_id"], region["ref"]): dict(step=i, chunks=region["observed_text_chunks"])
