@@ -63,6 +63,22 @@ class Region:
     private_ax_name: str = ""   # never projected
     text_entry: bool = False
     focused: bool = False
+    word_sources: tuple = ()    # trusted (text node, token index) per measured word, when available
+
+
+@dataclass(frozen=True)
+class Reading:
+    chunks: tuple
+    source_words: tuple
+
+
+def supports_phrase(source_words, phrase):
+    """All words must have been cited at consecutive positions in one source and scene."""
+    words = {(scene, node, index): text for scene, node, index, text in source_words}
+    return bool(phrase) and any(
+        text == phrase[0] and all(words.get((scene, node, index + offset)) == word
+                                  for offset, word in enumerate(phrase[1:], 1))
+        for (scene, node, index), text in words.items())
 
 
 def word_boxes(label, x, y, font=16):
@@ -93,6 +109,7 @@ class Episode:
         self.action_ids = set()
         self.reports = None
         self.answer_proof = {}
+        self.answer_word_evidence = {}
         self.receipts = []
         self.private_metrics = {"looks": 0, "errors": 0, "looks_before_target_read": None,
                                 "scroll_attempts": 0, "scrolls_applied": 0}
@@ -137,6 +154,7 @@ class Episode:
         masks = [] if self.full_view else [self._field_box(s) for s in field["occlusion_masks"]]
         visible = lambda b: self.viewport.fits(b) and not any(m.overlaps(b) for m in masks)
         shapes, cues, permissions = [], [], {}
+        self._current_readings = {}
         focus_ref = None
         available = reading["max_words_per_look"] if acquire else self._read_left
         for region in self._regions:
@@ -171,6 +189,7 @@ class Episode:
                 self._text[region.key] = old
             # Never reconstruct a sentence across hidden gaps.
             chunks = []
+            source_words = []
             prev = -2
             for i in eligible:
                 if i not in old:
@@ -184,8 +203,13 @@ class Episode:
                     chunks.append(region.words[i][0])
                 else:
                     chunks[-1] += " " + region.words[i][0]
+                if region.word_sources and region.word_sources[i] is not None:
+                    node, index = region.word_sources[i]
+                    source_words.append((self._epoch, node, index, word))
                 prev = i
             ref = self._id("ref", len(shapes))
+            if chunks:
+                self._current_readings[self._id("view"), ref] = Reading(tuple(chunks), tuple(source_words))
             bounds = vars(Box(**box.rounded(grid, self.viewport)).intersection(fovea))
             hit_area = Box(**bounds)
             clickable = region.button or region.text_entry
@@ -225,17 +249,15 @@ class Episode:
         pair = evidence["view_id"], evidence["ref"]
         if not self.memory_limit or pair[0] != self.view["view_id"]:
             return
-        for r in self.view["observed_regions"]:
-            if r["ref"] == pair[1] and r["observed_text_chunks"]:
-                self._retained.pop(pair, None)
-                self._retained[pair] = tuple(r["observed_text_chunks"])
-                while len(self._retained) > self.memory_limit:
-                    del self._retained[next(iter(self._retained))]
-                break
+        if pair in self._current_readings:
+            self._retained.pop(pair, None)
+            self._retained[pair] = self._current_readings[pair]
+            while len(self._retained) > self.memory_limit:
+                del self._retained[next(iter(self._retained))]
 
     def retained_context(self):
-        return [dict(view_id=view_id, ref=ref, text=list(chunks))
-                for (view_id, ref), chunks in self._retained.items()]
+        return [dict(view_id=view_id, ref=ref, text=list(reading.chunks))
+                for (view_id, ref), reading in self._retained.items()]
 
     def apply(self, action):
         """Receipts contain no trusted target labels or exceptions."""
@@ -275,16 +297,18 @@ class Episode:
             elif t == "stop":
                 submitted = (action["evidence"] +
                              [ref for item in action["answer_items"] for ref in item["evidence"]])
-                legal = self._retained | {(old_view, r["ref"]): tuple(r["observed_text_chunks"])
-                                          for r in self.view["observed_regions"] if r["observed_text_chunks"]}
+                legal = self._retained | self._current_readings
                 if any((ref["view_id"], ref["ref"]) not in legal for ref in submitted):
                     feedback = "invalid_action"
                 else:
                     self.reports = action
-                    self.answer_proof = {
-                        item["question_key"]: tuple(chunk for ref in item["evidence"]
-                                                    for chunk in legal[ref["view_id"], ref["ref"]])
-                        for item in action["answer_items"]}
+                    for item in action["answer_items"]:
+                        readings = [legal[ref["view_id"], ref["ref"]] for ref in item["evidence"]]
+                        key = item["question_key"]
+                        self.answer_proof[key] = tuple(chunk for reading in readings for chunk in reading.chunks)
+                        words = tuple(word for reading in readings for word in reading.source_words)
+                        if words:
+                            self.answer_word_evidence[key] = words
                     status, feedback = "applied", "accepted"
             elif t in ("look", "pointer"):
                 p = action["point_css_px"]

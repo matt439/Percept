@@ -174,7 +174,7 @@ python -m percept.report @matrices --output "$evidence\brief.html"
 
 The brief evaluates each rendering separately. Favor the candidate if it adds at least one verified recovery and preserves every existing recovery, with all required pairs qualified and reaching Apply. A first-reading difference requires both runs to read the target after Apply. See the [first release criteria](ROADMAP.md#2-use-it-for-one-new-design-decision).
 
-The enlarged setting uses 125% CSS root font size at the same 393 × 852 CSS-pixel viewport and device pixel ratio of 2. The browser measures both settings against the same open preview. The root font grew from 16 to 20 CSS px and the Apply label from 15 to 18.75 CSS px. The preview explanation wrapped from four to five lines. The `98 open slots` phrase grew from 16 to 20 CSS px, moved down about 132 CSS px and occupied one line instead of two. The measured preview ranges were within the viewport and their overflow clipping bounds.
+The enlarged setting uses 125% CSS root font size at the same 393 × 852 CSS-pixel viewport and device pixel ratio of 2. The browser measures both settings against the same open preview. The root font grew from 16 to 20 CSS px and the Apply label from 15 to 18.75 CSS px. The preview explanation wrapped from four to five lines. The `98 open slots` phrase grew from 16 to 20 CSS px, moved down about 132 CSS px and occupied one line instead of two. The measured preview ranges were within the viewport and their overflow clipping bounds. The [November 30 rerun](#undo-placement-after-qualifying-status-reading) repeated this comparison with a policy that can cite two overlapping text fragments on that line.
 
 The fixture moves the original Undo control beside the Marwyn name, with an 8 CSS-pixel gap, after Apply. The trusted geometry records the control and row bounds. Each scripted placement check clicked the moved button at its measured point and verified the original editor state after Undo.
 
@@ -195,6 +195,47 @@ All 24 fixtures qualified across the four matrices in `artifacts/undo-row-compar
 **Keep native Undo at default text.** The row placement lost both constrained recoveries for the search that starts near Apply and added none. In the foveated reference coverage pair, native Undo was first read and clicked at replay step 17. With Undo beside Marwyn, the policy reached step 42 with its look budget exhausted and Undo unread. The paired difference in looks to first reading is defined only for the full structured control, where it is zero.
 
 **The enlarged-text placement decision is inconclusive.** The full structured control recovered on both layouts. The constrained policies stopped before Apply on both. In the foveated reference replay, steps 12 and 30 show `slots (38` and `98 open` at the same line height in separate observations. The policy requires the complete phrase or a supported cross-line join for the status answer, so those observations never satisfied its Apply prerequisite. The narrow condition acquired only a fragment of the status. The private fixture proof still verified geometry and restoration in a separate replay after each pre-Apply policy stop.
+
+## Enlarged status reading benchmark
+
+Run the standalone scene with the same Chrome and pinned Playwright dependency used for DeckLab. Choose a new output directory. The scene runs in an offline browser context and uses the DeckLab word-range extractor, the normal episode projection and the production status reader. Prescribed look points make text acquisition repeatable independently of search strategy.
+
+```powershell
+python -m percept.reading_benchmark --decklab C:\Projects\DeckLab --output artifacts\status-reading-benchmark
+```
+
+Both scenes qualified at 393 × 852 CSS px, DPR 2, with the root and status text enlarged from 16 to 20 CSS px. In the continuous phrase, the rendered bounds at y=551 extended from x=68.00 to 89.56 for `98`, 95.03 to 140.30 for `open`, and 145.77 to 186.09 for `slots`. The other scene split the labels with a visible divider on the same line. Chrome 158.0.8127.37 and playwright-core 1.65.0 produced the results in `artifacts/status-reading-benchmark-002`. The directory contains trusted geometry in `captures.json`, policy-visible steps in `projected-traces.json` and the independent verdicts in `summary.json`.
+
+| Paid look (CSS px) | Continuous phrase | Separate labels |
+| --- | --- | --- |
+| (196, 536) | `slots (38` | `slots (38` |
+| (120, 536) | `98 open` | `98 open` |
+| (145, 536) | `open slots` in one region | `open` and `slots` in separate regions |
+
+All eight trials met their expected outcomes. The reference policy reported 98 for the continuous phrase after three paid looks in each prescribed order. It cited two distinct views with overlapping text on the same line, including the order that read `open slots` before `98 open`. It left the answer unset for the divided labels. The full structured control read the continuous phrase in its initial projection and left the divided labels unanswered.
+
+For an independent check, a scripted stop claimed 98 using two valid references to the divided labels. The broker accepted the references and the evaluator rejected the claim. The evaluator checks that the cited words occupy consecutive token positions in one source text node in the same scene revision. This also supports a line wrap within that node. A phrase split by inline markup across text nodes is outside this check. Node identity and token indices stay in trusted evidence.
+
+## Undo placement after qualifying status reading
+
+On November 30, 2026, the enlarged native reference control independently verified 98, temporary Apply and restoration in 20 looks. In its trace, steps 13 and 14 supplied `98 open` and `open slots`, step 16 activated Apply, and step 22 activated Undo. Evidence is in `artifacts/reading-control-20261130-01`.
+
+The [four matrix commands](#undo-beside-the-changed-marwyn-row) were repeated with the same revised policy at both text sizes and a fresh output root, `artifacts/undo-reading-20261130`. All 24 fixtures qualified. All 12 pairs matched starting conditions and verified the layout treatment. Input hashes matched across all four matrices. Each fixture disposed of its temporary data, with zero persistent writes or screenshots. The table gives independent policy outcomes and total episode looks.
+
+| Rendering | Search | Profile | Native Undo | Undo beside Marwyn |
+| --- | --- | --- | --- | --- |
+| Both sizes | Both searches | Full structured | 0, restored | 0, restored |
+| Default | Outward from Apply | Reference / narrow | 15 / 20, restored | 40 each, Undo unread |
+| Default | Top to bottom | Reference / narrow | 40 each, Undo unread | 40 each, Undo unread |
+| 125% | Outward from Apply | Reference | 20, restored | 40, Undo unread |
+| 125% | Top to bottom | Reference | 40, Undo unread | 40, Undo unread |
+| 125% | Both searches | Narrow | 40, ended before Apply | 40, ended before Apply |
+
+**Keep native Undo at default text.** Moving it beside Marwyn again lost both constrained recoveries in the outward search and added none. **At 125%, the outward reference search favors native Undo.** Both placements reached Apply at step 16. The native policy read Undo and restored the editor at step 22. The row-placement policy exhausted its budget without reading Undo. The paired difference in looks to first reading is zero for the full controls and unset for every constrained pair.
+
+The overall 125% decision remains inconclusive under the predeclared rule that all required pairs must reach Apply. The enlarged narrow trace read `98 open` and later `slots` in separate views. At 78.60 CSS px wide, its aperture could not fit the 92.66 CSS px span of `open slots` in this preview. Open `undo-design-brief.html` in the new output root for the recommendation and its links to `undo-replay.html`. To regenerate them from the matrices, use the [offline replay commands](#offline-undo-replay).
+
+The reference-profile CSV and Commander regression fixtures both qualified and the independent evaluators passed, using 21 and 27 looks respectively. Their evidence is in `artifacts/reading-csv-regression-20261130` and `artifacts/reading-commander-regression-20261130`.
 
 ## Offline Undo replay
 

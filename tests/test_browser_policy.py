@@ -92,6 +92,60 @@ class BrowserPolicyTest(unittest.TestCase):
         self.assertEqual(["view-aaaaaaaa","view-bbbbbbbb"],
                          [v["view_id"] for v in p.answer_evidence()])
 
+    def test_same_line_number_and_overlapping_phrase_can_arrive_in_either_order(self):
+        def observation(index, x, text):
+            return dict(view_id=f"view-{index:08x}", viewport_css_px=dict(width=393, height=852),
+                        geometry_grid_css_px=4, fixation_css_px=dict(x=x+55, y=560),
+                        budgets=dict(actions_remaining=40, looks_remaining=30),
+                        peripheral_cues=[], observed_regions=[dict(
+                            ref=f"ref-{index:08x}", perceived_affordance="text_block",
+                            pointer_permission="none", observed_text_chunks=[text],
+                            bounds_css_px=dict(x=x, y=552, width=110, height=28))])
+
+        count = observation(1, 65, "98 open")
+        bridge = observation(2, 90, "open slots")
+        suffix = observation(3, 141, "slots (38")
+        for views in ((suffix, count, bridge), (count, suffix, bridge), (bridge, count)):
+            with self.subTest(order=[v["view_id"] for v in views]):
+                policy = DraftPolicy(["read"], "slots", "")
+                for view in views[:-1]:
+                    self.assertEqual("look", policy.next(view)["type"])
+                    self.assertEqual([], policy.answer_items())
+                stop = policy.next(views[-1])
+                self.assertEqual("complete", stop["report_status"])
+                self.assertEqual([dict(question_key="slots", value=98, evidence=[
+                    dict(view_id="view-00000001", ref="ref-00000001"),
+                    dict(view_id="view-00000002", ref="ref-00000002"),
+                ])], stop["answer_items"])
+
+    def test_same_line_join_requires_matching_geometry_words_and_scene(self):
+        view = dict(view_id="view-00000001", viewport_css_px=dict(width=393, height=852),
+                    geometry_grid_css_px=4)
+        count = dict(ref="ref-00000001", bounds_css_px=dict(x=65, y=552, width=110, height=28))
+        candidate = dict(ref="ref-00000002", bounds_css_px=dict(x=90, y=552, width=110, height=28))
+        cases = [
+            ("slots", candidate),
+            ("open other slots", candidate),
+            ("open slots", dict(candidate, bounds_css_px=dict(x=175, y=552, width=70, height=28))),
+            ("open slots", dict(candidate, bounds_css_px=dict(x=90, y=576, width=110, height=28))),
+            ("open slots", dict(candidate, bounds_css_px=dict(x=44, y=552, width=110, height=28))),
+            ("open slots", dict(candidate, perceived_affordance="button_like")),
+            ("open slots", dict(candidate, geometry_quality="uncertain")),
+        ]
+        for label, region in cases:
+            with self.subTest(label=label, region=region):
+                policy = DraftPolicy(["read"], "slots", "")
+                self.assertIsNone(policy.read_answer("72 open", view, count))
+                self.assertIsNone(policy.read_answer(label, dict(view, view_id="view-00000002"), region))
+                self.assertEqual([], policy.answer_evidence())
+
+        policy = DraftPolicy(["read"], "slots", "")
+        self.assertIsNone(policy.read_answer("72 open", view, count))
+        self.assertIsNone(policy.read_answer("open slots", view, candidate))
+        policy.accept({"type": "look"}, {"status": "stale"})
+        self.assertEqual([], policy.remember())
+        self.assertIsNone(policy.read_answer("open slots", dict(view, view_id="view-00000002"), candidate))
+
     def test_csv_template_requires_observed_button_words_never_clicked(self):
         policy = CsvPolicy()
         policy.stage = 3

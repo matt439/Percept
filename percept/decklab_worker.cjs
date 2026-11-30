@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
-const { run } = require('./common.js');
 
 const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
 const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
@@ -20,7 +19,9 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
       && r.right <= innerWidth && r.bottom <= innerHeight;
     const rect = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
+    let textNode = 0;
     for (let n; (n = tree.nextNode());) {
+      const sourceNode = textNode++;
       const el = n.parentElement;
       if (el.closest('script, style, noscript') || el.getAttribute('aria-hidden') === 'true') continue;
       if (el.checkVisibility && !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
@@ -28,11 +29,14 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
       if (style.visibility !== 'visible' || +style.opacity === 0) continue;
       let segment = [];
       const flush = () => {
-        if (segment.length) text.push({font_css_px:parseFloat(style.fontSize),
+        if (segment.length) text.push({source_node:sourceNode, font_css_px:parseFloat(style.fontSize),
           fg:style.color, own_bg:style.backgroundColor, resolved_contrast:null, words:segment});
         segment = [];
       };
+      let wordIndex = 0;
       for (const word of n.textContent.matchAll(/\S+/gu)) {
+        // Keep original positions across clipping and line wraps for the private evaluator.
+        const sourceIndex = wordIndex++;
         const range = document.createRange();
         range.setStart(n, word.index);
         range.setEnd(n, word.index + word[0].length);
@@ -42,7 +46,7 @@ async function snapshot(page, {entry = false, retainFocus = false} = {}) {
         const top = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
         if (!top || !(el === top || el.contains(top))) { flush(); continue; }
         if (segment.length && Math.abs(segment.at(-1).box.y - r.y) > 4) flush();
-        segment.push({text:word[0], box:rect(r)});
+        segment.push({text:word[0], box:rect(r), source_index:sourceIndex});
       }
       flush();
     }
@@ -472,12 +476,8 @@ function marwynHooks(review, page, before, capture, discovery = null) {
     async evaluate(req) {
       const after = await editorState(page);
       const restored = applied && JSON.stringify(before) === JSON.stringify(after) && (!discovery || undoActivated);
-      const fragments = req.proof.slots || [];
-      const direct = fragments.some(fragment => /\b98 open slots\b/.test(fragment));
-      const wrapped = fragments.some(fragment => /\b98 open$/.test(fragment))
-        && fragments.some(fragment => /^slots\b/.test(fragment));
       const answerCorrect = req.answers.slots === 98;
-      const evidenceBacked = direct || wrapped;
+      const evidenceBacked = req.slots_supported === true;
       if (restored) await capture('restored');
       const discoveryChecks = discovery ? evaluateDiscovery(discovery,createActivated) : {};
       return {applied, restored, answer_correct:answerCorrect, observed_answer_supported:evidenceBacked,
@@ -642,7 +642,7 @@ async function openMarwynPreview(page, build, capture, name, phase) {
   return preview;
 }
 
-run('percept-qualification', async review => {
+async function qualify(review) {
   if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
   const discovering = process.env.PERCEPT_TASK === 'commander-discovery';
   review.report.task = discovering ? 'commander-discovery' : 'marwyn';
@@ -790,4 +790,7 @@ run('percept-qualification', async review => {
   } finally {
     report.unexpected_write_requests = unexpectedWrites;
   }
-});
+}
+
+module.exports = {snapshot};
+if (require.main === module) require('./common.js').run('percept-qualification', qualify);

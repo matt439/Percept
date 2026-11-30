@@ -181,8 +181,10 @@ def run(adapter, profile, seed=0, *, full_view=False, policy=None):
         result = ep.apply(action)
         policy.accept(action, result)
         trace.append(dict(view=view, action=action, receipt=result))
+    # Adapters that supply private source positions can check the provenance of cited words.
+    evidence = {"word_evidence": ep.answer_word_evidence} if ep.answer_word_evidence else {}
     result = dict(metrics={**ep.private_metrics, "actions": len(trace)},
-                  evaluation=adapter.evaluate(ep.reports, ep.answer_proof), trace=trace, profile=profile,
+                  evaluation=adapter.evaluate(ep.reports, ep.answer_proof, **evidence), trace=trace, profile=profile,
                   full_view=full_view, seed=seed)
     if contextual:
         result["external"] = policy.report(initial_view, seed)

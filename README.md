@@ -23,6 +23,8 @@ The [Validation notes](docs/VALIDATION.md) cover the screenshot-free DeckLab fix
 
 Generate the [row-placement brief and offline replay](docs/VALIDATION.md#undo-beside-the-changed-marwyn-row) to see the outcome for each rendering and open the steps behind the placement recommendation.
 
+The [125% status-reading benchmark](docs/VALIDATION.md#enlarged-status-reading-benchmark) shows which two observations support reading `98 open slots`. In the [repeated placement comparison](docs/VALIDATION.md#undo-placement-after-qualifying-status-reading), the reference policy used those observations to reach Apply on both layouts. The outward search recovered with native Undo. The narrow profile still ended before Apply.
+
 ## Project docs
 
 - [Documentation](docs/README.md) links the original plan, design contracts and exploratory ideas.

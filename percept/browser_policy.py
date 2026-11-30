@@ -1,10 +1,11 @@
 """Internal trusted broker process for a DeckLab observation policy run."""
+from dataclasses import dataclass
 import json
 import os
 import re
 import sys
 
-from .core import Box, Region
+from .core import Box, Region, supports_phrase
 from .demo import BASELINE, NARROW, ScanPolicy, run
 from .external_policy import ExternalPolicy
 
@@ -51,17 +52,22 @@ class LiveBrowser:
             words = [(w["text"], Box(**w["box"])) for w in row["words"]]
             if not words:
                 continue
+            sources = tuple((row["source_node"], w["source_index"])
+                            if "source_node" in row and "source_index" in w else None
+                            for w in row["words"])
             match = next((pending for _, box, pending in controls if all(box.fits(b) for _, b in words)), None)
             if match is not None:
-                match.extend((w, b, row["font_css_px"]) for w, b in words)
+                match.extend((w, b, row["font_css_px"], source) for (w, b), source in zip(words, sources))
             else:
                 regions.append(Region(f"row-{len(regions)}", union([b for _, b in words]),
-                                      tuple(words), font_css_px=row["font_css_px"], contrast=None))
+                                      tuple(words), font_css_px=row["font_css_px"], contrast=None,
+                                      word_sources=sources))
         visual_controls = [
-            Region(f"control-{i}", box, tuple((w, b) for w, b, _ in words),
+            Region(f"control-{i}", box, tuple((w, b) for w, b, _, _ in words),
                    button=not control.get("text_entry", False),
-                   font_css_px=min((f for _, _, f in words), default=16), contrast=None,
-                   text_entry=control.get("text_entry", False), focused=control.get("focused", False))
+                   font_css_px=min((f for _, _, f, _ in words), default=16), contrast=None,
+                   text_entry=control.get("text_entry", False), focused=control.get("focused", False),
+                   word_sources=tuple(source for _, _, _, source in words))
             for i, (control, box, words) in enumerate(controls)
         ]
         return self.revision, tuple(visual_controls + regions)
@@ -94,10 +100,14 @@ class LiveBrowser:
             return False  # CSV separates field and template proof from the Undo metric.
         return chunk == "Undo"
 
-    def evaluate(self, report, proof=None):
+    def evaluate(self, report, proof=None, *, word_evidence=None):
         answers = {item["question_key"]: item["value"]
                    for item in (report or {}).get("answer_items", []) if item["evidence"]}
+        slots = answers.get("slots")
+        slots_supported = type(slots) is int and supports_phrase(
+            (word_evidence or {}).get("slots", ()), (str(slots), "open", "slots"))
         return exchange("evaluate", answers=answers, proof=proof or {},
+                        slots_supported=slots_supported,
                         claimed_complete=bool(report and report["report_status"] == "complete"))
 
 
@@ -149,15 +159,22 @@ class CoverageScan(ScanPolicy):
         return self.first_unvisited(choices, w, h)
 
 
+@dataclass(frozen=True)
+class StatusFragment:
+    text: str
+    box: Box
+    evidence: dict
+
+
 class DraftPolicy(CoverageScan):
-    """Recognize the requested status, including a possible visible line wrap."""
-    count = None
-    qualifier = None
-    combined = False
+    """Read the status from contiguous words or linked projected fragments."""
 
     def __init__(self, stages, question_key, read_prefix, *, scan_strategy="coverage"):
         super().__init__(stages, question_key, read_prefix)
         self.scan_strategy = scan_strategy
+        self.count = None
+        self.qualifier = None
+        self.combined = False
 
     def choose_look(self, view, goal, local, cues, grid):
         if self.scan_strategy == "top-to-bottom" and goal == "Undo":
@@ -176,18 +193,28 @@ class DraftPolicy(CoverageScan):
                    for r in view["observed_regions"]):
                 return [(x+d,y) for d in (-16,16,-28,28)]
             return []
-        if bool(self.count) == bool(self.qualifier):
-            return []
         w, h = (view["viewport_css_px"][k] for k in ("width", "height"))
+        points = []
         if self.qualifier:
-            x, y, _ = self.qualifier
-            # A chunk beginning with a qualifier near the left edge may continue
-            # a line ending at the right. Probe that edge at nearby heights.
-            return [(.875*w, v) for offset in (0, -.025, -.05, .025, -.075)
-                    if 0 <= (v := y + offset*h) < h]
-        _, x, y, _ = self.count
-        return [(.125*w, v) for offset in (0, .025, .05, -.025, .075)
-                if 0 <= (v := y + offset*h) < h]
+            box = self.qualifier.box
+            y = box.centre()[1]
+            if box.x <= .35*w and self.qualifier.text == "slots" and not self.count:
+                points.extend((.875*w, y + offset*h) for offset in (0, -.025, -.05, .025, -.075))
+            # Look left for the number, then across the seam for shared words.
+            points.extend((box.x + fraction*box.width, y) for fraction in (-.3, 0, -.5, .15))
+        if self.count:
+            box = self.count.box
+            x, y = box.centre()
+            if box.x + box.width >= .65*w and not self.qualifier:
+                points.extend((.125*w, y + offset*h) for offset in (0, .025, .05, -.025, .075))
+            points.extend((x + fraction*box.width, y) for fraction in (.25, .4, .6, .8))
+        if not points:
+            for region in view["observed_regions"]:
+                if "open" in (region["observed_text_chunks"] or ()):
+                    box = Box(**region["bounds_css_px"])
+                    x, y = box.centre()
+                    points.extend((x + fraction*box.width, y) for fraction in (-.2, .25))
+        return points
 
     def matches_button(self, label, goal):
         # Two visible words may identify the only requested preview conversion
@@ -195,34 +222,56 @@ class DraftPolicy(CoverageScan):
         return label == goal or (goal == "Use this draft" and label in ("Use this", "this draft"))
 
     def read_answer(self, label, view, region):
+        if region.get("perceived_affordance", "text_block") != "text_block":
+            return None
         match = re.search(r"\b(\d+) open slots\b", label)
         if match:
             return int(match[1])
+        if region.get("geometry_quality") == "uncertain":
+            return None
         w = view["viewport_css_px"]["width"]
         box = Box(**region["bounds_css_px"])
-        y = box.centre()[1]
         ref = dict(view_id=view["view_id"], ref=region["ref"])
-        # Judge actual projected line geometry, not where gaze happened to be.
-        # The full-view control can read both lines in one observation.
-        right = box.x + box.width
-        if right >= .65*w and (match := re.search(r"\b(\d+) open$", label)):
-            self.count = (int(match[1]), right, y, ref)
-        if box.x <= .35*w and re.match(r"^slots\b", label):
-            self.qualifier = (box.x, y, ref)
-        if self.count and self.qualifier and 12 <= self.qualifier[1] - self.count[2] <= 40:
+        if match := re.search(r"\b(\d+) open$", label):
+            self.count = StatusFragment(match[1], box, ref)
+        elif match := re.match(r"^(open slots|slots)\b", label):
+            self.qualifier = StatusFragment(match[1], box, ref)
+        else:
+            return None
+        if not self.count or not self.qualifier or self.count.evidence == self.qualifier.evidence:
+            return None
+        left, right = self.count.box, self.qualifier.box
+        dx = right.centre()[0] - left.centre()[0]
+        dy = right.centre()[1] - left.centre()[1]
+        grid = view.get("geometry_grid_css_px", 4)
+        # A projected region is clipped to the fovea. Its edges alone cannot
+        # disambiguate neighboring words. Read 'open' in both same-line chunks.
+        overlap = left.intersection(right)
+        same_line = (self.qualifier.text == "open slots"
+                     and self.count.evidence["view_id"] != self.qualifier.evidence["view_id"]
+                     and dx > 0 and abs(dy) <= grid and overlap.width > grid and overlap.height > grid)
+        wrapped = (self.qualifier.text == "slots" and left.x + left.width >= .65*w
+                   and right.x <= .35*w and 12 <= dy <= 40)
+        if same_line or wrapped:
             self.combined = True
-            return self.count[0]
+            return int(self.count.text)
         return None
 
     def answer_evidence(self):
         if self.combined:
-            return [self.count[-1], self.qualifier[-1]]
+            return [self.count.evidence, self.qualifier.evidence]
         return super().answer_evidence()
 
     def remember(self):
         if self.answer:
             return self.answer_evidence()
-        return [piece[-1] for piece in (self.count, self.qualifier) if piece]
+        return [piece.evidence for piece in (self.count, self.qualifier) if piece]
+
+    def accept(self, action, receipt):
+        if self.answer is None and (receipt["status"] == "stale" or (
+                receipt["status"] == "applied" and action["type"] in ("pointer", "scroll", "type_text"))):
+            self.count = self.qualifier = None
+        super().accept(action, receipt)
 
 
 class CommanderPolicy(DraftPolicy):
