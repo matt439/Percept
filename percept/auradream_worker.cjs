@@ -14,7 +14,9 @@ const env = process.env;
 const task = env.PERCEPT_TASK;
 const routes = task === 'gallery-routes' ? require('./auradream_routes.cjs') : null;
 const gallery = task === 'gallery-restore' || !!routes;
-const selection = task === 'gallery-selection' ? require('./auradream_selection.cjs') : null;
+const captionOrder = task === 'gallery-captions' ? ['Lighthouse','Harbour']
+  : task === 'gallery-captions-reversed' ? ['Harbour','Lighthouse'] : null;
+const selection = task === 'gallery-selection' || captionOrder ? require('./auradream_selection.cjs') : null;
 const target = selection ? '#btn-bin[aria-pressed="false"]' : gallery ? '#lb-restore' : '#prompt-note-undo';
 const original = 'Percept unsaved lighthouse sketch';
 const saved = 'Percept saved harbour drawing';
@@ -127,7 +129,7 @@ async function runPolicy(page, hooks) {
   const profile = env.PERCEPT_POLICY, strategy = env.PERCEPT_SCAN_STRATEGY;
   const module = env.PERCEPT_CONFORMANCE === '1' ? 'percept.conformance_policy' : 'percept.auradream_policy';
   const args = ['-m',module,'--task',routes ? 'gallery-restore' : task,'--profile',profile,'--scan-strategy',strategy];
-  const targetSelector = routes ? routes.targetSelector : target;
+  const targetSelector = captionOrder ? '[data-percept-selection-target]' : routes ? routes.targetSelector : target;
   if (env.PERCEPT_VIEWPORT_WIDTH) args.push('--measure-viewport');
   if (env.PERCEPT_RECOVERY_CONDITION) args.push('--resume-notices');
   if (env.PERCEPT_MAX_LOOKS) args.push('--max-looks',env.PERCEPT_MAX_LOOKS);
@@ -220,7 +222,8 @@ async function runPolicy(page, hooks) {
 async function main() {
   assert(gallery || selection || task === 'setup-recovery');
   const layout = env.PERCEPT_LAYOUT, installed = env.PERCEPT_FIXTURE_LAYOUT || layout;
-  const allowed = routes ? ['native', 'dual-restore'] : selection ? ['native', 'bin-beside-heading'] :
+  const allowed = routes ? ['native', 'dual-restore'] : captionOrder ? ['native', 'caption-below']
+    : selection ? ['native', 'bin-beside-heading'] :
     gallery ? ['native', 'restore-first'] : ['native', 'undo-first', 'undo-beside-prompt'];
   assert(allowed.includes(layout) && allowed.includes(installed));
   const apiOrigin = new URL(env.PERCEPT_BASE_URL);
@@ -275,10 +278,10 @@ async function main() {
       }
       await route.continue();
     });
-    const fixture = selection ? await selection.prepareSelection(page,context,{ready,inventory,request})
+    const fixture = selection ? await selection.prepareSelection(page,context,{ready,inventory,request},captionOrder,installed)
       : gallery ? await prepareGallery(page,context) : await prepareSetup(page);
     report.fixture = selection ? {start:'gallery with two binned drawings',requested:'Lighthouse',other:'Harbour',
-      requested_seed:fixture.image.seed,other_seed:fixture.other.seed}
+      requested_seed:fixture.image.seed,other_seed:fixture.other.seed,...(captionOrder ? {caption_order:captionOrder} : {})}
       : gallery ? {start:'one binned synthetic drawing',image_seed:fixture.image.seed}
       : {start:'one selected saved setup',original_seed:49,saved_seed:17};
     if (widthExperiment) {
@@ -299,6 +302,10 @@ async function main() {
       routeState = await routes.install(page, layout, installed);
       report.treatment = routeState.treatment;
       report.recovery_routes = {boxes:routeState.boxes, activation:null};
+      if (widthExperiment) {
+        report.gallery_layout = await sampleGallery(page);
+        if (routeState.boxes.secondary) report.gallery_secondary_layout = await sampleGallery(page, routes.selectors.secondary);
+      }
     } else if (gallery) {
       save('suite-start.json',await capture(page,target));
       const before = await rect(page,target);
@@ -378,7 +385,7 @@ async function main() {
     if (routes) {
       actorRunning = false;
       const probes = await routes.probe(browser, contextOptions, installed, routeState.boxes, fixture,
-        {request, prepareGallery, inventory}, apiOrigin.origin);
+        {request, prepareGallery, inventory}, apiOrigin.origin, widthExperiment ? report.rendering : null);
       report.treatment.route_probes = probes;
       report.milestones.route_probes_verified = Object.entries(probes).every(([route, proof]) =>
         proof.recipient === route && proof.trusted && proof.restored && proof.queue_empty && proof.control_removed);

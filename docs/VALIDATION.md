@@ -667,6 +667,50 @@ Fresh reference pairs for the earlier DeckLab raised-Undo and AuraDream relocate
 
 A separate local registration for a practice checklist exercised the same workflow with independently named app, task and scenario IDs. Two Clear buttons invoked the course's ordinary reset. The full structured policy cleared the saved ticks through native, and the reference policy missed both layouts. All eight fixtures cleaned up. The `route_choice` command, given that app's registration, reported that neither layout met the reference requirement. [Register another route study](ADAPTERS.md#compare-two-controls-for-the-same-action)
 
+## Recovery and finding the intended action
+
+### Two Restore controls at 640 pixels
+
+Add upper-left Restore alongside native in AuraDream's 640 × 720 lightbox at default text if the priority is a quicker verified recovery under the reference search. The policy restored the drawing after 35 paid looks through native alone (step 36) and after 17 through the extra button (step 18). At 125% text, keep native alone. Both layouts restored the drawing through native at step 16 after 15 looks. At 960 × 720 and default text the earlier comparison also favored one button, with 14 looks on both layouts.
+
+The four design pairs qualified. Both full structured comparisons restored the drawing at step 1. The unchanged repeat reproduced the native trace, and deliberately omitting the second control failed treatment qualification even though the policy independently recovered. All 12 fixtures recorded cleanup. The saved suite is `artifacts/restore-640-01/matrix.json`. Open its `replay/index.html` at `#pair-3-baseline-36`, `#pair-3-candidate-18` and `#pair-4-candidate-16` to see which button received the click. [Reproduction commands and the separate 960-pixel comparison](RESTORE_640.md)
+
+### Enlarged draft count and Undo
+
+Keep the original wrap in DeckLab's 125% preview. A deliberate break after “98 open” let two prescribed narrow looks acquire the count and qualifier from the same status. The ordinary narrow policy spent all 40 looks and stopped at step 41 before Apply on either layout. The changed wrap also lost the reference policy's working path. On the original preview it supported the count at steps 13–14 and applied the draft at step 16.
+
+The controlled scene exercised 98, a held-back count of 47, unrelated labels and restoration of the original wrap. The evaluator rejected counts assembled from unrelated labels. The pinned preview comparison covered five matched pairs with native Undo held fixed. Both ordinary narrow searches missed the prerequisite, so the proposed enlarged-text comparison of one versus two Undo buttons remains conditional. The separate default-text regression preserved recovery on both outward searches and regained both top-to-bottom recoveries with the raised button. [Measurements, controls and reproduction commands](DRAFT_WRAP.md)
+
+### Checklist button size and placement
+
+Use **12 CSS px** for the course's “Clear the ticks” button under the tested reference profile. At the native position both 12 and 13 px let the policy read the label and clear the two saved ticks after 27 paid looks. At the original 11 px it spent 40 looks without reading the label. Restoring that style reproduced the miss. The full structured control cleared the list at all three sizes.
+
+At 12 px, raising the button reduced the reference search from 27 to six looks. In `artifacts/m29-course-size-01/qualification/placement/replay/index.html`, compare `#pair-2-baseline-28` with `#pair-2-candidate-7`. Each click left the page and saved checklist empty and the tally at zero. The 24 fixtures covered size, placement, reversal and authoring controls. All recorded cleanup. [Sizes, button bounds, reflow and reproduction commands](COURSE_BUTTON_SIZE.md)
+
+### Gallery bin captions and image order
+
+**The placement choice remains open across both image orders.** With Lighthouse first, the reference search read the below-thumbnail caption at step 18, opened Lighthouse at step 19 and restored it at step 22. Harbour stayed binned. With the order reversed, it entered the bin at step 5 and missed Lighthouse under both placements. The full structured control stopped before entering the bin on all four layouts. All four design pairs qualified and both authoring controls met expectations. [Image order, decisive steps and reproduction commands](GALLERY_CAPTIONS.md)
+
+### Blank template beside the printing fields
+
+At default text in DeckLab's collection import, put the blank-template button beside the first guide line. The reference policy read both printing fields and identified the button after 17 paid looks. The full control still completed and the narrow reader kept its field evidence. At 125% text, keep the button below the guide. The full reader finished on that layout. Beside the guide, the four-line button label was visible, but the policy ended without the cited answer. Neither constrained policy reached the sheet from the collection at that size.
+
+The 12 design pairs covered both renderings, three profiles and two starts. All qualified. Four additional pairs tested unchanged and deliberately omitted treatments. All 32 fixtures retained the empty collection and recorded cleanup. In `artifacts/csv-template-qualified01/replay/index.html`, compare `#pair-3-candidate-20` (default reference answer), `#pair-2-baseline-3` (125% full answer) and `#pair-2-candidate-45` (125% full stop). [Measurements, diagnostic starts and reproduction commands](CSV_TEMPLATE.md)
+
+### Keyboard label for Commander search
+
+Place “Commander search” beside the focused field for the tested keyboard path. With the label there, the reference policy read “search” at step 19 and “Commander” at step 20. It typed Marwyn at step 21. The first Escape cleared the native search input, the second closed the sheet, and the policy verified focus back on Build at step 29. The full control completed at step 8. With the label in the sheet heading, both policies read it but failed to associate it with the focused field within 40 looks.
+
+The controlled scene included a second textbox with an unrelated label, reversed rows and a label immediately above the intended field. The fixture checked input delivery to the real search field and pointer access. Covering the focus indicator prevented Enter from activating Build. Deliberately omitting the move failed placement qualification. [Controlled trials, keyboard replay and reproduction commands](COMMANDER_FIELD.md)
+
+### Verification of the six design decisions
+
+The recorded studies and default Undo regression used 112 disposable app fixtures. All recorded cleanup. An independent audit checked 2,404 projected steps against the public schemas and verified look and action debits, focus for typing, current-view input and the absence of new words before the first paid look under the constrained profiles. The reading and keyboard scenes separately exercised 27 and ten controlled trials. The app fixtures used DeckLab `f2ec34ac8aba`, AuraDream `59c4bc4f68d0` and Manual Transmission Course `f3a27cd30a21`. These measurements describe the tested policies.
+
+The unit suite passed 359 tests, the contract validator passed 86 checks, and all six synthetic demo episodes verified recovery. The recorded Commander field, bin-caption and course placement reports rebuilt byte-for-byte from their saved inputs. The earlier DeckLab and AuraDream portability reports and the original course placement report also rebuilt byte-for-byte, using the course registration archived with its original measurements.
+
+A final run from the integrated worktree repeated the Restore comparisons at 640 and 960 pixels and both CSV starts. All 26 matched pairs reproduced their qualification or expected control outcome, independent policy verdicts, decisive steps and look counts. All 52 projected traces matched their earlier runs exactly. The matrices are in `artifacts/m26-32-verification/restore-widths` and `artifacts/m26-32-verification/csv-template`.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

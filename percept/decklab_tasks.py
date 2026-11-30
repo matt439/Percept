@@ -1,6 +1,7 @@
 """DeckLab workflows and controlled placements."""
 from dataclasses import replace
 from .browser_policy import UNDO_TASK
+from .csv_template_evidence import csv_template_evidence, csv_template_fixture
 from .commander_correction_evidence import correction_evidence
 from .commander_correction_checks import correction_fixture
 from .route_evidence import decklab_route_evidence
@@ -53,6 +54,24 @@ CSV = TaskDefinition(
     completion_checks=("guidance_verified", "set_code_supported", "collector_number_supported",
                        "template_observation_supported", "template_visible"),
     evidence=csv_evidence,
+)
+
+CSV_TEMPLATE = replace(
+    CSV, id="csv-template", title="Blank CSV template at the import entry",
+    question="Should the blank-template button sit below the guide or beside its first line?",
+    priority="Preserve cited printing fields and existing completions, and gain verified guidance from the collection.",
+    layouts={"entry-template-below": "Template below the guide",
+             "entry-template-beside": "Template beside the first line"},
+    baseline="entry-template-below", evidence=csv_template_evidence, fixture_evidence=csv_template_fixture,
+)
+
+CSV_GUIDANCE_SHEET = replace(
+    CSV_TEMPLATE, id="csv-guidance-sheet", title="Blank CSV template from the open import sheet",
+    start="The import sheet is open over the empty collection with its export disclosure closed.",
+    question="Which printing fields and template can be identified when the import sheet is already open?",
+    start_scope="open dialog", treatment_at_start=True,
+    fixture_checks={**CSV_TEMPLATE.fixture_checks, "sheet_start_verified": True},
+    diagnostic_scope="The fixture opened the import sheet. Use the ordinary collection start to decide placement.",
 )
 
 COMMANDER = TaskDefinition(
@@ -115,12 +134,24 @@ COMMANDER_CORRECTION = TaskDefinition(
 )
 
 TASKS = {task.id: task for task in (
-    UNDO, UNDO_ROUTES, CSV, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET, COMMANDER_CORRECTION)}
+    UNDO, UNDO_ROUTES, CSV, CSV_TEMPLATE, CSV_GUIDANCE_SHEET, COMMANDER, COMMANDER_ENTRY, COMMANDER_SHEET,
+    COMMANDER_CORRECTION)}
 
 
 SCENARIOS = {s.id: s for s in (
     Scenario("undo-recovery", "Undo beside the changed row", UNDO, "row-undo"),
     Scenario("csv-guidance", "CSV guidance at the import entry point", CSV, "entry-guidance"),
+    Scenario("csv-template", "Find the blank template from the collection", CSV_TEMPLATE, "entry-template-beside"),
+    Scenario("csv-guidance-sheet", "Find the blank template from the import sheet", CSV_GUIDANCE_SHEET,
+             "entry-template-beside"),
+    Scenario("csv-template-unchanged", "Repeat the button below the guide", CSV_TEMPLATE,
+             "entry-template-below", "unchanged", control_for="csv-template"),
+    Scenario("csv-template-broken", "Omit the move beside the guide", CSV_TEMPLATE, "entry-template-beside",
+             "broken", control_for="csv-template"),
+    Scenario("csv-guidance-sheet-unchanged", "Repeat the button below the guide in the open sheet", CSV_GUIDANCE_SHEET,
+             "entry-template-below", "unchanged", control_for="csv-guidance-sheet"),
+    Scenario("csv-guidance-sheet-broken", "Omit the move beside the guide in the open sheet", CSV_GUIDANCE_SHEET,
+             "entry-template-beside", "broken", control_for="csv-guidance-sheet"),
     Scenario("commander-discovery", "Commander search before the instructions", COMMANDER, "search-first"),
     Scenario("commander-entry", "Build from my cards below the editor heading", COMMANDER_ENTRY, "entry-first"),
     Scenario("commander-sheet", "Start with Commander search open", COMMANDER_SHEET, "entry-first"),

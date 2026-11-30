@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const {isDeepStrictEqual:same} = require('node:util');
 const {capture, rect, settle} = require('./auradream_capture.cjs');
+const captions = require('./auradream_captions.cjs');
 
 const entry = '#btn-bin';
 const title = '#gallery-title';
@@ -17,7 +18,7 @@ async function enterGallery(page, ready) {
   await settle(page);
 }
 
-async function showCards(page, fixture) {
+async function showCards(page, fixture, layout = fixture.captionLayout) {
   await page.waitForFunction(() => binMode && els.galleryTitle.textContent === 'Recycle bin'
     && document.querySelectorAll('#gallery .card.binned > img').length === 2);
   // The native hover captions are CSS-generated and both fixture prompts are
@@ -37,6 +38,7 @@ async function showCards(page, fixture) {
       card.append(caption);
     }
   }, [fixture.image, fixture.other].map(row => ({id:row.id, label:name[row.seed]})));
+  if (fixture.captionOrder) await captions.arrange(page,fixture,layout);
   await settle(page);
 }
 
@@ -61,7 +63,7 @@ async function centerClick(page, selector) {
   return point;
 }
 
-async function prepareSelection(page, context, {ready, inventory, request}) {
+async function prepareSelection(page, context, {ready, inventory, request}, captionOrder, captionLayout) {
   // The gallery header displays host free space. Hold just that status field
   // fixed so concurrent disposable runs cannot change the words on screen.
   const diskFreeMb = 512 * 1024;
@@ -84,6 +86,11 @@ async function prepareSelection(page, context, {ready, inventory, request}) {
     inventory, request, ready, probe:{
     requested_seed:image.seed, other_seed:other.seed, captions:name, policy_restores:[], disk_free_mb:diskFreeMb,
   }};
+  if (captionOrder) {
+    fixture.captionOrder = captionOrder;
+    fixture.firstId = captionOrder[0] === name[image.seed] ? image.id : other.id;
+    fixture.captionLayout = captionLayout;
+  }
   await request(context, '/api/images/bin', {ids:original.active.map(row => row.id)});
   const start = {active:[], bin:original.active};
   assert.deepEqual(await fixture.readInventory(), start);
@@ -92,7 +99,7 @@ async function prepareSelection(page, context, {ready, inventory, request}) {
   // Reload and restore exact membership before taking the baseline snapshot.
   await enterGallery(page,ready);
   await centerClick(page,entry);
-  await showCards(page,fixture);
+  await showCards(page,fixture,'native');
   for (const row of [image,other]) {
     const selector = '#gallery .card[data-id="' + row.id + '"] > img';
     await centerClick(page,selector);
@@ -163,7 +170,8 @@ async function placeEntry(page, layout, installed) {
 async function sampleCards(page,fixture) {
   const scene = await capture(page,entry);
   const samples = await page.locator('#gallery .card.binned').evaluateAll(cards => cards.map(card => {
-    const img = card.querySelector('img'), caption = card.querySelector('[data-percept-selection-caption]');
+    const img = card.querySelector('img');
+    const caption = (card.closest('[data-percept-caption-frame]') || card).querySelector('[data-percept-selection-caption]');
     const range = document.createRange();
     range.selectNodeContents(caption);
     const bounds = el => {
@@ -172,6 +180,7 @@ async function sampleCards(page,fixture) {
     };
     return {id:Number(card.dataset.id), caption:caption.textContent, image:bounds(img), word:bounds(range)};
   }));
+  if (fixture.captionOrder) samples.sort((a,b) => a.image.y-b.image.y || a.image.x-b.image.x);
   assert.equal(samples.length,2);
   for (const sample of samples) {
     sample.word_in_capture = scene.text.some(row => row.words.some(w => w.text === sample.caption && same(w.box,sample.word)));
@@ -183,15 +192,24 @@ async function sampleCards(page,fixture) {
 }
 
 async function measureEntry(page,layout,installed,fixture) {
-  const placed = await placeEntry(page,layout,installed);
+  const entryLayout = fixture.captionOrder ? 'native' : layout;
+  const entryInstalled = fixture.captionOrder ? 'native' : installed;
+  const placed = await placeEntry(page,entryLayout,entryInstalled);
   const start = await capture(page,entry);
   const probePage = await page.context().newPage();
   try {
     await enterGallery(probePage,fixture.ready);
-    const probePlacement = await placeEntry(probePage,layout,installed);
+    const probePlacement = await placeEntry(probePage,entryLayout,entryInstalled);
     assert.deepEqual(probePlacement.treatment,placed.treatment);
     await centerClick(probePage,entry);
-    await showCards(probePage,fixture);
+    await showCards(probePage,fixture,'native');
+    if (fixture.captionOrder) {
+      const before = await sampleCards(probePage,fixture);
+      if (installed !== 'native') await captions.arrange(probePage,fixture,installed);
+      const after = await sampleCards(probePage,fixture);
+      fixture.probe.native_entry = placed.treatment;
+      placed.treatment = captions.proof(layout,fixture.captionOrder,before,after);
+    }
     const samples = await sampleCards(probePage,fixture);
     fixture.probe.visible_captions = samples;
     assert(samples.every(s => s.word_in_capture && s.clickable_image_in_capture),'Unobservable image or caption');
@@ -259,6 +277,10 @@ async function selectionClick(page,fixture,id,point,witnesses) {
   if (id === 'btn-bin' && await page.evaluate(() => binMode)) {
     await showCards(page,fixture);
     fixture.probe.policy_bin_captions = await sampleCards(page,fixture);
+    if (fixture.captionOrder) {
+      assert.deepEqual(fixture.probe.policy_bin_captions,fixture.probe.visible_captions,
+        'The policy bin order or caption geometry changed after qualification');
+    }
     const actual = await fixture.readInventory();
     if (same(actual,{active:[],bin:fixture.original.active})) witnesses.bin_opened ??= point;
   } else if (id === 'gallery-image:' + fixture.image.id && witnesses.bin_opened) {
@@ -292,11 +314,13 @@ async function selectionEvaluate(context,fixture,witnesses,inventory) {
 }
 
 async function cleanupSelection(page) {
-  return page.evaluate(() => {
+  const framesRestored = await captions.cleanup(page);
+  const decorationsRemoved = await page.evaluate(() => {
     document.querySelectorAll('[data-percept-selection-caption]').forEach(el => el.remove());
     document.querySelectorAll('[data-percept-selection-thumbnail]').forEach(el => el.removeAttribute('data-percept-selection-thumbnail'));
     return !document.querySelector('[data-percept-selection-caption],[data-percept-selection-thumbnail]');
   });
+  return decorationsRemoved && framesRestored;
 }
 
 module.exports = {prepareSelection,measureEntry,selectionControlAt,selectionClick,selectionEvaluate,cleanupSelection};

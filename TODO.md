@@ -4,19 +4,20 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-**26. Would a second Restore help in AuraDream's 640-pixel lightbox?** Compare native alone with native plus upper-left at default and 125% text. Moving the single button previously saved the reference search 18 looks at default text and cost two at 125%. Adding a second button at 960 pixels saved none at default text. Qualify the four new design pairs and decide separately for each text size. [Scope and acceptance checks](docs/ROADMAP.md#26-compare-two-restore-controls-at-640-pixels) · [Two-control baseline](docs/RECOVERY_ROUTES.md)
+**33. What should a search show while new results are pending?** Compare keeping cached rows clickable with clearing them as soon as the query changes. Start in the deterministic two-query scene. Verify which item actually opened under immediate, delayed and out-of-order responses before taking the treatment into Commander search. [Scope and acceptance checks](docs/ROADMAP.md#33-decide-what-a-result-list-shows-while-a-new-search-is-pending)
 
 ## Next
 
-- **27–28. Reach Undo at enlarged text in DeckLab.** The narrow searches stop before Apply. Test a measured wrap of the open-slot count in a scene and the actual preview. For a preview that reaches Apply, repeat the one- versus two-Undo comparison with that preview fixed. Milestone 27 can start alongside 26. [Reading experiment](docs/ROADMAP.md#27-make-the-enlarged-draft-count-readable) · [Recovery decision](docs/ROADMAP.md#28-revisit-enlarged-undo-from-the-full-preview)
-- **29–32. Identify the intended action.** The course checklist font-size comparison is also ready to start. The other three decisions cover AuraDream bin captions, DeckLab's CSV template and the focused Commander search field. [Comparisons and acceptance checks](docs/ROADMAP.md#make-the-intended-action-identifiable)
-- **33–37. Keep context as the screen changes.** Compare pending search results, return positions in long lists and correction messages on a two-field form. [Scene and app experiments](docs/ROADMAP.md#keep-context-as-the-screen-changes)
+- **28. Enlarged Undo remains conditional.** Both ordinary narrow searches spent 40 looks and stopped before Apply on the original and rewrapped previews. Reopen the one- versus two-Undo comparison when a narrow search can apply the full preview at 125%. The default-text regression is verified. [Measured prerequisite and replay](docs/DRAFT_WRAP.md#undo-after-the-enlarged-preview)
+- **34–37. Keep context as the screen changes.** Take the pending-results comparison into Commander search, then test return positions in long lists and correction messages on a two-field form. [Scene and app experiments](docs/ROADMAP.md#keep-context-as-the-screen-changes)
 - **38–41. Help another developer compare designs.** Author external task evidence, compare three candidates, resume an interrupted suite and weigh a neighbouring task. [Developer workflows](docs/ROADMAP.md#help-another-developer-compare-designs)
 - **42–45. Follow a decision through release.** Select required paths from a baseline, check discovery costs across revisions and verify the chosen design in a disposable course checkout. [Release milestones](docs/ROADMAP.md#follow-a-decision-through-release)
 
 ## Completed
 
-Milestones 1–25 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#completed-releases).
+Milestones 1–27 and 29–32 are complete. The roadmap retains their [scope and acceptance checks](docs/ROADMAP.md#next-release-sequence).
+
+- **26–27 and 29–32. Find recovery controls and identify the intended action.** At 640 pixels the second Restore helped only at default text. The wrapped draft count enabled a prescribed narrow reading and lost ordinary reference Apply. Twelve-pixel text restored the course checklist path. Gallery caption placement remained dependent on image order. The preferred CSV button placement changed with text size, and the adjacent Commander label supported typing and returning focus to Build. [Measurements, decisions and replays](docs/VALIDATION.md#recovery-and-finding-the-intended-action)
 
 - **Compare two routes to recovery.** Adding a raised Undo preserved both outward recoveries and gained both top-to-bottom recoveries in DeckLab at default text. Adding an upper-left Restore saved no looks in AuraDream's 960-pixel lightbox. App registrations can declare either recovery or discovery cost as their design priority and use the same route evidence and offline report. [Measurements, commands and replays](docs/RECOVERY_ROUTES.md)
 

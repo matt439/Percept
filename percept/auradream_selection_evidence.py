@@ -3,23 +3,29 @@ from .matrix import measured_box
 from .step_evidence import _milestone, _one, _result
 
 
-def _captioned_images(samples, labels):
+def _captioned_images(samples, labels, *, below=False):
     images = {}
     for sample in samples:
         image, word = measured_box(sample["image"]), measured_box(sample["word"])
         image_id = sample["id"]
         if (type(image_id) is not int or image_id not in labels or image_id in images
-                or sample["caption"] != labels[image_id] or not image or not word or not image.fits(word)
+                or sample["caption"] != labels[image_id] or not image or not word
                 or sample["word_in_capture"] is not True or sample["clickable_image_in_capture"] is not True
                 or any(image.overlaps(other) for other in images.values())):
             raise ValueError("The identifying caption lacks its own readable and clickable thumbnail")
+        if below:
+            if not (image.x <= word.x and word.x + word.width <= image.x + image.width
+                    and 0 <= word.y - image.y - image.height <= word.height):
+                raise ValueError("The identifying caption is outside the strip below its image")
+        elif not image.fits(word):
+            raise ValueError("The identifying caption lies outside its clickable thumbnail")
         images[image_id] = image
     if images.keys() != labels.keys():
         raise ValueError("Missing a captioned thumbnail in the bin")
     return images
 
 
-def _check_fixture_controls(probe):
+def _check_fixture_controls(probe, *, below=False):
     restore = measured_box(probe["native_restore"])
     if not restore or measured_box(probe["treated_restore"]) != restore or probe["restore_receives_input"] is not True:
         raise ValueError("Restore changed position or lost native input after placement")
@@ -45,17 +51,17 @@ def _check_fixture_controls(probe):
             ("bin_opened", "requested_opened", "requested_restored", "other_stayed_binned")):
         raise ValueError("Positive restoration lacks its affirmative verdict and exact inventory")
     labels = {requested["id"]: "Lighthouse", other["id"]: "Harbour"}
-    _captioned_images(probe["visible_captions"], labels)
+    _captioned_images(probe["visible_captions"], labels, below=below)
     if probe["covered_caption_excluded"] is not True:
         raise ValueError("An opaque cover failed to exclude the identifying caption")
 
 
-def _check_policy_inventory(probe, evaluation, witnesses):
+def _check_policy_inventory(probe, evaluation, witnesses, *, below=False):
     correct = probe["correct_after"]
     requested, other = correct["active"][0], correct["bin"][0]
     if evaluation["bin_opened"]:
         labels = {requested["id"]: "Lighthouse", other["id"]: "Harbour"}
-        images = _captioned_images(probe["policy_bin_captions"], labels)
+        images = _captioned_images(probe["policy_bin_captions"], labels, below=below)
         point = witnesses.get("requested_opened")
         if point and not images[requested["id"]].contains(point["x"], point["y"]):
             raise ValueError("Requested image input misses its measured thumbnail")

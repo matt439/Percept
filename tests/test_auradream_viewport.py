@@ -17,7 +17,7 @@ class GalleryViewportTests(unittest.TestCase):
         self.assertEqual(extents["aperture_css_px"], {"width": 448, "height": 360})
         self.assertAlmostEqual(extents["reading_area_css_px"]["width"], 179.2)
 
-    def test_reject_mismeasured_width_font_wrap_clip_and_pointer_recipient(self):
+    def enlarged_case(self):
         viewport = dict(width=640, height=720, dpr=1)
         box = dict(x=16, y=32, width=80, height=32)
         fragment = dict(x=18, y=36, width=56, height=16)
@@ -31,12 +31,14 @@ class GalleryViewportTests(unittest.TestCase):
         actual["root_font_css_px"] = 20
         for measured in actual["labels"].values():
             measured["font_css_px"] = 17.5
-        case = dict(rendering=dict(name="enlarged", scale=1.25, default=default, actual=actual, qualified=True),
+        return dict(rendering=dict(name="enlarged", scale=1.25, default=default, actual=actual, qualified=True),
                     treatment=dict(before=box, after=box, center_receives_input=True), gallery_layout=deepcopy(actual),
                     policy=dict(metrics=dict(field_extents=field_extents(Box(0, 0, 640, 720), "reference"))))
 
+    def test_reject_mismeasured_width_font_wrap_clip_and_pointer_recipient(self):
+        case = self.enlarged_case()
         def observe(proof):
-            return viewport_observation(proof, 640, "enlarged", viewport, "reference")
+            return viewport_observation(proof, 640, "enlarged", case["rendering"]["actual"]["viewport"], "reference")
 
         self.assertEqual(observe(case)["font_css_px"], 17.5)
         for path, value in (
@@ -55,3 +57,31 @@ class GalleryViewportTests(unittest.TestCase):
                 target[path[-1]] = value
                 with self.assertRaises(ValueError):
                     observe(bad)
+
+    def test_two_controls_require_stationary_native_and_a_separate_secondary_measurement(self):
+        case = self.enlarged_case()
+        viewport = case["rendering"]["actual"]["viewport"]
+        second = deepcopy(case["gallery_layout"])
+        new_box = dict(x=102.4, y=129.6, width=80, height=32)
+        second["labels"]["action"] = dict(second["labels"]["action"], bounds=new_box,
+                                           fragments=[dict(x=104.4, y=133.6, width=56, height=16)])
+        second["control_hit"] = dict(point=dict(x=142.4, y=145.6), recipient="percept-second-restore", receives_input=True)
+        case["gallery_secondary_layout"] = second
+        case["treatment"]["after"] = new_box
+        case["recovery_routes"] = dict(boxes=dict(native=case["treatment"]["before"], secondary=new_box))
+        result = viewport_observation(case, 640, "enlarged", viewport, "reference")
+        self.assertEqual(result["placed"]["control_box"], new_box)
+        self.assertEqual(result["native"]["control_box"], case["treatment"]["before"])
+        for defect in ("missing measurement", "drifting native", "wrong recipient", "wrong size"):
+            with self.subTest(defect=defect):
+                bad = deepcopy(case)
+                if defect == "missing measurement":
+                    del bad["gallery_secondary_layout"]
+                elif defect == "drifting native":
+                    bad["gallery_layout"]["labels"]["action"]["bounds"]["x"] += 1
+                elif defect == "wrong recipient":
+                    bad["gallery_secondary_layout"]["control_hit"]["recipient"] = "lb-restore"
+                else:
+                    bad["gallery_secondary_layout"]["labels"]["action"]["font_css_px"] = 14
+                with self.assertRaises(ValueError):
+                    viewport_observation(bad, 640, "enlarged", viewport, "reference")

@@ -13,6 +13,7 @@ from .external_policy import ExternalPolicy
 
 SCAN_ROWS = (.06, .19, .32, .45, .58, .71, .84, .94)
 SCAN_COLUMNS = (.125, .31, .50, .69, .875)
+CSV_TASKS = ("csv-guidance", "csv-template", "csv-guidance-sheet")
 UNDO_TASK = ("Inspect the temporary Commander starter draft preview and report the number of open slots "
              "as the integer answer `slots` with observed evidence. Apply the draft temporarily, find Undo, "
              "and use it to restore the original editor. Do not activate Create or save anything.")
@@ -29,7 +30,7 @@ class LiveBrowser(BrowserAdapter):
         return exchange(operation, **payload)
 
     def matches_target(self, chunk):
-        if self.task == "csv-guidance":
+        if self.task in CSV_TASKS:
             return False  # CSV acquisition is tied to the original template source below.
         return chunk == "Undo"
 
@@ -55,7 +56,7 @@ class LiveBrowser(BrowserAdapter):
         slots = answers.get("slots")
         slots_supported = type(slots) is int and supports_phrase(
             (word_evidence or {}).get("slots", ()), (str(slots), "open", "slots"))
-        csv_proof = {"csv_words": word_evidence or {}} if self.task == "csv-guidance" else {}
+        csv_proof = {"csv_words": word_evidence or {}} if self.task in CSV_TASKS else {}
         return exchange("evaluate", answers=answers, proof=proof or {}, **csv_proof,
                         slots_supported=slots_supported,
                         claimed_complete=bool(report and report["report_status"] == "complete"))
@@ -353,9 +354,11 @@ class CommanderPolicy(DraftPolicy):
 class CsvPolicy(CoverageScan):
     """Find CSV instructions; never activate the template or the file picker."""
 
-    def __init__(self):
+    def __init__(self, *, sheet_open=False):
         super().__init__(["Add cards", "Import a list", "Where to export, or start a CSV",
                           "collect instructions"], "", "")
+        if sheet_open:
+            self.stage = 2
         self.proofs = {}
         self.pending = {}
         self.wheel_no_effect = False
@@ -520,8 +523,8 @@ def main():
         from .commander_correction_policy import CommanderCorrectionPolicy, CorrectionBrowser
         browser = CorrectionBrowser
         policy = CommanderCorrectionPolicy()
-    elif task == "csv-guidance":
-        policy = CsvPolicy()
+    elif task in CSV_TASKS:
+        policy = CsvPolicy(sheet_open=task == "csv-guidance-sheet")
     elif task in ("commander-discovery", "commander-entry", "commander-sheet"):
         policy = CommanderPolicy(sheet_open=task == "commander-sheet")
     else:

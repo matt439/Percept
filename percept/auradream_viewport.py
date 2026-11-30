@@ -13,7 +13,7 @@ def field_extents(viewport, profile):
         ("aperture_css_px", aperture), ("reading_area_css_px", reading))}
 
 
-def _layout(sample, expected_view, direction, expected_box):
+def _layout(sample, expected_view, direction, expected_box, control_id="lb-restore"):
     if sample["viewport"] != expected_view or sample["lightbox_direction"] != direction:
         raise ValueError("Gallery viewport or lightbox reflow differs from the declared rendering")
     labels = sample["labels"]
@@ -23,7 +23,7 @@ def _layout(sample, expected_view, direction, expected_box):
     hit = sample["control_hit"]
     x, y = control.centre()
     if (hit["point"] != {"x": x, "y": y} or type(hit["receives_input"]) is not bool
-            or hit["receives_input"] != (hit["recipient"] == "lb-restore")):
+            or hit["receives_input"] != (hit["recipient"] == control_id)):
         raise ValueError("Restore center has no corresponding hit-test witness")
     result = {}
     for key in ("action", "prompt"):
@@ -55,7 +55,19 @@ def viewport_observation(case, width, rendering, start, profile):
         raise ValueError("The requested gallery rendering was not installed")
     _layout(original, expected_view, direction, original["labels"]["action"]["bounds"])
     native = _layout(actual, expected_view, direction, treatment["before"])
-    moved = _layout(placed, expected_view, direction, treatment["after"])
+    control_id = "lb-restore"
+    if "recovery_routes" in case:
+        boxes = case["recovery_routes"]["boxes"]
+        if placed != actual or boxes["native"] != native["control_box"]:
+            raise ValueError("Native Restore changed when installing the recovery routes")
+        if ("secondary" in boxes) != ("gallery_secondary_layout" in case):
+            raise ValueError("The second Restore requires its own layout measurements")
+        if "secondary" in boxes:
+            placed = case["gallery_secondary_layout"]
+            control_id = "percept-second-restore"
+            if boxes["secondary"] != treatment["after"] or placed["labels"]["prompt"] != actual["labels"]["prompt"]:
+                raise ValueError("The secondary Restore or gallery prompt differs from the measured treatment")
+    moved = _layout(placed, expected_view, direction, treatment["after"], control_id)
     if (placed["root_font_css_px"] != actual["root_font_css_px"]
             or not isclose(actual["root_font_css_px"], original["root_font_css_px"] * scale, abs_tol=.05)
             or placed["control_hit"]["receives_input"] is not treatment["center_receives_input"]):

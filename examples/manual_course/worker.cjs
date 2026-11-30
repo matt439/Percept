@@ -8,7 +8,7 @@ const {createInterface} = require('node:readline');
 const {setTimeout: delay} = require('node:timers/promises');
 
 const env = process.env;
-const {capture: capturePage, settle, rect, measureRendering} = require(path.join(env.PERCEPT_ROOT, 'percept/auradream_capture.cjs'));
+const {capture: capturePage, settle, measureRendering} = require(path.join(env.PERCEPT_ROOT, 'percept/auradream_capture.cjs'));
 const {chromium} = require(env.PERCEPT_PLAYWRIGHT);
 const origin = 'http://manual-course.test';
 const target = '#clearChecks';
@@ -79,25 +79,69 @@ async function reset(page) {
   assert.deepEqual(await state(page), seededState);
 }
 
-async function place(page, layout, install, before) {
-  const anchor = {x:24, y:(viewport.height - before.height) / 2};
-  if (install) {
-    // Translate in place: Print and the count keep their native positions.
-    await page.locator(target).evaluate((el, offset) => {
-      el.style.translate = offset;
-    }, (anchor.x - before.x) + 'px ' + (anchor.y - before.y) + 'px');
+async function typography(page) {
+  return page.locator(target).evaluate(el => {
+    const box = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
+    const toolbar = el.closest('.checktools');
+    const words = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      for (const match of node.textContent.matchAll(/\S+/gu)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        words.push({text:match[0], box:box(range.getBoundingClientRect())});
+      }
+    }
+    return {font_css_px:parseFloat(getComputedStyle(el).fontSize), label:el.textContent.trim(),
+      button:box(el.getBoundingClientRect()), words, print:box(toolbar.querySelector('[data-print]').getBoundingClientRect()),
+      tally:box(toolbar.querySelector('#checkCount').getBoundingClientRect()),
+      toolbar:box(toolbar.getBoundingClientRect()), scroll_y:scrollY};
+  });
+}
+
+async function place(page, layout, broken, original) {
+  const [position, requestedSize] = layout.split('-');
+  const before = original.button;
+  const raised = position === 'raised';
+  let beforeRevert;
+  // A broken sized placement retains the requested typography and omits only the move.
+  if (layout === 'restored-11') {
+    const button = page.locator(target);
+    const originalStyle = await button.getAttribute('style');
+    await button.evaluate(el => { el.style.fontSize = '13px'; });
+    await settle(page);
+    beforeRevert = await typography(page);
+    await button.evaluate((el, style) => {
+      if (style === null) el.removeAttribute('style');
+      else el.setAttribute('style', style);
+    }, originalStyle);
+  } else if (requestedSize && (!broken || raised)) {
+    await page.locator(target).evaluate((el, size) => { el.style.fontSize = size + 'px'; }, requestedSize);
   }
   await settle(page);
-  const after = await rect(page, target);
+  const nativeSized = await typography(page);
+  const resized = nativeSized.button;
+  const anchor = raised ? {x:24, y:(viewport.height - resized.height) / 2} : {x:before.x, y:before.y};
+  if (!broken && (resized.x !== anchor.x || resized.y !== anchor.y)) {
+    // Translate the actual button without removing its space in the toolbar's normal flow.
+    await page.locator(target).evaluate((el, offset) => { el.style.translate = offset; },
+      (anchor.x - resized.x) + 'px ' + (anchor.y - resized.y) + 'px');
+  }
+  await settle(page);
+  const actual = await typography(page);
+  const after = actual.button;
   const center = {x:after.x + after.width / 2, y:after.y + after.height / 2};
   const hit = await recipient(page, center) === 'clearChecks';
-  const stationary = equal(before, after);
-  const placed = after.width === before.width && after.height === before.height
+  const sized = original.font_css_px === 11 && actual.font_css_px === Number(requestedSize || 11);
+  const placed = after.width === resized.width && after.height === resized.height
     && Math.abs(after.x - anchor.x) < .1 && Math.abs(after.y - anchor.y) < .1;
-  const qualified = hit && (layout === 'native' ? stationary : !stationary && placed);
-  return {layout, before, after, viewport, expected_anchor:layout === 'native' ? null : anchor,
+  const reverted = !beforeRevert || (beforeRevert.font_css_px === 13 && equal(actual, original));
+  const qualified = hit && sized && placed && reverted && original.label === 'Clear the ticks' && actual.label === original.label;
+  const treatment = {layout, before, after, viewport, expected_anchor:['native','restored-11'].includes(layout) ? null : anchor,
     center_receives_input:hit, qualified, reason:qualified ? null :
-      (layout !== 'native' && stationary ? 'requested-placement-absent' : 'unexpected-placement')};
+      !sized ? 'requested-font-size-absent' : raised && !placed && broken ? 'requested-placement-absent' : 'unexpected-placement'};
+  return {treatment, nativeSized, actual, beforeRevert};
 }
 
 const recipient = (page, point) => page.evaluate(({x, y}) =>
@@ -203,10 +247,11 @@ async function runPolicy(page, report) {
 
 async function main() {
   const layout = env.PERCEPT_LAYOUT;
-  assert(['native','raised'].includes(layout));
-  const install = layout === 'raised' && env.PERCEPT_BROKEN !== '1';
+  assert(layout === 'restored-11' || /^(?:native|raised)(?:-1[23])?$/.test(layout));
+  const broken = env.PERCEPT_BROKEN === '1';
+  const task = env.PERCEPT_TASK || 'clear-checklist';
   const browser = await chromium.launch({headless:true, executablePath:env.PERCEPT_BROWSER});
-  const report = {task:'clear-checklist', layout, completed:false, browser_version:browser.version(),
+  const report = {task, layout, completed:false, browser_version:browser.version(),
     playwright_core_version:require(path.join(env.PERCEPT_PLAYWRIGHT, 'package.json')).version,
     fixture:{checked:seed, start:'bottom of checklist'}, checklist:{}, milestones:{},
     input_witnesses:{checklist_cleared:null},
@@ -229,8 +274,16 @@ async function main() {
     const start = await capture(page);
     save('suite-start.json', start);
     report.rendering = await measureRendering(page, target, 'default');
-    const before = await rect(page, target);
-    report.treatment = await place(page, layout, install, before);
+    const original = await typography(page);
+    const placement = await place(page, layout, broken, original);
+    report.treatment = placement.treatment;
+    let treated;
+    if (task !== 'clear-checklist') {
+      report.typography = {before:original, native_sized:placement.nativeSized, actual:placement.actual};
+      if (placement.beforeRevert) report.typography.before_revert = placement.beforeRevert;
+      treated = await capture(page);
+      save('suite-treated.json', treated);
+    }
     const box = report.treatment.after;
     const point = {x:box.x + box.width / 2, y:box.y + box.height / 2};
     checklist.probe_click = {...point, recipient:await recipient(page, point)};
@@ -241,13 +294,16 @@ async function main() {
     assert(report.milestones.ordinary_clear_verified);
     await reset(page);
     assert.deepEqual(await capture(page), start, 'Probe did not restore pre-treatment scene');
-    assert.deepEqual(await place(page, layout, install, before), report.treatment);
+    assert.deepEqual(await place(page, layout, broken, original), placement);
+    if (treated) assert.deepEqual(await capture(page), treated, 'Policy did not start at the measured treatment');
     report.policy = await runPolicy(page, report);
     checklist.after = await state(page);
     await reset(page);
     checklist.restored = await state(page);
+    const restored = await typography(page);
+    if (report.typography) report.typography.restored = restored;
     report.cleanup.controls_restored = equal(checklist.restored, checklist.before)
-      && equal(await rect(page, target), before) && equal(await capture(page), start);
+      && equal(restored, original) && equal(await capture(page), start);
     report.milestones.no_persistent_write_requested = blocked.length === 0;
     report.completed = true;
   } finally {

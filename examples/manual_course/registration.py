@@ -1,4 +1,5 @@
 """A reversible checklist task for the pinned Bite Point driving course."""
+from dataclasses import replace
 import json
 
 from percept.auradream_tasks import _state_change
@@ -11,6 +12,7 @@ from percept.undo_evidence import _region
 
 from .launcher import EVIDENCE_DIR, PIN
 from .policy import LABEL
+from .button_size import classify_treatment, verify_typography
 
 
 READ = "Read Clear the ticks on the checklist"
@@ -83,7 +85,14 @@ def fixture_evidence(summary, directory):
         start = (directory / EVIDENCE_DIR / "suite-start.json").resolve(strict=True)
         if start.parent.parent != directory or start.parent.name != EVIDENCE_DIR:
             return False
-        if not _matches_layout(summary, json.loads(start.read_bytes())):
+        initial = json.loads(start.read_bytes())
+        if summary["task"] == "clear-checklist":
+            layout_matches = _matches_layout(summary, initial)
+        else:
+            treated = (start.parent / "suite-treated.json").resolve(strict=True)
+            layout_matches = (treated.parent == start.parent
+                              and verify_typography(summary, initial, json.loads(treated.read_bytes())))
+        if not layout_matches:
             return False
         records = summary["checklist"]
         seeded, empty = _state(["shoes", "radio"]), _state([])
@@ -122,11 +131,35 @@ SCENARIOS = {scenario.id: scenario for scenario in (
     Scenario("clear-omitted", "Omit the requested clear-button move", TASK, "raised", control="broken"),
 )}
 
+SIZE = replace(TASK, id="clear-size", title="Read and use the checklist clear button",
+               question="What is the smallest tested button font that supports both checklist searches?",
+               priority="Keep the smallest tested size that restores reference completion and preserves full completion.",
+               layouts={"native": "11 px beside the tally", "native-12": "12 px beside the tally",
+                        "native-13": "13 px beside the tally", "restored-11": "Original 11 px after removing 13 px"},
+               treatment_check=classify_treatment)
+for size in (12, 13):
+    native, raised = f"native-{size}", f"raised-{size}"
+    design = Scenario(f"clear-size-{size}", f"Read Clear at {size} CSS pixels", SIZE, native)
+    omitted = Scenario(f"clear-size-{size}-omitted", f"Omit the {size} px button style", SIZE, native,
+                       control="broken", control_for=design.id)
+    placement = replace(TASK, id=f"clear-placement-{size}", baseline=native,
+                        layouts={native: f"{size} px beside the tally", raised: f"{size} px in the left margin"},
+                        treatment_check=classify_treatment)
+    move = Scenario(placement.id, f"Place Clear at {size} CSS pixels", placement, raised)
+    unchanged = Scenario(f"{move.id}-unchanged", f"Repeat native Clear at {size} px", placement, native,
+                         control="unchanged", control_for=move.id)
+    unmoved = Scenario(f"{move.id}-omitted", f"Omit the move at {size} px", placement, raised,
+                       control="broken", control_for=move.id)
+    SCENARIOS.update({item.id: item for item in (design, omitted, move, unchanged, unmoved)})
+reverted = Scenario("clear-size-reverted", "Return to the original 11 px style",
+                    SIZE, "restored-11", control="unchanged", control_for="clear-size-12")
+SCENARIOS[reverted.id] = reverted
+
 ADAPTER = ApplicationAdapter(
     id="manual-course", title="The Bite Point", pin=PIN, evidence_dir=EVIDENCE_DIR,
     scenarios=SCENARIOS, primary=("clear-placement",), launcher="launcher.py", conformance_task=TASK.id,
     fixture_files=("worker.cjs", "percept/auradream.py", "percept/auradream_capture.cjs"),
     policy_files=("policy.py", "percept/browser_policy.py", "percept/conformance_policy.py"),
-    evaluator_files=("worker.cjs", "policy.py", "percept/auradream_tasks.py", "percept/undo_evidence.py"),
+    evaluator_files=("worker.cjs", "policy.py", "button_size.py", "percept/auradream_tasks.py", "percept/undo_evidence.py"),
     accepts_playwright=True,
 )

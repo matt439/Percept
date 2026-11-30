@@ -167,7 +167,8 @@ def _decision(adapter, scenario, sources):
             missed = [f'{row["profile"]} {_strategy_name(row["strategy"])}' for row in required
                       if row["outcome"] == "prerequisite"]
             advice = "Recovery placement remains open because a policy ended before Apply on " + ", ".join(missed) + "."
-        renderings.append(dict(rendering=rendering, status=status, recommendation=advice, issues=scoped_issues,
+        viewport = json.loads(next(iter(viewports))) if len(viewports) == 1 else None
+        renderings.append(dict(rendering=rendering, viewport=viewport, status=status, recommendation=advice, issues=scoped_issues,
                                required=required, full=full))
     return dict(application=adapter.id, title=adapter.title, source_revisions=sorted(revisions),
                 scenario=scenario.id, question=task.question, baseline=task.layouts[task.baseline],
@@ -222,7 +223,8 @@ def _table(rows, app):
                 "prerequisite": "Prerequisite unreached"}
     body = []
     for row in rows:
-        condition = f'{row["profile"].capitalize()} · {_strategy_name(row["strategy"])}'
+        strategy = _strategy_name(row["strategy"]) if app["application"] == "decklab" else row["strategy"]
+        condition = f'{row["profile"].capitalize()} · {strategy}'
         if row["outcome"] == "missing":
             body.append(f'<tr><th>{escape(condition)}</th><td colspan="2">{escape(row["reason"])}</td></tr>')
             continue
@@ -243,6 +245,8 @@ def _html(decision):
         parts.append(f'<h2>{escape(app["title"])}</h2><p>{escape(app["question"])}</p>')
         for rendering in app["renderings"]:
             label = {"default": "Default text", "enlarged": "125% text"}.get(rendering["rendering"], rendering["rendering"])
+            if viewport := rendering["viewport"]:
+                label += f' · {viewport["width"]} × {viewport["height"]} CSS px'
             parts.append(f'<h3>{escape(label)}</h3><p><strong>{escape(rendering["recommendation"])}</strong></p>')
             parts.extend(f'<p>{escape(issue)}</p>' for issue in rendering["issues"])
             parts.append(_table(rendering["required"], app))

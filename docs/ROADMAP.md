@@ -16,12 +16,12 @@ For example, raising DeckLab's Undo made recovery possible for the top-to-bottom
 
 ## Next release sequence
 
-Milestones **26–45 are open**. Start with the 640-pixel AuraDream comparison. It can answer a design question with the existing route evidence and a small set of fresh fixtures. The enlarged DeckLab preview and the external course checklist can start independently. The later stages extend what a developer can decide with the results.
+**Start with milestone 33**, the controlled pending-results scene. Milestones 26–27 and 29–32 have measured decisions. Milestone 28 remains conditional because neither ordinary narrow search reached Apply in the enlarged preview. Milestones 33–45 are open. [Measurements and reproduction commands](VALIDATION.md#recovery-and-finding-the-intended-action)
 
-| Stage | Open milestones | Decision or deliverable |
+| Stage | Milestones | Decision or deliverable |
 | --- | --- | --- |
-| [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–28 | Decide when to add a second recovery control and whether changing the preview lets the narrow search reach it. |
-| [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 | Compare type size, image captions, CSV template placement and keyboard field labels on four paths with recorded misses. |
+| [Finish the recovery comparisons](#finish-the-recovery-comparisons) | 26–27 complete, 28 conditional | The extra Restore helped at 640 pixels and default text. Wrapping the enlarged draft count left the narrow policy short of Apply. |
+| [Make the intended action identifiable](#make-the-intended-action-identifiable) | 29–32 complete | The comparisons established the checklist type size, where to put the CSV button at each text size, and where to label the Commander field. The gallery caption choice remains open across image orders. |
 | [Keep context as the screen changes](#keep-context-as-the-screen-changes) | 33–37 | Choose how search results update, where a list resumes, and where to explain an invalid entry. |
 | [Help another developer compare designs](#help-another-developer-compare-designs) | 38–41 | Author evidence outside Percept, compare three designs, recover an interrupted suite and account for a neighbouring task. |
 | [Follow a decision through release](#follow-a-decision-through-release) | 42–45 | Declare a required path and its discovery cost, locate a regression across revisions and reproduce a decision in the app's own source. |
@@ -31,6 +31,8 @@ For each new app comparison, freeze the design priority, required conditions and
 Each stage can finish with a reason to keep the existing design, a trade-off, or a specific unanswered question. Record new measurements and reproduction commands in the [validation notes](VALIDATION.md) as the work lands. All five stages use local, disposable fixtures and deterministic policies.
 
 ### Finish the recovery comparisons
+
+The [640-pixel Restore comparison](RESTORE_640.md) and [enlarged draft preview](DRAFT_WRAP.md) record the results of 26 and 27. The default-text regression for 28 reproduced both gains from raised Undo. Its enlarged-text comparison awaits an ordinary narrow search that can reach Apply.
 
 #### 26. Compare two Restore controls at 640 pixels
 
@@ -49,6 +51,8 @@ Require citations for the count and qualifier from paid looks and have the evalu
 Once milestone 27 establishes a preview in which a narrow search reaches Apply, hold that preview fixed on both sides. Compare native Undo with native plus raised Undo at 125% using both outward and top-to-bottom searches, the reference and narrow profiles, and the full control. Replay the default-text recovery as a separate regression check. Record count, Apply, first reading, activated route and independently restored editor. Require all four constrained paths to support an enlarged-text recommendation covering both profiles and searches. A remaining pre-Apply miss limits the advice to paths that reached the changed draft. [Default and enlarged route evidence](RECOVERY_ROUTES.md)
 
 ### Make the intended action identifiable
+
+The [four design decisions](VALIDATION.md#checklist-button-size-and-placement) cover milestones 29–32. The sections below retain the original requirements.
 
 #### 29. Choose a readable size for the course checklist button
 

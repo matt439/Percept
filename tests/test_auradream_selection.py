@@ -2,6 +2,7 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
+from percept.auradream_caption_evidence import caption_evidence
 from percept.auradream_selection_evidence import _check_fixture_controls, selection_evidence
 
 
@@ -56,6 +57,28 @@ class GallerySelectionEvidenceTest(unittest.TestCase):
         self.assertEqual([m["steps"] for m in result["milestones"][:4]], [[1], [1], [2], [3]])
         self.assertEqual((1, 0, True),
                          (result["first_read_step"], result["first_read_looks"], result["treatment_reached"]))
+
+    def test_below_caption_requires_both_projected_word_and_measured_native_input(self):
+        samples = self.summary["selection_probe"]["policy_bin_captions"]
+        self.summary["treatment"] = {"before": samples[0]["word"].copy(), "after": dict(samples[0]["word"], y=63)}
+        for sample in samples:
+            sample["word"]["y"] = 63
+        self.trace["metrics"]["target_read_evidence"] = [{"view_id": "view-2", "ref": "caption-ref"}]
+        view = self.steps[1]["view"]
+        view["geometry_grid_css_px"] = 4
+        image = view["observed_regions"][0]
+        image.update(geometry_quality="rounded", observed_text_chunks=None)
+        caption = dict(ref="caption-ref", perceived_affordance="text_block", pointer_permission="none",
+                       bounds_css_px=samples[0]["word"].copy(), observed_text_chunks=["Lighthouse"])
+        view["observed_regions"].append(caption)
+        result = caption_evidence(self.trace, self.evaluation, self.summary)
+        self.assertEqual([m["steps"] for m in result["milestones"][:4]], [[1], [2], [2], [3]])
+        with patch.dict(caption["bounds_css_px"], x=245):
+            with self.assertRaisesRegex(ValueError, "measured position"):
+                caption_evidence(self.trace, self.evaluation, self.summary)
+        with patch.dict(self.summary["input_witnesses"]["requested_opened"], x=290):
+            with self.assertRaisesRegex(ValueError, "misses its measured thumbnail"):
+                caption_evidence(self.trace, self.evaluation, self.summary)
 
     def test_another_visible_label_or_card_cannot_supply_the_clicked_identity(self):
         clicked = self.steps[1]["view"]["observed_regions"][0]

@@ -26,6 +26,9 @@ class TaskDefinition:
     treatment_at_start: bool = False
     diagnostic_scope: str | None = None
     fixture_evidence: Callable[[dict, Path], bool] | None = None
+    # A task may verify a treatment such as a font size at a fixed anchor.
+    # Return whether the measurements show the requested design or its deliberate omission.
+    treatment_check: Callable[[dict], tuple[bool, bool]] | None = None
 
 
 @dataclass(frozen=True)

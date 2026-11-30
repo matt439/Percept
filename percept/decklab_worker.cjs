@@ -11,7 +11,7 @@ const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards
 const ENLARGED_TEXT_SCALE = 1.25;
 
 async function snapshot(page, {entry = false, keyboard = false, retainFocus = false,
-                               contrastSelector = null, foregroundSelector = null} = {}) {
+                               fieldSelector = SEARCH_FIELD, contrastSelector = null, foregroundSelector = null} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
   const sample = ({entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector}) => {
     const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
@@ -229,8 +229,7 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       }
       return control;
     });
-    const field = entry && root.querySelector(fieldSelector);
-    if (field) {
+    for (const field of entry ? root.querySelectorAll(fieldSelector) : []) {
       const bounds = field.getBoundingClientRect();
       const style = getComputedStyle(field);
       const hit = (x,y) => visualHit(x,y) === field;
@@ -268,7 +267,7 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     if (window.perceptCsvSources) scene.csv_template_sources = window.perceptCsvSources.templateSourceIds(root);
     return retainFocus ? {scene, focus} : scene;
   };
-  const options = {entry, keyboard, retainFocus, fieldSelector:SEARCH_FIELD, contrastSelector, foregroundSelector};
+  const options = {entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector};
   if (!retainFocus) return page.evaluate(sample, options);
   const observed = await page.evaluateHandle(sample, options);
   let sceneHandle;
@@ -339,13 +338,13 @@ async function pressKey(page, chord, field, scene, {entry = false} = {}) {
 // Select the current editable field's contents, or insert at its native selection.
 // Retain the observed node throughout the input. Re-resolving a locator could
 // send a queued edit to a replacement field that occupies the same pixels.
-async function editFocusedField(page, field, operation, text, scene = null) {
+async function editFocusedField(page, field, operation, text, scene = null, captureOptions = {}) {
   const stale = {accepted:false, changed:false};
   if (!field || !['select', 'insert'].includes(operation)) return stale;
   if (operation === 'insert' && (typeof text !== 'string' || !text.length || [...text].length > 64
       || /[\p{C}\p{Z}]/u.test(text.replaceAll(' ', '')))) return stale;
   if (scene) {
-    const fresh = await snapshot(page, {entry:true, retainFocus:true});
+    const fresh = await snapshot(page, {...captureOptions, entry:true, retainFocus:true});
     try {
       if (!fresh.field || JSON.stringify(fresh.scene) !== JSON.stringify(scene)
           || !await field.evaluate((old, now) => old === now, fresh.field)) return stale;
@@ -354,7 +353,7 @@ async function editFocusedField(page, field, operation, text, scene = null) {
     }
   }
   const guard = await field.evaluateHandle((target, operation) => {
-    const eligible = () => target.isConnected && !target.disabled && !target.readOnly
+    const eligible = () => target.matches('input[type=search]') && target.isConnected && !target.disabled && !target.readOnly
       && target === document.activeElement && target.matches(':focus-visible')
       && target.closest('dialog') === [...document.querySelectorAll('dialog[open]')].at(-1);
     if (!eligible()) return null;
@@ -586,7 +585,8 @@ async function policyRun(review, page, mode, hooks) {
   delete env.PERCEPT_OMIT_RESUME_PLACEMENT;
   delete env.PYTHONPATH;
   delete env.PYTHONNOUSERSITE;
-  const broker = hooks.keyboard ? ['percept.commander_keyboard_policy', mode, ...(hooks.obscured ? ['--probe-obscured'] : [])]
+  const keyboardPolicy = hooks.fieldLabels ? 'percept.commander_field_policy' : 'percept.commander_keyboard_policy';
+  const broker = hooks.keyboard ? [keyboardPolicy, mode, ...(hooks.obscured ? ['--probe-obscured'] : [])]
     : process.env.PERCEPT_CONFORMANCE === '1'
     ? ['percept.conformance_policy', '--app', 'decklab', '--task', review.report.task,
        '--profile', mode, '--scan-strategy', strategy]
@@ -633,8 +633,9 @@ async function policyRun(review, page, mode, hooks) {
         reply({accepted, changed, scene:current});
       } else if (req.operation === 'type_text' || (hooks.selectAll && req.operation === 'key' && req.chord === 'Control+A')) {
         const op = req.operation === 'key' ? 'select' : 'insert';
-        const edited = await editFocusedField(page, hooks.typed && field, op, req.text, hooks.selectAll ? current : null);
-        if (edited.changed && op === 'insert') await hooks.typed(edited.value);
+        const edited = hooks.fieldLabels ? await hooks.insert(req.text, field, current)
+          : await editFocusedField(page, hooks.typed && field, op, req.text, hooks.selectAll ? current : null);
+        if (edited.changed && op === 'insert') await hooks.typed?.(edited.value);
         current = await capture();
         reply({accepted:edited.accepted, changed:edited.changed, scene:current});
       } else if (req.operation === 'click' || req.operation === 'scroll') {
@@ -902,7 +903,8 @@ function csvHooks(review, page, treatment) {
 async function qualifyCsv(review) {
   const treatment = require('./csv_treatment.cjs');
   const report = review.report;
-  report.task = 'csv-guidance';
+  report.task = process.env.PERCEPT_TASK;
+  const sheetStart = report.task === 'csv-guidance-sheet';
   report.layout = process.env.PERCEPT_LAYOUT || 'native';
   const fixtureLayout = process.env.PERCEPT_FIXTURE_LAYOUT || report.layout;
   const rendering = process.env.PERCEPT_RENDERING || 'default';
@@ -937,7 +939,18 @@ async function qualifyCsv(review) {
   await page.getByText('No cards recorded yet.',{exact:false}).waitFor();
   await prepareRendering(page, rendering);
   const emptyText = await page.locator('#main').innerText();
-  saveStart(review, await snapshot(page));
+  if (sheetStart) {
+    const details = await treatment.openSheet(page);
+    // Freeze the same protected, below-guide entry sheet before applying either placement.
+    await details.evaluate(details => window.perceptCsvSources.placeTemplate(details, 'entry-template-below'));
+    const start = await snapshot(page);
+    saveStart(review, start);
+    report.milestones = {sheet_start_verified:start.scope === 'open dialog'
+      && await details.locator('summary').isVisible() && !await details.evaluate(details => details.open)};
+    await details.evaluate((details, layout) => window.perceptCsvSources.placeTemplate(details, layout), fixtureLayout);
+  } else {
+    saveStart(review, await snapshot(page));
+  }
   const mode = process.env.PERCEPT_POLICY;
   if (mode) {
     report.mode = 'live coordinate-only observation-policy trial';
@@ -948,8 +961,7 @@ async function qualifyCsv(review) {
       await sheet.getByRole('button',{name:/^(?:Cancel|Close)$/}).last().click({timeout:2500});
     }
   } else {
-    await add.click();
-    await page.getByRole('button',{name:'Import a list',exact:true}).click();
+    if (!sheetStart) await treatment.openSheet(page);
     const sheet = page.locator('dialog[open]').last();
     assert.match(await sheet.innerText(), /name-only list[\s\S]+?set and number/);
     const disclosure = sheet.getByText('Where to export, or start a CSV',{exact:true});
@@ -963,7 +975,7 @@ async function qualifyCsv(review) {
     assert(captured.controls.some(r => r.label === 'Download blank collection CSV' && !r.disabled));
     fs.writeFileSync(path.join(review.out,'csv-template.json'),JSON.stringify(captured,null,2)+'\n',{flag:'wx'});
     await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
-    report.milestones = {required_fields:['set code','collector number'],disclosure_opened:true,
+    report.milestones = {...report.milestones, required_fields:['set code','collector number'],disclosure_opened:true,
       blank_template_visible:true};
   }
   await add.waitFor();
@@ -999,11 +1011,11 @@ async function openMarwynPreview(page, build, capture, name, phase) {
 }
 
 async function qualify(review) {
-  if (process.env.PERCEPT_TASK === 'commander-keyboard') {
+  if (['commander-keyboard','commander-field'].includes(process.env.PERCEPT_TASK)) {
     return require('./commander_keyboard_worker.cjs').qualify(review,
-      {installDiscoveryFixture, editorState, snapshot, pressKey, policyRun});
+      {installDiscoveryFixture, editorState, snapshot, pressKey, editFocusedField, policyRun});
   }
-  if (process.env.PERCEPT_TASK === 'csv-guidance') return qualifyCsv(review);
+  if (['csv-guidance', 'csv-template', 'csv-guidance-sheet'].includes(process.env.PERCEPT_TASK)) return qualifyCsv(review);
   const task = process.env.PERCEPT_TASK;
   const entryComparison = task === 'commander-entry' || task === 'commander-sheet';
   const correction = task === 'commander-correction';
@@ -1068,6 +1080,16 @@ async function qualify(review) {
       });
     }
     const capture = async phase => {
+      if (process.env.PERCEPT_DRAFT_WRAP && (phase === 'preview' || phase.endsWith('-preview'))) {
+        const {applyDraftWrap} = require('./draft_wrap.cjs');
+        if (phase === 'preview') {
+          const original = await snapshot(page);
+          fs.writeFileSync(path.join(review.out, 'draft-wrap-original.json'), JSON.stringify(original), {flag:'wx'});
+        }
+        const measurement = await applyDraftWrap(page, process.env.PERCEPT_DRAFT_WRAP);
+        (report.draft_wrap ??= {})[phase] = measurement;
+        assert(measurement.qualified, 'Draft status line wrap did not match the requested treatment');
+      }
       if (phase === 'preview' && !discovering) {
         report.rendering = await previewRendering(page, rendering);
         assert(report.rendering.qualified, `Could not verify ${rendering} text rendering`);

@@ -23,20 +23,26 @@ LAYOUTS = {
     "undo-routes": ("native", "native-plus-raised"),
     "status-contrast": ("muted-status", "strong-status"),
     "csv-guidance": ("native", "entry-guidance", "entry-field-together", "entry-wrap-restored"),
+    "csv-template": ("entry-template-below", "entry-template-beside"),
+    "csv-guidance-sheet": ("entry-template-below", "entry-template-beside"),
     "commander-discovery": ("native", "search-first"),
     "commander-entry": ("native", "entry-first"),
     "commander-sheet": ("native", "entry-first"),
     "commander-keyboard": ("native", "search-on-open", "obscured"),
+    "commander-field": ("heading", "beside", "obscured"),
     "commander-correction": ("native", "field-guidance"),
 }
 PLACEMENT_HOOKS = {
     "undo-routes": "decklab_undo_routes.cjs",
     "status-contrast": "status_contrast.cjs",
     "csv-guidance": "csv_treatment.cjs",
+    "csv-template": "csv_treatment.cjs",
+    "csv-guidance-sheet": "csv_treatment.cjs",
     "commander-discovery": "commander_treatment.cjs",
     "commander-entry": "commander_treatment.cjs",
     "commander-sheet": "commander_treatment.cjs",
     "commander-keyboard": "commander_keyboard_worker.cjs",
+    "commander-field": "commander_keyboard_worker.cjs",
     "commander-correction": "commander_correction.cjs",
 }
 
@@ -54,6 +60,8 @@ def main():
                         help="choose the scan order for a Marwyn policy run")
     parser.add_argument("--search-case", choices=("baseline", "fixation", "paraphrase", "distractor"),
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
+    parser.add_argument("--draft-wrap", choices=("native", "after-open"),
+                        help="measure the enlarged status with its original or shorter line length")
     parser.add_argument("--layout", default="native",
                         help="fixture-only geometry treatment; never changes DeckLab's checkout")
     parser.add_argument("--broken-fixture", action="store_true",
@@ -71,6 +79,9 @@ def main():
     add_llm_arguments(parser)
     args = parser.parse_args()
     settings = llm_settings(parser, args)
+    if args.draft_wrap and (args.task not in ("marwyn", "undo-routes") or args.rendering != "enlarged"
+                            or not args.policy or settings or args.recovery_condition):
+        parser.error("--draft-wrap requires an enlarged deterministic marwyn or undo-routes trial")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):
         parser.error("Use --task status-contrast with --rendering enlarged and a status layout. "
                      "The paired reader runs through python -m percept.status_contrast.")
@@ -85,8 +96,10 @@ def main():
         parser.error("The Apply-point comparison keeps Undo at its native location")
     if args.omit_resume_placement and args.recovery_condition != "apply-point":
         parser.error("--omit-resume-placement requires --recovery-condition apply-point")
-    if args.broken_fixture and args.layout == "native":
-        parser.error("--broken-fixture requires a non-native layout to omit")
+    if args.broken_fixture and args.layout in ("native", "entry-template-below"):
+        parser.error("--broken-fixture requires a changed layout to omit")
+    if args.task in ("csv-template", "csv-guidance-sheet") and not args.policy:
+        parser.error("The CSV template comparison requires a deterministic --policy profile")
     if args.task == "undo-routes" and (not args.policy or settings):
         parser.error("The Undo routes comparison requires a deterministic --policy profile")
     if args.inert_secondary and (args.task != "undo-routes" or args.layout != "native-plus-raised"
@@ -103,8 +116,10 @@ def main():
         parser.error("The top-to-bottom strategy requires a marwyn policy run")
     if args.task in ("commander-discovery", "commander-entry", "commander-sheet") and not args.policy:
         parser.error("Commander discovery requires a --policy profile")
-    if args.task == "commander-keyboard" and (args.policy not in ("full", "reference") or args.rendering != "default"):
+    if args.task in ("commander-keyboard", "commander-field") and (args.policy not in ("full", "reference") or args.rendering != "default"):
         parser.error("Commander keyboard recovery requires --policy full or reference at default rendering")
+    if args.task == "commander-field" and args.broken_fixture and args.layout != "beside":
+        parser.error("The Commander label control omits the move from the heading to beside the field")
     if args.task == "commander-correction" and (args.policy not in ("full", "reference") or args.rendering != "default"):
         parser.error("Commander query correction requires --policy full or reference at default rendering")
     if settings and (args.task != "marwyn" or not args.policy or args.scan_strategy != "coverage"):
@@ -145,12 +160,16 @@ def main():
                 parser.error(f"Local {name} does not match the pinned lockfile")
             shutil.copytree(local, dir_worker / "node_modules" / name)
         shutil.copy2(WORKER, dir_worker / f"{SUITE}.js")
+        if args.draft_wrap:
+            shutil.copy2(WORKER.with_name("draft_wrap.cjs"), dir_worker)
         if args.search_case:
             shutil.copy2(WORKER.with_name("heldback_distractor.cjs"), dir_worker)
         if args.recovery_condition:
             shutil.copy2(WORKER.with_name("recovery_interruption.cjs"), dir_worker)
         if hook := PLACEMENT_HOOKS.get(args.task):
             shutil.copy2(WORKER.with_name(hook), dir_worker / hook)
+        if args.task == "commander-field":
+            shutil.copy2(WORKER.with_name("commander_field_layout.cjs"), dir_worker)
         # Use the original runner's ownership, isolation and cleanup logic, extending only
         # the suite registry in this temporary process.
         bridge = """
@@ -191,12 +210,17 @@ raise SystemExit(0 if qualified else 1)
         env["PERCEPT_LAYOUT"] = args.layout
         fixture_layout = args.layout
         if args.broken_fixture:
-            fixture_layout = {"entry-field-together": "entry-guidance",
+            fixture_layout = {"beside": "heading", "entry-template-beside": "entry-template-below",
+                              "entry-field-together": "entry-guidance",
                               "entry-wrap-restored": "entry-field-together"}.get(args.layout, "native")
         env["PERCEPT_FIXTURE_LAYOUT"] = fixture_layout
         env["PERCEPT_INERT_SECONDARY"] = "1" if args.inert_secondary else "0"
         env["PERCEPT_RENDERING"] = args.rendering
         env["PERCEPT_TASK"] = args.task
+        if args.draft_wrap:
+            env["PERCEPT_DRAFT_WRAP"] = args.draft_wrap
+        else:
+            env.pop("PERCEPT_DRAFT_WRAP", None)
         env["PERCEPT_SCAN_STRATEGY"] = args.scan_strategy
         if args.search_case:
             env["PERCEPT_SEARCH_CASE"] = args.search_case

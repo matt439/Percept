@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 // Keep the nodes and their event listeners. Source identities are private to this
 // document and remain stable when the sheet is expanded, moved or scrolled.
 async function install(page, layout) {
-  assert(['native', 'entry-guidance', 'entry-field-together', 'entry-wrap-restored'].includes(layout));
+  assert(['native', 'entry-guidance', 'entry-field-together', 'entry-wrap-restored',
+    'entry-template-below', 'entry-template-beside'].includes(layout));
   await page.addInitScript(layout => {
     const originals = new WeakMap();
     const ids = new WeakMap();
@@ -16,6 +17,20 @@ async function install(page, layout) {
         return ids.get(node);
       },
       original(details) { return originals.get(details); },
+      placeTemplate(details, placement) {
+        const nodes = originals.get(details);
+        if (nodes.row) {
+          nodes.row.replaceWith(nodes.guide, nodes.template);
+          nodes.row = null;
+        }
+        if (placement === 'entry-template-beside') {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px;align-items:start';
+          nodes.guide.before(row);
+          row.append(nodes.guide, nodes.template);
+          nodes.row = row;
+        }
+      },
       templateSourceIds(root) {
         const template = originals.get(root.querySelector('details.col-import-help'))?.template;
         if (!template || !root.contains(template)) return [];
@@ -36,7 +51,8 @@ async function install(page, layout) {
       const guideText = guide.firstChild;
       const originalText = guideText?.textContent;
       const protectedText = originalText?.replace('collector number', 'collector\u00a0number');
-      const together = layout === 'entry-field-together' || layout === 'entry-wrap-restored';
+      const templateComparison = layout.startsWith('entry-template-');
+      const together = templateComparison || layout === 'entry-field-together' || layout === 'entry-wrap-restored';
       let protectedBeforeRestore = null;
       if (together && guide.childNodes.length === 1 && guideText?.nodeType === Node.TEXT_NODE) {
         guideText.data = protectedText;
@@ -47,6 +63,7 @@ async function install(page, layout) {
       }
       originals.set(details, {guide, template, originalText, protectedText, protectedBeforeRestore});
       if (layout !== 'native') details.before(guide, template);
+      if (templateComparison) window.perceptCsvSources.placeTemplate(details, layout);
     }).observe(document, {childList:true, subtree:true, attributes:true, attributeFilter:['open']});
   }, layout);
 }
@@ -97,14 +114,104 @@ async function status(page, csvWords = {}) {
   }, csvWords);
 }
 
-async function prove(page, layout, rendering = 'default') {
-  const add = page.getByRole('button', {name:'Add cards', exact:true});
-  await add.click();
+async function openSheet(page) {
+  await page.getByRole('button', {name:'Add cards', exact:true}).click();
   await page.getByRole('button', {name:'Import a list', exact:true}).click();
   const details = page.locator('dialog[open] details.col-import-help');
   await details.locator('summary').waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const proof = await details.evaluate(async (details, {layout, rendering}) => {
+  await details.evaluate(details => Promise.all(details.closest('dialog').getAnimations()
+    .filter(a => Number.isFinite(a.effect?.getTiming().iterations)).map(a => a.finished.catch(() => {}))));
+  return details;
+}
+
+async function templateProof(details, layout, rendering) {
+  return details.evaluate((details, {layout, rendering}) => {
+    const sources = window.perceptCsvSources;
+    const {guide, template, originalText, protectedText} = sources.original(details);
+    const dialog = details.closest('dialog');
+    const originalButton = [...dialog.querySelectorAll('button')]
+      .filter(node => node.textContent === 'Download blank collection CSV');
+    const sameButton = originalButton.length === 1 && originalButton[0] === template
+      && template.type === 'button' && !template.disabled;
+    const wordingUnchanged = guide.textContent === protectedText && protectedText !== originalText
+      && protectedText === originalText.replace('collector number', 'collector\u00a0number');
+    const box = ({x, y, width, height}) => ({x, y, width, height});
+    function measureText(element) {
+      const words = [], clipped = [];
+      const text = element.firstChild;
+      if (element.childNodes.length !== 1 || text?.nodeType !== Node.TEXT_NODE)
+        throw Error('Expected an unmodified CSV text node');
+      for (const match of text.data.matchAll(/\S+/gu)) {
+        const range = document.createRange();
+        range.setStart(text, match.index);
+        range.setEnd(text, match.index + match[0].length);
+        const rect = range.getBoundingClientRect();
+        const word = {text:match[0], ...box(rect)};
+        words.push(word);
+        // Test both ends and the centre of this line's glyph box against the
+        // actual sheet scrollport and topmost element, including its footer.
+        const inset = Math.min(0.5, rect.width / 4);
+        if (rect.width <= 0 || rect.height <= 0 || rect.left < 0 || rect.top < 0
+            || rect.right > innerWidth || rect.bottom > innerHeight
+            || [rect.left + inset, rect.left + rect.width / 2, rect.right - inset].some(x =>
+              !element.contains(document.elementFromPoint(x, rect.top + rect.height / 2)))) clipped.push(match[0]);
+      }
+      return {words, clipped, lines:new Set(words.map(w => w.y)).size};
+    }
+    const measure = () => {
+      const guideText = measureText(guide), buttonText = measureText(template);
+      const first = guideText.words.filter(word => word.y === guideText.words[0].y);
+      const last = first.at(-1);
+      const collector = guideText.words.find(word => word.text === 'collector');
+      const number = guideText.words.find(word => word.text === 'number');
+      return {guide:box(guide.getBoundingClientRect()), template:box(template.getBoundingClientRect()),
+        first_line:{...box(first[0]), width:last.x + last.width - first[0].x},
+        guide_lines:guideText.lines, template_lines:buttonText.lines,
+        guide_clipped_words:guideText.clipped, template_clipped_words:buttonText.clipped,
+        protected_field_on_one_line:!!collector && !!number && collector.y === number.y};
+    };
+    const rendered = row => ({
+      viewport:{width:innerWidth, height:innerHeight, dpr:devicePixelRatio},
+      root_font_css_px:parseFloat(getComputedStyle(document.documentElement).fontSize),
+      labels:{guide:{bounds:row.guide, lines:row.guide_lines, font_css_px:parseFloat(getComputedStyle(guide).fontSize)},
+        template:{bounds:row.template, lines:row.template_lines, font_css_px:parseFloat(getComputedStyle(template).fontSize)}},
+    });
+    const actual = measure(), actualRendering = rendered(actual);
+    const root = document.documentElement, size = root.style.fontSize;
+    root.style.removeProperty('font-size');
+    const defaultRendering = rendered(measure());
+    root.style.fontSize = size;
+    sources.placeTemplate(details, 'entry-template-below');
+    const below = measure();
+    const close = (a, b) => Math.abs(a - b) < 1;
+    const isBelow = row => row.template.y >= row.guide.y + row.guide.height && close(row.template.x, row.guide.x);
+    const isBeside = actual.template.x >= actual.guide.x + actual.guide.width
+      && actual.template.y <= actual.first_line.y + actual.first_line.height / 2
+      && actual.template.y + actual.template.height >= actual.first_line.y + actual.first_line.height / 2;
+    const mode = isBeside ? 'beside' : isBelow(actual) ? 'below' : 'other';
+    const file = dialog.querySelector('label.col-file-field');
+    const entryVerified = !details.open && guide.nextElementSibling === template
+      && template.nextElementSibling === details && details.nextElementSibling === file;
+    const qualified = sameButton && entryVerified && wordingUnchanged && isBelow(below)
+      && actual.protected_field_on_one_line && below.protected_field_on_one_line
+      && (layout === 'entry-template-beside' ? isBeside : mode === 'below');
+    const scale = rendering === 'enlarged' ? 1.25 : 1;
+    const scaled = (a, b) => a > 0 && Math.abs(a * scale - b) < .05;
+    const renderingQualified = scaled(defaultRendering.root_font_css_px, actualRendering.root_font_css_px)
+      && Object.keys(actualRendering.labels).every(k =>
+        scaled(defaultRendering.labels[k].font_css_px, actualRendering.labels[k].font_css_px));
+    return {qualified, reason:qualified ? null : 'requested-placement-absent', before:below.template, after:actual.template,
+      template_placement:{mode, qualified, same_button:sameButton, protected_text:actual.protected_field_on_one_line,
+        wording_unchanged:wordingUnchanged, entry_verified:entryVerified, below, actual},
+      rendering:{name:rendering, scale, qualified:renderingQualified, default:defaultRendering, actual:actualRendering}};
+  }, {layout, rendering});
+}
+
+async function prove(page, layout, rendering = 'default') {
+  const details = await openSheet(page);
+  const proof = layout.startsWith('entry-template-') ? await templateProof(details, layout, rendering)
+    : await details.evaluate(async (details, {layout, rendering}) => {
     const dialog = details.closest('dialog');
     await Promise.all(dialog.getAnimations().filter(a => Number.isFinite(a.effect?.getTiming().iterations))
       .map(a => a.finished.catch(() => {})));
@@ -237,8 +344,8 @@ async function prove(page, layout, rendering = 'default') {
   }, {layout, rendering});
   await page.locator('dialog[open]').getByRole('button', {name:'Cancel', exact:true}).click();
   await page.locator('dialog[open]').first().waitFor({state:'detached'});
-  await add.waitFor();
+  await page.getByRole('button', {name:'Add cards', exact:true}).waitFor();
   return proof;
 }
 
-module.exports = {install, prove, status};
+module.exports = {install, openSheet, prove, status};

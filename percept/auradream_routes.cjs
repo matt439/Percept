@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {rect, settle, applyPlacement, measurePlacement} = require('./auradream_capture.cjs');
+const {renderGallery} = require('./auradream_viewport.cjs');
 
 const native = '#lb-restore';
 const secondary = '#percept-second-restore';
@@ -72,7 +73,7 @@ async function click(page, point) {
 
 // Each route gets a new browser context from the same original gallery inventory.
 // All probe events happen after the policy has finished and have no policy ordinal.
-async function probe(browser, options, installed, expectedBoxes, fixture, {request, prepareGallery, inventory}, origin) {
+async function probe(browser, options, installed, expectedBoxes, fixture, {request, prepareGallery, inventory}, origin, rendering) {
   const probes = {};
   for (const [route, box] of Object.entries(expectedBoxes)) {
     const context = await browser.newContext(options);
@@ -88,6 +89,12 @@ async function probe(browser, options, installed, expectedBoxes, fixture, {reque
       page.setDefaultTimeout(9000);
       const reset = await prepareGallery(page, context);
       assert.deepEqual(reset, fixture);
+      let textStyle;
+      if (rendering) {
+        const measured = await renderGallery(page, rendering.name, options.viewport.width);
+        assert.deepEqual(measured.proof, rendering);
+        textStyle = measured.style;
+      }
       const state = await install(page, installed, installed);
       assert.deepEqual(state.boxes, expectedBoxes);
       const point = {x:box.x+box.width/2, y:box.y+box.height/2};
@@ -98,8 +105,10 @@ async function probe(browser, options, installed, expectedBoxes, fixture, {reque
       }
       const restored = JSON.stringify(await inventory(context)) === JSON.stringify(fixture.original);
       const queueEmpty = (await request(context, '/api/jobs?include_finished=true')).length === 0;
+      const controlsRemoved = await state.dispose();
+      if (textStyle) await textStyle.evaluate(el => el.remove());
       probes[route] = {box, point, recipient, trusted:event.trusted === true, restored, queue_empty:queueEmpty,
-        control_removed:await state.dispose()};
+        control_removed:controlsRemoved && (!textStyle || await textStyle.evaluate(el => !el.isConnected))};
     } finally { await context.close(); }
   }
   return probes;

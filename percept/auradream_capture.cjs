@@ -35,10 +35,9 @@ async function capture(page, selector) {
     const hit = (el, x, y) => {
       const recipient = document.elementFromPoint(x, y);
       if (el.contains(recipient)) return true;
-      // Both selection layouts paint the same non-intercepting caption over
-      // each ordinary thumbnail. Only count words over their own input target.
-      return visibleCaptions.has(el) && !!recipient
-        && recipient === el.parentElement.querySelector('img[data-percept-selection-thumbnail]');
+      // A caption passes pointer input through. Its independent paint-stack
+      // check above also applies when it sits below the clickable image.
+      return visibleCaptions.has(el);
     };
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let index = 0;

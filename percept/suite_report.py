@@ -8,7 +8,9 @@ from pathlib import Path
 import re
 
 from .benchmark_report import _render_step
+from .auradream_caption_report import ORDERS as CAPTION_ORDERS, caption_decision
 from .auradream_viewport_report import rendering_measurements, viewport_decisions
+from .csv_template_evidence import csv_template_advice, render_template_geometry
 from .replay import _public_steps, _valid_steps
 from .suite_adapters import get_adapter
 
@@ -35,6 +37,8 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
         if (episode.get("policy_valid") or episode["verified_success"] is not None or episode["milestones"]
                 or any(episode.get(key) is not None for key in ("treatment_reached", "first_read_step", "first_read_looks"))):
             raise ValueError("An evaluated policy needs its recorded trace")
+        if episode.get("csv_template_geometry") is not None:
+            raise ValueError("CSV geometry requires a saved episode")
         if fixture_check is None:
             return []
     summary_file = (folder / "summary.json").resolve()
@@ -75,6 +79,9 @@ def _episode_steps(root, episode, pair, side, adapter, revision):
             raise ValueError("Reported milestone disagrees with the saved task evidence")
         if json.dumps(evidence.get("routes"), sort_keys=True) != json.dumps(episode.get("routes"), sort_keys=True):
             raise ValueError("Reported recovery routes disagree with the saved task evidence")
+        if json.dumps(evidence.get("csv_template_geometry"), sort_keys=True) != json.dumps(
+                episode.get("csv_template_geometry"), sort_keys=True):
+            raise ValueError("Reported CSV template geometry disagrees with the saved fixture measurements")
         if evaluation["verified_success"] and any(
             not m["verified"] or (m.get("citation_required") and not m["steps"]) for m in evidence["milestones"]
         ):
@@ -185,6 +192,8 @@ def _episode(episode, steps, pair_number, side, pair):
             rows.append(f'<p>Measured target displacement ({dx:+.1f}, {dy:+.1f}) CSS px.</p>')
     if episode.get("viewport_observation") is not None:
         rows.append(rendering_measurements(episode["viewport_observation"]))
+    if episode.get("csv_template_geometry") is not None:
+        rows.append(render_template_geometry(episode["csv_template_geometry"]))
     first, looks = episode["first_read_step"], episode["first_read_looks"]
     if (first is None) != (looks is None) or (looks is not None and (type(looks) is not int or looks < 0)):
         raise ValueError("Inconsistent evidence for first reading")
@@ -278,16 +287,19 @@ def _pair_section(root, pair, number, adapter, revision, on_episode):
             '<a href="#decisions">Back to design decisions</a></section>'), ''.join(timelines)
 
 
-def _decisions(indexed_pairs):
+def _decisions(indexed_pairs, scenario):
     first = indexed_pairs[0][1]
     title = escape(first["title"])
     current, proposed = escape(first["baseline_label"]), escape(first["candidate_label"])
+    compare_costs = getattr(scenario, "route_priority", None) == "recovery-then-looks"
     reached = [pair for _, pair in indexed_pairs if pair["comparable"] and all(
         side.get("treatment_reached") is True for side in (pair["baseline"], pair["candidate_run"]))]
     outcomes = {pair["outcome"] for pair in reached}
     scope = "conditions where both policies reached the placement"
     if diagnostic := first.get("diagnostic_scope"):
         advice = escape(diagnostic)
+    elif first["task"] == "csv-template":
+        advice = csv_template_advice(indexed_pairs)
     elif not outcomes:
         advice = "Placement remains undecided. No qualified pair reached the placement on both layouts."
     elif {"gained", "lost"} <= outcomes:
@@ -298,9 +310,11 @@ def _decisions(indexed_pairs):
         advice = f"Keep {current} to preserve verified completion in the {scope}."
     elif all(pair["baseline"]["verified_success"] is False for pair in reached):
         advice = f"Neither layout completed the task in the {scope}. A verified completion is still needed to choose between them."
+    elif compare_costs:
+        advice = "Compare the paid looks to first reading on the paths where both designs recovered."
     else:
         advice = f"Verified completions give no reason to change placement in the {scope}."
-    if not diagnostic and reached and len(reached) < len(indexed_pairs):
+    if not diagnostic and first["task"] != "csv-template" and reached and len(reached) < len(indexed_pairs):
         advice += " The remaining conditions need further evidence."
     links = []
     for number, pair in indexed_pairs:
@@ -308,6 +322,10 @@ def _decisions(indexed_pairs):
         result = {"gained": "Gained completion", "lost": "Lost completion", "unchanged": unchanged,
                   "inconclusive": "Inconclusive"}[pair["outcome"]]
         if pair["comparable"]:
+            if compare_costs and all(pair[side]["verified_success"] for side in ("baseline", "candidate_run")):
+                before, after = (pair[side]["first_read_looks"] for side in ("baseline", "candidate_run"))
+                if before is not None and after is not None:
+                    result += f" · First reading took {before} looks with {current} and {after} with {proposed}"
             layouts = ((pair["baseline_label"], pair["baseline"]),
                        (pair["candidate_label"], pair["candidate_run"]))
             missing = [escape(label) for label, run in layouts if run.get("treatment_reached") is False]
@@ -389,13 +407,15 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
         raise ValueError("The suite verdict disagrees with a required comparison or control")
     external = getattr(adapter, "registration", None)
     scenarios = [adapter.scenarios.get(pair["scenario"]) for pair in matrix["pairs"]]
-    if external or any(getattr(scenario, "viewport_width", None) is not None or
+    has_captions = getattr(adapter, "id", None) == "auradream" and any(p["task"] in CAPTION_ORDERS for p in matrix["pairs"])
+    if external or has_captions or any(getattr(scenario, "viewport_width", None) is not None or
                        getattr(scenario, "route_priority", None) or getattr(scenario, "control_for", None)
                        for scenario in scenarios):
         from .history_store import _frozen_run, _verified_episodes
         _verified_episodes(matrix_path.parent, matrix, _frozen_run(matrix_path.parent, matrix), adapter=adapter)
     groups = defaultdict(list)
     viewport_groups = defaultdict(list)
+    captions = []
     sections, timelines, controls = [], [], []
     for number, pair in enumerate(matrix["pairs"], start=1):
         _check_authored_metadata(pair, adapter)
@@ -404,17 +424,21 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
         section, timeline = _pair_section(matrix_path.parent, pair, number, adapter, required_pin, on_episode)
         sections.append(section)
         timelines.append(timeline)
-        width = getattr(adapter.scenarios[pair["scenario"]], "viewport_width", None)
-        if width is not None:
-            viewport_groups[pair["profile"], pair["scan_strategy"]].append((width, number, pair))
-        elif pair["control"] is None:
-            groups[pair["task"], pair["candidate"], pair["rendering"], pair.get("recovery_condition")].append(
-                (number, pair))
-        else:
+        scenario = adapter.scenarios[pair["scenario"]]
+        width = getattr(scenario, "viewport_width", None)
+        if pair["control"] is not None:
             controls.append(f'<li><a href="#pair-{number}">{escape(pair["title"])} · '
                             f'{escape(_condition(pair))}</a> · {_control_result(pair)}</li>')
-    decisions = ''.join(_decisions(pairs) for pairs in groups.values())
+        elif width is not None and not scenario.route_priority:
+            viewport_groups[pair["profile"], pair["scan_strategy"]].append((width, number, pair))
+        elif has_captions and pair["scenario"] in CAPTION_ORDERS:
+            captions.append((number, pair))
+        else:
+            groups[pair["scenario"], pair["rendering"], pair.get("recovery_condition")].append((number, pair))
+    decisions = ''.join(_decisions(pairs, adapter.scenarios[key[0]]) for key, pairs in groups.items())
     decisions += ''.join(viewport_decisions(pairs) for pairs in viewport_groups.values())
+    if captions:
+        decisions += caption_decision(captions)
     if controls:
         decisions += f'<article><h3>Authoring controls</h3><ul>{"".join(controls)}</ul></article>'
     qualified = "passed" if matrix["qualified_suite"] else "incomplete"

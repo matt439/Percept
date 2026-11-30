@@ -129,18 +129,21 @@ def _fixture_intact(envelope, case, directory, spec, revision):
             and (check_fixture is None or check_fixture(case, directory)))
 
 
-def _treatment(case, layout, native):
+def _treatment(case, layout, native, check=None):
     proof = case["treatment"]
     before, after = (measured_box(proof.get(key)) for key in ("before", "after"))
     if before is None or after is None or proof.get("layout") != layout:
         raise ValueError("Missing placement measurements")
     dx, dy = after.x - before.x, after.y - before.y
-    stationary = shifted(before, after, 0)
-    geometry_matches = stationary if layout == native else max(abs(dx), abs(dy)) >= 1
+    if check is None:
+        stationary = shifted(before, after, 0)
+        matches = stationary if layout == native else max(abs(dx), abs(dy)) >= 1
+        omitted = layout != native and stationary and proof.get("reason") == "requested-placement-absent"
+    else:
+        matches, omitted = check(case)
     return dict(original_box=vars(before), displacement_css_px=dict(x=dx, y=dy),
-                treatment_verified=proof.get("qualified") is True and geometry_matches,
-                expected_treatment_missing=(layout != native and stationary and proof.get("qualified") is False
-                                            and proof.get("reason") == "requested-placement-absent"))
+                treatment_verified=proof.get("qualified") is True and matches,
+                expected_treatment_missing=proof.get("qualified") is False and omitted)
 
 
 def _persona(profile, max_looks):
@@ -222,7 +225,7 @@ def read_episode(directory, relative, spec, layout, code, *, adapter=None, revis
         if not row["fixture_intact"]:
             row["evidence_errors"].append(issue)
         issue = "Missing or invalid placement measurements."
-        row.update(_treatment(case, layout, spec.task.baseline))
+        row.update(_treatment(case, layout, spec.task.baseline, getattr(spec.task, "treatment_check", None)))
         issue = "Missing or incomplete pre-treatment browser capture."
         start = _read(evidence / "suite-start.json")
         if not _recorded_start(start, spec.task.start_scope):

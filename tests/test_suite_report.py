@@ -139,6 +139,11 @@ class SuiteReportTest(unittest.TestCase):
             self.assertIn(f'{label}</strong> · First read at <a href="#pair-1-candidate-1">', page)
         self.assertEqual(page.count('Activated at <a href="#pair-1-candidate-1">'), 1)
 
+    def test_csv_measurements_in_a_matrix_require_matching_saved_fixture_evidence(self):
+        self.candidate["csv_template_geometry"] = {"mode": "beside", "actual": {}}
+        with self.assertRaisesRegex(ValueError, "CSV template geometry disagrees"):
+            self.export()
+
     def test_second_application_uses_its_own_evidence_and_the_same_deep_links(self):
         for run in (self.base, self.candidate):
             directory = self.root / run['directory']

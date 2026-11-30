@@ -4,19 +4,23 @@ import json
 
 from .browser_adapter import BrowserAdapter, exchange
 from .browser_policy import CoverageScan, SCAN_COLUMNS, SCAN_ROWS
+from .core import Box
 from .demo import BASELINE, run
 from .recovery_policy import ResumeNotices
 
 
+CAPTION_TASKS = ("gallery-captions", "gallery-captions-reversed")
+SELECTION_STAGES = ("Bin", "Lighthouse", "Restore")
 STAGES = {"gallery-restore": ("Restore",), "setup-recovery": ("Restore", "Undo"),
-          "gallery-selection": ("Bin", "Lighthouse", "Restore")}
+          "gallery-selection": SELECTION_STAGES, **dict.fromkeys(CAPTION_TASKS, SELECTION_STAGES)}
 
 
 class AuraBrowser(BrowserAdapter):
     """Trusted word provenance and independent state evaluation for the open task."""
 
     def __init__(self, task, exchange_func=exchange):
-        self.target = "bin" if task == "gallery-selection" else STAGES[task][-1].casefold()
+        targets = {"gallery-selection": "bin", **dict.fromkeys(CAPTION_TASKS, "lighthouse")}
+        self.target = targets.get(task, STAGES[task][-1].casefold())
         super().__init__(exchange_func)
 
     def matches_target(self, chunk):
@@ -69,6 +73,55 @@ class GalleryThumbnailSweep(AuraPolicy):
         return super().choose_look(view, goal, local, cues, grid)
 
 
+def captioned_thumbnail(view, caption_box):
+    """Return the one unlabelled, clickable region immediately above this visible caption."""
+    grid = view["geometry_grid_css_px"]
+    matches = []
+    for region in view["observed_regions"]:
+        if (region["perceived_affordance"] != "button_like" or region["pointer_permission"] != "click_and_hover"
+                or region["geometry_quality"] == "uncertain" or region["observed_text_chunks"]):
+            continue
+        box = Box(**region["bounds_css_px"])
+        gap = caption_box.y - (box.y + box.height)
+        # Allow one grid cell of rounding where the edges meet. The entire
+        # caption width must line up with this control, so a neighbouring
+        # thumbnail or an icon above a single letter cannot supply its ref.
+        if (box.x <= caption_box.x + grid and box.x + box.width >= caption_box.x + caption_box.width - grid
+                and -grid <= gap <= caption_box.height and box.height >= caption_box.height):
+            matches.append(region)
+    return matches[0] if len(matches) == 1 else None
+
+
+class GalleryCaptionPolicy(AuraPolicy):
+    """Find the requested label on a thumbnail or directly below one."""
+
+    def next(self, view):
+        if self.stage >= len(self.stages) or self.stages[self.stage] != "Lighthouse":
+            return super().next(view)
+        captions = [region for region in view["observed_regions"]
+                    if "Lighthouse" in (region["observed_text_chunks"] or ())]
+        if len(captions) != 1:
+            return self.search(view, "Lighthouse")
+        caption = captions[0]
+        if caption["pointer_permission"] == "click_and_hover":
+            return super().next(view)
+        if caption["perceived_affordance"] == "text_block" and caption["geometry_quality"] != "uncertain":
+            box = Box(**caption["bounds_css_px"])
+            thumbnail = captioned_thumbnail(view, box)
+            if thumbnail:
+                x, y = Box(**thumbnail["bounds_css_px"]).centre()
+                return self._action(view, "pointer", operation="click", perceived_ref=thumbnail["ref"],
+                                    point_css_px={"x": x, "y": y})
+            # Inspect the upper edge of the caption's neighbourhood. The next
+            # view must still show the word beside a current, unambiguous ref.
+            if view["budgets"]["looks_remaining"] and view["budgets"]["actions_remaining"] > 1:
+                point = (box.centre()[0], max(0, box.y - 2 * box.height))
+                if point not in self.visited:
+                    self.visited.add(point)
+                    return self._action(view, "look", point_css_px=dict(zip(("x", "y"), point)), dwell_ms=250)
+        return self.search(view, "Lighthouse")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=STAGES, required=True)
@@ -81,7 +134,7 @@ def main(argv=None):
                         help="resume the search if a visible interruption appears")
     args = parser.parse_args(argv)
     if args.scan_strategy == "coverage":
-        policy = AuraPolicy(args.task)
+        policy = GalleryCaptionPolicy(args.task) if args.task in CAPTION_TASKS else AuraPolicy(args.task)
     else:
         if args.task != "gallery-selection":
             parser.error("The thumbnail sweep requires the gallery-selection task")

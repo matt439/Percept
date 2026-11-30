@@ -6,6 +6,7 @@ Percept's goal is to explain which design to choose and why. A developer should 
 
 | What do you want to decide? | Worked example |
 | --- | --- |
+| Which layout helps a policy find the intended action? | [Compare six measured design choices](docs/VALIDATION.md#recovery-and-finding-the-intended-action), including a checklist button at the reader's size threshold, gallery captions in two image orders and CSV guidance at two text sizes. |
 | Would a second control help someone find the same recovery action? | [Compare two routes to Undo or Restore](docs/RECOVERY_ROUTES.md) and inspect which control each policy read and activated. |
 | Which of three placements preserves a required recovery path? | [Choose among DeckLab Undo placements](docs/DESIGN_CHOICES.md) using saved runs. Change the required search paths to see when the recommendation changes. |
 | How can I compare two designs in my own app? | [Bring a checklist task from another checkout](docs/EXTERNAL_APP.md). Run the app's ordinary control in a disposable browser and verify the persisted result. |

@@ -15,7 +15,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 from zipfile import ZipFile
 
-from .auradream_tasks import GALLERY_RENDERING, TASKS
+from .auradream_tasks import GALLERY_RENDERING, GALLERY_ROUTES_640, TASKS
 from .core import ROOT
 from .demo import BASELINE, NARROW, load_persona
 
@@ -211,9 +211,14 @@ def run_episode(args, *, on_ready=None):
                 or args.max_looks is not None):
             raise ValueError("A recovery lifetime and timing schedule require the native reference gallery comparison")
     if width is not None:
-        if width not in (640, 960) or args.task != "gallery-restore" or args.conformance or condition is not None:
-            raise ValueError("--viewport-width requires an uninterrupted deterministic gallery-restore task")
-        task = GALLERY_RENDERING
+        if args.conformance or condition is not None:
+            raise ValueError("--viewport-width requires an uninterrupted deterministic gallery comparison")
+        if args.task == "gallery-restore" and width in (640, 960):
+            task = GALLERY_RENDERING
+        elif args.task == "gallery-routes" and width == 640:
+            task = GALLERY_ROUTES_640
+        else:
+            raise ValueError("Unsupported gallery task and viewport width")
     if condition is not None and (args.task != "gallery-restore" or args.conformance
                                   or condition not in ("uninterrupted", "interrupted")):
         raise ValueError("--recovery-condition requires the deterministic gallery-restore task")

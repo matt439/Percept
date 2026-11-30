@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 from .core import Box
+from .auradream_caption_evidence import caption_evidence, caption_fixture_evidence
 from .auradream_selection_evidence import selection_evidence
 from .auradream_selection_fixture import selection_fixture_evidence
 from .route_evidence import gallery_route_evidence
@@ -26,7 +27,7 @@ def _target_read(trace, word, *, label_words=None):
     return found[0]
 
 
-def _witnessed_click(trace, witness, matches):
+def _witnessed_click(trace, witness, matches=None):
     """Find the accepted click at the witnessed coordinates on its own visible label."""
     ordinal = 0
     for index, step in enumerate(trace["trace"], 1):
@@ -45,7 +46,7 @@ def _witnessed_click(trace, witness, matches):
             if (region["ref"] == action["perceived_ref"] and region["perceived_affordance"] == "button_like"
                     and region["pointer_permission"] == "click_and_hover"
                     and Box(**region["bounds_css_px"]).contains(point["x"], point["y"])
-                    and any(matches(chunk) for chunk in region["observed_text_chunks"] or ())):
+                    and (matches is None or any(matches(chunk) for chunk in region["observed_text_chunks"] or ()))):
                 return index
         break
     return None
@@ -111,6 +112,10 @@ GALLERY_ROUTES = replace(
     fixture_checks={**GALLERY.fixture_checks, "route_probes_verified": True},
     evidence=gallery_route_evidence, fixture_evidence=route_fixture_evidence,
 )
+GALLERY_ROUTES_640 = replace(
+    GALLERY_ROUTES, renderings=("default", "enlarged"),
+    question="Does adding an upper-left Restore improve discovery at 640 × 720, at default or 125% text?",
+)
 
 SETUP = TaskDefinition(
     id="setup-recovery", title="Recover the composer after loading a saved setup",
@@ -157,7 +162,16 @@ ROUTE_CONTROL = replace(
                      "The policy still needs the visible label and an ordinary click to restore the requested image.",
 )
 SELECTION_TASK = replace(SELECTION, strategies=SELECTION.strategies + THUMBNAIL_SWEEP.strategies + ROUTE_CONTROL.strategies)
-TASKS = {task.id: task for task in (GALLERY, GALLERY_ROUTES, SETUP, SELECTION_TASK)}
+CAPTION_ORDERS = tuple(replace(
+    SELECTION, id=task_id, title=f"Find Lighthouse with {first} first",
+    question="Should the identifying caption sit on or below each bin thumbnail?",
+    priority="Prefer a layout that gains a verified requested-image restoration and preserves the other image order.",
+    start=f"The gallery is open with no active images. {first} appears first in the two-image bin.",
+    layouts={"native": "Overlaid captions", "caption-below": "Captions below the thumbnails"},
+    target_label="Lighthouse caption read in the bin", treatment_at_start=False, profiles=("reference", "full"),
+    evidence=caption_evidence, fixture_evidence=caption_fixture_evidence,
+) for task_id, first in (("gallery-captions", "Lighthouse"), ("gallery-captions-reversed", "Harbour")))
+TASKS = {task.id: task for task in (GALLERY, GALLERY_ROUTES, SETUP, SELECTION_TASK, *CAPTION_ORDERS)}
 # This comparison requires a usable native baseline as well as a usable candidate.
 # A revision-history run can still measure a native button that has moved offscreen.
 PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
@@ -170,7 +184,18 @@ SCENARIOS = {s.id: s for s in (
              control_for="gallery-routes"),
     Scenario("gallery-routes-broken", "Omit the second Restore", GALLERY_ROUTES, "dual-restore", "broken",
              control_for="gallery-routes"),
+    Scenario("gallery-routes-640", "Add an upper-left Restore at 640 CSS pixels wide", GALLERY_ROUTES_640,
+             "dual-restore", viewport_width=640, route_priority="recovery-then-looks"),
+    Scenario("gallery-routes-640-unchanged", "Repeat native Restore at 640 CSS pixels wide", GALLERY_ROUTES_640,
+             "native", "unchanged", viewport_width=640, control_for="gallery-routes-640"),
+    Scenario("gallery-routes-640-broken", "Omit the second Restore at 640 CSS pixels wide", GALLERY_ROUTES_640,
+             "dual-restore", "broken", viewport_width=640, control_for="gallery-routes-640"),
     Scenario(SELECTION.id, "Bin beside the Gallery heading", SELECTION, "bin-beside-heading"),
+    *(Scenario(task.id, task.title, task, "caption-below") for task in CAPTION_ORDERS),
+    Scenario("gallery-captions-unchanged", "Repeat overlaid captions", CAPTION_ORDERS[0], "native", "unchanged",
+             control_for="gallery-captions"),
+    Scenario("gallery-captions-broken", "Omit the requested caption move", CAPTION_ORDERS[0], "caption-below", "broken",
+             control_for="gallery-captions"),
     Scenario("gallery-thumbnail-sweep", "Find the requested thumbnail with a top-to-bottom sweep",
              THUMBNAIL_SWEEP, "bin-beside-heading"),
     Scenario("gallery-route-control", "Projected route with a prescribed native Restore look",

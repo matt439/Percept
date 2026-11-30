@@ -35,8 +35,17 @@ class SuiteCommandsTest(TestCase):
         self.assertIn("2 fresh fixtures", preview)
         self.assertEqual(preview.count("native / native"), 1)
 
+    def test_gallery_caption_controls_are_scoped_to_their_experiment(self):
+        preview = self.output("preview", "--app", "auradream", "--scenario", "gallery-captions",
+                              "--scenario", "gallery-captions-reversed", "--controls")
+        self.assertIn("6 matched pairs, 12 fresh fixtures", preview)
+        self.assertIn("gallery-captions-unchanged", preview)
+        self.assertNotIn("gallery-captions-broken",
+                         self.output("preview", "--app", "auradream", "--scenario", "gallery-restore", "--controls"))
+
     def test_each_recovery_comparison_selects_its_own_controls(self):
-        for app, scenario, count in (("decklab", "undo-routes", 14), ("auradream", "gallery-routes", 4)):
+        for app, scenario, count in (("decklab", "undo-routes", 14), ("auradream", "gallery-routes", 4),
+                                     ("auradream", "gallery-routes-640", 6)):
             preview = self.output("preview", "--app", app, "--scenario", scenario, "--controls")
             self.assertIn(f"{count} matched pairs, {2 * count} fresh fixtures", preview)
             self.assertIn(f"{scenario}-unchanged", preview)

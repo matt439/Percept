@@ -3,10 +3,10 @@
 const {settle} = require('./auradream_capture.cjs');
 
 // These measurements stay on the trusted side of the gallery experiment.
-async function sampleGallery(page) {
-  return page.evaluate(() => {
+async function sampleGallery(page, selector = '#lb-restore') {
+  return page.evaluate(selector => {
     const box = r => ({x:r.x, y:r.y, width:r.width, height:r.height});
-    const restore = document.querySelector('#lb-restore');
+    const restore = document.querySelector(selector);
     const label = el => {
       const fragments = [];
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -49,7 +49,7 @@ async function sampleGallery(page) {
       labels:{action:label(restore), prompt:label(document.querySelector('#lb-prompt'))},
       control_hit:{point, recipient:hit?.closest('button')?.id || hit?.id || hit?.localName || null,
         receives_input:!!hit && restore.contains(hit)}};
-  });
+  }, selector);
 }
 
 async function renderGallery(page, name, width) {

@@ -6,13 +6,14 @@ const BUILD = 'Build from my cards';
 const FIELD = 'dialog[open] form[role=search] input[type=search]';
 const VIEWPORT = {width:393, height:852};
 
-async function instrument(page, variant) {
+async function instrument(page, variant, fieldLabels) {
   const path = '/percept-commander-keyboard.css';
   await page.route('**' + path, route => route.fulfill({contentType:'text/css',body:
     'button:focus-visible,summary:focus-visible,input[type=search]:focus-visible ' +
     '{outline:3px solid #112255 !important;outline-offset:-3px !important;box-shadow:none !important}'}));
   await page.addStyleTag({url:new URL(path,page.url()).href});
-  await page.evaluate(({variant, fieldSelector, buildLabel}) => {
+  if (fieldLabels) await require('./commander_field_layout.cjs').install(page);
+  await page.evaluate(({variant, fieldSelector, buildLabel, fieldLabels}) => {
     const button = [...document.querySelectorAll('#main button')].find(el => el.textContent === buildLabel);
     if (!button) throw new Error('The empty editor has no Build action');
     const activeDialog = () => [...document.querySelectorAll('dialog[open]')].at(-1);
@@ -36,22 +37,29 @@ async function instrument(page, variant) {
     const geometry = root => [...root.querySelectorAll('h2,p,button,input,form')].map(el =>
       ({tag:el.tagName.toLowerCase(),role:role(el),box:box(el)}));
     let sheetTreatment = null;
+    let labelControl;
     let previousField;
     new MutationObserver(() => {
       const field = document.querySelector(fieldSelector);
       if (!field || field === previousField) return;
       previousField = field;
       const dialog = activeDialog();
+      if (fieldLabels) labelControl = window.perceptPlaceFieldLabel(field, dialog);
       const before = geometry(dialog);
       const original = role(document.activeElement);
-      if (variant === 'search-on-open') field.focus({preventScroll:true});
+      if (fieldLabels) labelControl.move(variant);
+      if (fieldLabels || variant === 'search-on-open') field.focus({preventScroll:true});
       sheetTreatment = {before, after:geometry(dialog), original_focus:original, actual_focus:role(document.activeElement)};
     }).observe(document.body, {childList:true,subtree:true});
     const events = [];
-    for (const type of ['keydown','keyup','click','focusin','cancel','close']) {
+    const types = ['keydown','keyup','click','focusin','cancel','close'];
+    if (fieldLabels) types.push('beforeinput','input');
+    for (const type of types) {
       document.addEventListener(type, event => {
         events.push({type, target:role(event.target), trusted:event.isTrusted,
-          key:event.key ?? null, shift:!!event.shiftKey, detail:event.detail ?? null});
+          key:event.key ?? null, shift:!!event.shiftKey, detail:event.detail ?? null,
+          ...(type === 'beforeinput' || type === 'input' ? {data:event.data, input_type:event.inputType,
+            focused:event.target === document.activeElement, value:event.target.value} : {})});
       }, {capture:true,passive:true});
     }
     let covers = [];
@@ -75,9 +83,12 @@ async function instrument(page, variant) {
         const dialog = activeDialog();
         const scroller = dialog?.querySelector('.sheet-body');
         const style = getComputedStyle(focus);
+        if (labelControl && previousField.isConnected) sheetTreatment.label = labelControl.measure();
+        const heading = dialog?.querySelector('h2');
         return {state:{focus:role(focus),focus_visible:focus.matches(':focus-visible'),
           focus_paint:{style:style.outlineStyle,color:style.outlineColor,width:style.outlineWidth,offset:style.outlineOffset},
-          focus_box:box(focus),dialog:dialog?.querySelector('h2')?.textContent || null,
+          focus_box:box(focus),dialog:(fieldLabels ? heading?.firstChild?.textContent : heading?.textContent) || null,
+          ...(fieldLabels ? {search_value:dialog?.querySelector(fieldSelector)?.value ?? null} : {}),
           original_build_focused:focus === button, search_focused:focus.matches(fieldSelector),
           scroll:{window_x:scrollX,window_y:scrollY,body_x:scroller?.scrollLeft ?? 0,body_y:scroller?.scrollTop ?? 0,
             dialog_x:dialog?.scrollLeft ?? 0,dialog_y:dialog?.scrollTop ?? 0},
@@ -86,7 +97,7 @@ async function instrument(page, variant) {
           events:events.splice(0), treatment:sheetTreatment};
       }
     };
-  }, {variant, fieldSelector:FIELD, buildLabel:BUILD});
+  }, {variant, fieldSelector:FIELD, buildLabel:BUILD, fieldLabels});
 }
 
 async function settle(page) {
@@ -127,6 +138,7 @@ async function verdict(page, episode, before, editorState, claimed) {
     editor_unchanged:editor.title === before.title && editor.saving === before.saving
       && JSON.stringify(editor.lists) === JSON.stringify(before.lists),
   };
+  if ('search_value' in state) checks.search_typed = require('./commander_field_layout.cjs').typedIntoSearch(steps);
   return {...checks,claimed_complete:claimed,verified_success:Object.values(checks).every(Boolean)};
 }
 
@@ -139,6 +151,16 @@ async function drive(page, episode, press, chord, field, scene) {
   episode.steps.push(step);
   if (treatment) episode.sheet = treatment;
   return dispatched;
+}
+
+async function typeIntoField(page, episode, edit, text, field, scene) {
+  const {state:before} = await read(page);
+  const edited = await edit(page, field, 'insert', text, scene, {keyboard:true});
+  await settle(page);
+  const {state:after, events, treatment} = await read(page);
+  episode.steps.push({chord:'type_text', text, dispatched:edited.accepted, before, after, events});
+  if (treatment) episode.sheet = treatment;
+  return edited;
 }
 
 async function proof(page, episode, variant, helpers, original) {
@@ -172,9 +194,26 @@ async function proof(page, episode, variant, helpers, original) {
       editor_preserved:JSON.stringify(await helpers.editorState(page)) === JSON.stringify(original)};
     return {qualified:Object.values(checks).every(Boolean),...checks,steps:episode.steps};
   }
-  const route = await target('Enter','head-close') && await target('Tab','find-cards')
+  let route = await target('Enter','head-close') && await target('Tab','find-cards')
     && await target('Tab','find-commanders') && await target('Enter',variant==='native'?'head-close':'search')
-    && (variant!=='native' || await target('Tab','search')) && await target('Escape','build');
+    && (variant!=='native' || await target('Tab','search'));
+  if (route && 'search_value' in episode.initial) {
+    const {field,scene} = await helpers.snapshot(page, {keyboard:true,entry:true,retainFocus:true});
+    try {
+      route = (await typeIntoField(page,episode,helpers.editFocusedField,'Marwyn',field,scene)).changed;
+    } finally {
+      await field?.dispose();
+    }
+  }
+  if (route && 'search_value' in episode.initial) {
+    // Chrome consumes the first Escape on a nonempty native search field to clear it.
+    route = await press('Escape');
+    const state = episode.steps.at(-1).after;
+    if (route && state.focus === 'search' && state.search_value === '') route = await press('Escape');
+    route = route && episode.steps.at(-1).after.original_build_focused;
+  } else {
+    route = route && await target('Escape','build');
+  }
   const checks = await verdict(page,episode,original,helpers.editorState,true);
   return {qualified:route && checks.verified_success,route, ...checks, steps:episode.steps,
     sheet:episode.sheet};
@@ -207,8 +246,9 @@ async function qualify(review, helpers) {
   const report = review.report;
   const declared = process.env.PERCEPT_LAYOUT;
   const variant = process.env.PERCEPT_FIXTURE_LAYOUT;
-  assert(['native','search-on-open','obscured'].includes(variant));
-  Object.assign(report,{task:'commander-keyboard',layout:declared,mode:'keyboard policy with sampled focus indicator',
+  const fieldLabels = process.env.PERCEPT_TASK === 'commander-field';
+  assert((fieldLabels ? ['heading','beside','obscured'] : ['native','search-on-open','obscured']).includes(variant));
+  Object.assign(report,{task:process.env.PERCEPT_TASK,layout:declared,mode:'keyboard policy with sampled focus indicator',
     page_errors:[],http_errors:[],milestones:{}});
   review.select();
   const disallowed = [];
@@ -232,7 +272,7 @@ async function qualify(review, helpers) {
     // Require the checked empty editor before freezing the first observation.
     await page.waitForFunction(() => !!editor.check && !editor.checking && !editor.checkError);
     await page.evaluate(()=>document.fonts.ready);
-    await instrument(page,variant);
+    await instrument(page,variant,fieldLabels);
     // Matched starting condition: the policy resumes with keyboard focus on the original editor's Build action.
     await page.keyboard.press('Tab');
     await build.evaluate(el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.focus({preventScroll:true});});
@@ -261,8 +301,9 @@ async function qualify(review, helpers) {
   report.keyboard_episode = live.episode;
   try {
     report.policy = await helpers.policyRun(review,live.page,process.env.PERCEPT_POLICY,{
-      keyboard:true,obscured:declared==='obscured',
+      keyboard:true,fieldLabels,obscured:declared==='obscured',
       key:(chord,field,scene)=>drive(live.page,live.episode,helpers.pressKey,chord,field,scene),
+      insert:(text,field,scene)=>typeIntoField(live.page,live.episode,helpers.editFocusedField,text,field,scene),
       evaluate:req=>verdict(live.page,live.episode,before,helpers.editorState,req.claimed_complete === true),
     });
   } finally {
@@ -282,8 +323,10 @@ async function qualify(review, helpers) {
   const sheet = keyboard.sheet;
   const geometry = declared==='obscured' ? null : !!sheet && JSON.stringify(sheet.before)===JSON.stringify(sheet.after);
   const order = declared==='obscured' ? keyboard.focus_obscured === true
-    : sheet?.original_focus==='head-close' && sheet?.actual_focus===(declared==='search-on-open'?'search':'head-close');
-  report.treatment={layout:declared,qualified:keyboard.qualified && pointer.verified && order && geometry!==false,
+    : sheet?.original_focus==='head-close' && sheet?.actual_focus===(fieldLabels || declared==='search-on-open'?'search':'head-close');
+  const labelPlaced = !fieldLabels || declared === 'obscured'
+    || require('./commander_field_layout.cjs').correctPlacement(sheet?.label, declared);
+  report.treatment={layout:declared,qualified:keyboard.qualified && pointer.verified && order && geometry!==false && labelPlaced,
     geometry_unchanged:geometry,route_verified:keyboard.qualified,keyboard_control:keyboard,pointer_control:pointer};
   assert.deepEqual(disallowed,[]);
   const suppressed=report.network.blocked.filter(row=>row.category==='expected_fixture_telemetry').map(row=>row.url).sort();

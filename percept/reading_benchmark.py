@@ -44,20 +44,21 @@ CLIPPING_EXPECTATIONS = {
 class ReadingScene(LiveBrowser):
     """Use the production capture adapter on a single immutable browser frame."""
 
-    def __init__(self, capture):
+    def __init__(self, capture, *, expected_count=98):
         self.scene = capture
         self.viewport = Box(0, 0, capture["width"], capture["height"])
         self.revision = 0
         self.task = "status-reading"
+        self.expected_count = expected_count
 
     def evaluate(self, report, proof=None, *, word_evidence=None):
         items = (report or {}).get("answer_items", [])
         item = next((item for item in items if item["question_key"] == "slots"), {})
         answer = item.get("value")
-        supported = supports_phrase((word_evidence or {}).get("slots", ()), PHRASE)
+        supported = supports_phrase((word_evidence or {}).get("slots", ()), (str(self.expected_count), "open", "slots"))
         verdict = "unanswered"
         if item:
-            verdict = "verified" if type(answer) is int and answer == 98 and supported else "unsupported"
+            verdict = "verified" if type(answer) is int and answer == self.expected_count and supported else "unsupported"
         return dict(answer=answer, evidence=item.get("evidence", []), answer_verdict=verdict,
                     cited_chunks=(proof or {}).get("slots", ()),
                     observed_phrase_supported=supported)

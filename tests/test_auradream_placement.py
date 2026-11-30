@@ -77,3 +77,28 @@ console.log(JSON.stringify(cases.map(args => placementProof(...args).qualified))
         ]
         inputs = [["undo-beside-prompt", native, box, viewport, hit, anchor] for box, anchor, hit, _ in cases]
         self.assertEqual(self.qualified(inputs), [expected for *_, expected in cases])
+
+    def test_both_thumbnail_captions_must_move_below_their_own_unchanged_images(self):
+        script = """
+const {proof} = require('./percept/auradream_captions.cjs');
+const cases = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(cases.map(args => proof(...args).qualified)));
+"""
+        order = ["Lighthouse", "Harbour"]
+        before = [dict(id=i, caption=label, image=dict(x=x, y=100, width=160, height=160),
+                       word=dict(x=x+12, y=110, width=72, height=17),
+                       word_in_capture=True, clickable_image_in_capture=True)
+                  for i, label, x in ((2, "Lighthouse", 20), (1, "Harbour", 196))]
+        below = [dict(row, word=dict(row["word"], y=263)) for row in before]
+        cases = [
+            ("native", order, before, before),
+            ("caption-below", order, before, below),
+            ("caption-below", order, before, before),
+            ("caption-below", order, before, [below[0], before[1]]),
+            ("caption-below", order[::-1], before, below),
+            ("caption-below", order, before, [below[0], dict(below[1], word=dict(below[1]["word"], x=35))]),
+            ("caption-below", order, before, [below[0], dict(below[1], word_in_capture=False)]),
+        ]
+        result = subprocess.run(["node", "-e", script], cwd=ROOT, input=json.dumps(cases),
+                                text=True, capture_output=True, check=True, timeout=10)
+        self.assertEqual(json.loads(result.stdout), [True, True, False, False, False, False, False])

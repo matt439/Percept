@@ -77,7 +77,7 @@ def run_fixture(args):
             env.update(PERCEPT_SOURCE=str(course), PERCEPT_ROOT=str(ROOT), PERCEPT_OUTPUT=str(evidence),
                        PERCEPT_PLAYWRIGHT=str(playwright), PERCEPT_BROWSER=str(browser),
                        PERCEPT_SCRATCH=str(scratch), PERCEPT_PYTHON=sys.executable, PYTHONPATH=str(ROOT),
-                       PERCEPT_POLICY=args.policy, PERCEPT_LAYOUT=args.layout,
+                       PERCEPT_POLICY=args.policy, PERCEPT_LAYOUT=args.layout, PERCEPT_TASK=args.task,
                        PERCEPT_SCAN_STRATEGY=args.scan_strategy, PERCEPT_BROKEN=str(int(args.broken_fixture)),
                        PERCEPT_CONFORMANCE=str(int(args.conformance)), PERCEPT_INTERRUPT=str(int(args.interrupt_after_ready)))
             options = dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt" else dict(start_new_session=True)
@@ -129,8 +129,9 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--revision", choices=(PIN,), required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--task", choices=("clear-checklist",), required=True)
-    parser.add_argument("--layout", choices=("native", "raised"), required=True)
+    parser.add_argument("--task", choices=("clear-checklist", "clear-size", "clear-placement-12", "clear-placement-13"), required=True)
+    parser.add_argument("--layout", choices=("native", "raised", "native-12", "raised-12", "native-13", "raised-13",
+                                             "restored-11"), required=True)
     parser.add_argument("--policy", choices=("full", "reference"), required=True)
     parser.add_argument("--scan-strategy", choices=("coverage",), required=True)
     parser.add_argument("--rendering", choices=("default",), required=True)
