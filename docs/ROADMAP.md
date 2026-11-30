@@ -12,9 +12,133 @@ Before running a comparison, name the alternatives, the outcome that matters and
 2. **Why?** Show what changed on screen, what the affected policy could read or do, and which task outcome changed. Link the decisive trace events, including evidence against the recommendation. Mark a proposed explanation as a hypothesis if the run only establishes the outcome.
 3. **What would change the choice?** Identify the condition where the recommendation no longer holds or one design change worth comparing next. Keep default and enlarged-text findings visible when the two lead to different choices.
 
-For example, if the goal is to improve recovery without losing a path that already works, the saved Undo runs support **keeping native Undo for now**. Raising it made recovery possible for the top-to-bottom search, but the search starting near Apply stopped finding it. A useful next experiment would place Undo beside the changed card row and check whether both searches recover. [Undo comparison](VALIDATION.md#undo-scan-strategy-comparison)
+For example, raising DeckLab's Undo made recovery possible for the top-to-bottom search, but the search starting near Apply stopped finding it. Putting Undo beside the changed card row subsequently lost a working recovery and gained none at default text. A developer who needs to preserve the outward search has a reason to keep native Undo. The enlarged-text runs still leave a question open because the narrow policy never reached Apply. [Original search comparison](VALIDATION.md#undo-scan-strategy-comparison) · [Results by layout and rendering](VALIDATION.md#qualified-suite-on-30-november-2026)
+
+## Next release sequence
+
+The first seven milestones delivered a working comparison, replay and revision history. The subsequent interruption experiment exposed an earlier design decision than where to put Undo. **Start with milestone 8.** It tests whether changing the way back from the notice lets a policy resume *and finish* within its original allowance. [Interruption results](VALIDATION.md#recovery-placement-after-an-interruption)
+
+| Stage | Planned work | What the developer can decide |
+| --- | --- | --- |
+| [Resolve open layout choices](#resolve-open-layout-choices) | 8–11 | Where to place Resume, how to present CSV guidance, where to enter search, and where to recover changed settings. |
+| [Qualify more viewing and input conditions](#qualify-more-viewing-and-input-conditions) | 12–15 | Whether a control needs to move, become more legible, reflow differently or gain a better keyboard path. |
+| [Test longer and less direct routes](#test-longer-and-less-direct-routes) | 16–19 | Which designs still work after an error, with a competing target, when feedback expires or when a search takes an unfamiliar route. |
+| [Use the evidence in development](#use-the-evidence-in-development) | 20–22 | Which of several designs to keep, how to bring a task from another app, and whether a revision lost a required path. |
+
+The numbers give a recommended order. Milestones 9–11 can each start from existing app fixtures. Milestones 12–15 can start in isolated browser scenes. The first version of milestone 20 can use saved Undo comparisons while new experiments are in progress. Each milestone below is open. Record measured results in [Validation notes](VALIDATION.md) as work lands.
+
+For each new app comparison, freeze the design priority, required conditions and single intended change before the run. Match task, policy, starting conditions, rendering and budgets within each pair. Verify the treatment, ordinary input, independent outcome and cleanup in fresh pinned fixtures. Cite projected steps for claims about the policy. If it never reaches the changed screen, report the last verified prerequisite. Leave differences in looks to first reading unset if either reading is missing. For new observation or action capabilities, qualify the controlled scene first and review schemas, examples, validation and runtime callers together. [Adapter guide](ADAPTERS.md) · [Observation and action contracts](../contracts/README.md)
+
+### Resolve open layout choices
+
+#### 8. Place Resume where the interrupted action happened
+
+In DeckLab the outward search dismissed the centered notice with four of its 40 looks left. The top-to-bottom search had nine left. Both missed Undo. Test whether placing **Resume at the previous Apply click** on the same blocking notice helps either search restore the editor. Keep native Undo fixed for this comparison. [Measured notice and return paths](VALIDATION.md#recovery-placement-after-an-interruption)
+
+1. Use the saved native Undo traces to check the accounting. The outward search spent 13 looks through Apply, 23 on the notice and four after dismissal. Top-to-bottom spent 13, 18 and nine. Identify the projected steps bounding each phase in the new comparison and check that the three counts add to the episode total.
+2. Compare centered Resume with the same 112 × 44 CSS-pixel button centered on the admitted Apply point. Use default text, pointer input and the existing full/coverage, reference/coverage and reference/top-to-bottom conditions. That is three matched pairs. Repeat the three native no-notice episodes separately as controls. The policy receives the ordinary projected notice in each interrupted episode.
+3. In the trusted fixture, measure the declared button position, full-screen cover, actual dismissal point and survival of the same applied draft. An unchanged center in the requested moved treatment must fail qualification. Link the projected Apply, first Resume reading, dismissal, first Undo reading and restored editor or last unsuccessful step. Preserve a missed dismissal as its own outcome.
+
+**Decision.** Prefer the moved Resume if it gains a verified recovery and loses none across the required conditions. Report opposing outcomes by search. If recoveries tie and a reference search recovers, keep the centered notice. If neither reference search recovers, report any looks saved finding Resume and leave the recovery decision open. Repeat with raised Undo as a separate follow-up only if testing the interaction would change the choice.
+
+#### 9. Keep the CSV printing fields readable across a line break
+
+With DeckLab's entry placement at default text, the full control saw the template but the reader failed to join `collector` and `number` across lines. At 125% it saw the phrase together. The reference policy had a different failure at default text and never identified the template. [CSV evidence and replay steps](VALIDATION.md#qualified-suite-on-30-november-2026)
+
+Hold the entry placement and reader fixed. Compare the current wrap with keeping that field name together. Verify line boxes, wording, field order and template position, recording any consequential reflow. Cite the printing fields and template separately and verify the collection stays empty. Restore the wrap to reproduce the original case. Recommend the copy layout only for conditions where it improves verified guidance. A trial that ends before opening the sheet cannot answer the wrap question.
+
+#### 10. Find the route into Commander search at enlarged text
+
+At 125% the worker verified that raising the search field moved it 90 CSS px. In the native-layout traces both constrained policies exhausted their allowances without a pointer action in the empty editor. Compare the native **Build from my cards** button with the same button immediately below the editor heading. Keep the subsequent Find commanders action and search field fixed. [Commander suite results](VALIDATION.md#qualified-suite-on-30-november-2026) · [Task stages](../percept/browser_policy.py)
+
+Qualify the button's displacement and ordinary click, then report opening the build options, reaching the search field, selecting the intended card and restoring the draft for default and enlarged text. Use a separate search-sheet-open control to check the downstream path. A gain confined to that control leaves the end-to-end recommendation open.
+
+#### 11. Put setup recovery beside the changed composer field
+
+AuraDream's reference policy successfully loaded a setup and then spent 40 looks without reading Undo in either tested position. Compare the native control with the same Undo beside the changed prompt field. Keep the saved setup, original prompt and seed, wording and search policy fixed. [Saved-setup comparison](VALIDATION.md#auradream-layout-comparisons)
+
+Measure the anchor after load and confirm that the ordinary button still operates. Require a projected Undo reading after load and an independent match to the original composer values with an empty generation queue. Retain the full structured success as a control. If both placements still go unread, link the final searches and leave the first-reading difference unset.
+
+### Qualify more viewing and input conditions
+
+#### 12. Distinguish a covered label from a blocked click
+
+The current sticky strip is opaque and intercepts pointer input. Build a scene that independently varies opacity and pointer interception over the same button. An opaque overlay can hide words while passing a click through. A transparent overlay can leave the words legible while receiving the click. [Current measurement limits](VALIDATION.md#measurement-limits)
+
+Measure label intersection and the recipient of a real coordinate click independently. Use a trusted input probe for a location the constrained policy cannot acquire. Report readable words, whether the policy attempted activation, and verified state change. Restore the original scene and test a held-back offset before using these results to choose between moving a banner and changing its pointer handling.
+
+#### 13. Measure text contrast on solid backgrounds
+
+The browser adapter currently supplies unknown contrast for captured text. Start with opaque text on uniform backgrounds and compare two otherwise identical status messages on opposite sides of one preset's contrast threshold. Derive the expected ratios independently from the planted colors and test equality at the threshold. [Browser projection](../percept/browser_adapter.py) · [Geometry and unknowns](../contracts/README.md#geometry-and-unknowns)
+
+Require the constrained reader's paid looks and citations to agree with its declared contrast rule. A gradient or unresolved background must exercise the configured unknown path. Keep raw colors in trusted measurements. Then compare a single contrast change to a status label in an app fixture and check whether the policy can answer the task from what it read. Scope the finding to the tested rendering and profile.
+
+#### 14. Separate the costs of width and text enlargement
+
+AuraDream's gallery has a default 960 × 720 baseline where native Restore took the reference search three fewer looks. Run the same two placements at two declared widths and two text sizes. Keep height, input method, search and aperture preset fixed. A smaller viewport also changes the CSS-pixel extent of a viewport-relative aperture, so record its actual extent. [Gallery baseline](VALIDATION.md#auradream-layout-comparisons)
+
+For each of the four renderings, verify actual viewport, font size, wrapping, clipping and hit-tested control position. Compare layouts within that rendering. Use comparisons at fixed width or fixed text size to explain any reversal. Report a failed rendering or treatment check as an unqualified cell. When both runs reach the lightbox and only one finds Restore, show the one-sided outcome and leave the first-reading difference unset.
+
+#### 15. Qualify keyboard recovery in an application
+
+The navigation scene exercises Tab, Shift+Tab, Escape, Enter and Space. The pinned DeckLab workflows have qualified pointer and focused typing paths. Port observed-focus navigation to one reversible app workflow, starting with opening the Commander sheet and returning to the initiating control. [Keyboard scene and app regressions](VALIDATION.md#pinned-decklab-regressions)
+
+Compare native focus order with a single change that brings the search input earlier while preserving visual order. Record native focus movement, any viewport scroll, the visible focus evidence and the recipient of activation. Verify that closing the sheet restores focus and leaves the editor intact. A visually obscured focus indicator is a negative control for activation. Keep keyboard and pointer outcomes separate and require a paid look for newly exposed text on constrained profiles.
+
+### Test longer and less direct routes
+
+#### 16. Recover from an unsuccessful Commander query
+
+Start both fixtures with the same mistyped search and empty result set. Compare the same no-results guidance beside the focused field and below the results. The current task establishes a successful query path and uses a coherent disposable inventory. Reuse its inventory and independently witnessed selection. [Commander task](../percept/decklab_tasks.py) · [Current search qualification](VALIDATION.md#commander-discovery-from-an-empty-editor)
+
+First qualify correcting previously entered text through bounded input on an observed, focused field. Trace the no-match response, acquisition of the guidance, corrected query and intended selection. Check that a different card or an uncorrected query cannot satisfy completion and that the editor remains unsaved. Distinguish failure to read the cue from reading it and repeating the same query.
+
+#### 17. Restore the right image from the gallery
+
+The existing AuraDream task starts inside the lightbox on the intended binned image. Start this task in the gallery, with two distinguishable synthetic images in the bin and observable text identifying the requested one. Compare native bin entry with moving that entry beside the gallery heading. Fix Restore at its native location throughout. [Existing start and evaluator](../percept/auradream_tasks.py)
+
+Verify the entry placement and cite the route into the bin, the observed identifying text and the Restore input. Pass only when the requested image returns and the other stays binned. Exercise the evaluator with a wrong-image restoration. Show where a search lost the path and retain the lightbox-start comparison as a separate diagnostic.
+
+#### 18. Decide whether recovery feedback should persist
+
+Build a controlled scene where an otherwise identical recovery cue either expires or stays until used. Give the fixture a deterministic clock and specify which actions advance it. Independently record when the cue appears, when it expires and whether recovery is still possible. A look count alone cannot establish display duration.
+
+Probe immediately before, at and after expiry, including a delayed first look and an unchanged repeat. Separate a cue that expired before acquisition, one read while actionable, and a late click with no effect. Carry one verified timing condition into a disposable app task. Favor persistence if it preserves a verified recovery the timed cue loses under the declared schedule. Report the schedule with the decision.
+
+#### 19. Check whether a design choice survives unfamiliar searches
+
+Transfer the benchmark's cue-following policy to an app task, including its switch back to a sweep after an unproductive look. Freeze it alongside the existing searches. Before opening held-back fixtures, declare which outcome should survive a change in starting fixation, one paraphrase of the task, or one distractor. Vary one factor per comparison. [Existing searches and held-back benchmark](VALIDATION.md#perception-and-navigation-benchmark)
+
+Use one recovery decision and one guidance or selection decision. Preserve all conditions, including policies that never reach the changed layout. Publish predicted and observed outcomes, citations for disagreements and any narrower scope the design advice now needs. If a policy is revised after a miss, assess the revision on a fresh held-back case.
+
+### Use the evidence in development
+
+#### 20. Choose among three designs from their saved comparisons
+
+The suite has native, raised and row-adjacent Undo evidence. Let the developer specify required renderings, searches and the outcome to preserve, then generate one offline brief across the candidates. Match the native baseline, task, policy, budgets and input provenance before joining pairs. Show what each placement gains or loses and link the supporting and opposing steps. [Qualified comparisons](VALIDATION.md#qualified-suite-on-30-november-2026) · [Current pairwise reporting](../percept/suite_report.py)
+
+Demonstrate the default-text decision with preserving outward recovery as the priority. Change the priority to preserving both search paths and show which requirement each measured layout misses. Include the pre-Apply narrow runs at 125%. Reorder candidates, remove a required condition and substitute an incompatible baseline. Order must leave the advice stable, while missing or mismatched evidence must limit it. Identify a missing direct comparison when it could settle the choice, or propose a new placement when every measured candidate loses a required path.
+
+#### 21. Author a comparison from another application's checkout
+
+Let an app owner supply a trusted local adapter and catalog alongside their application. The current registry explicitly names DeckLab and AuraDream. Define the smallest external registration that supports listing, preview, run, conformance and offline replay. Choose a third local app when a synthetic reset and independent evaluator are available. Use one reversible task such as correcting an invalid form. [Current registration and authoring workflow](ADAPTERS.md#connect-the-app-to-the-suite)
+
+From clean checkouts, author a native/candidate pair, an unchanged control and an omitted-treatment control without editing the shared runner or viewer for that task. Demonstrate a false completion claim, a policy miss on a qualified fixture, and cleanup after interruption. Open the moved report with no app running. Record the app-specific code and setup the author still needed.
+
+#### 22. Review a revision against the paths a release must preserve
+
+Use the local history command and a named set of required tasks to generate a change-review result suitable for a developer or an optional CI job. Distinguish a lost required milestone, an unchanged outcome with different projected steps, a broken fixture and an incompatible budget or toolchain. The DeckLab repeat preserved all 76 verdicts while three projected traces changed. [Repeat evidence](VALIDATION.md#decklab-after-the-port) · [Existing revision and revert](VALIDATION.md#a-lost-restore-milestone-across-revisions)
+
+Specify the exit behavior for each outcome and produce a machine-readable result and portable brief from the same evidence. Exercise an unchanged repeat, a compatible pair with a trace-only difference, the planted AuraDream loss and its revert. Exercise three inconclusive cases by omitting a requested treatment, leaving out a required task and changing the look budget in separate comparisons. Link the first divergence and the milestone that drives the decision, even if they occur at different steps. Verify that running the review preserves the accepted baseline and that a developer can explicitly accept a new one afterward.
+
+### Optional extensions
+
+- **Local model comparison.** The recorded model spent all 40 looks at its initial position on both Undo layouts. Qualify a control in which a model reaches the changed state, then freeze model settings, prompts, bounded context and action allowances before paired repeats. Report how many episodes reached the treatment alongside verified recovery. Reuse saved transcripts for offline replay. [Model baseline](VALIDATION.md#observation-only-llm-undo-experiment)
+- **Participant comparison.** If participants become available, select one frozen decision, use counterbalanced fictional tasks and record correct outcomes, wrong turns and timeouts. Keep participant results separate from policy looks and fixture qualification. All planned releases above can be completed locally without a participant study. [Deferred pilot protocol](VALIDATION.md#deferred-human-validation-pilot)
 
 ## Release sequence
+
+Milestones 1–7 are complete. Their original scope and acceptance cases follow.
 
 | Milestone | What the developer gains |
 | --- | --- |

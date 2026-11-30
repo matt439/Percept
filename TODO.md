@@ -4,7 +4,13 @@ Start at **NOW**, then read the linked document for scope and acceptance checks.
 
 ## NOW
 
-The seven [roadmap milestones](docs/ROADMAP.md#release-sequence) and the [recovery-after-interruption experiment](docs/VALIDATION.md#recovery-placement-after-an-interruption) are complete. Further experiments are available for selection in [Blue Sky](docs/BLUE_SKY.md).
+- [ ] **Test Resume placement after Apply in DeckLab.** At default text the two interrupted reference searches dismissed the centered notice with four and nine looks left, then missed Undo. Compare centered Resume with Resume at the preceding Apply point, keeping native Undo and the original allowance fixed. Report dismissal and verified editor recovery separately. [Milestone 8 and acceptance checks](docs/ROADMAP.md#8-place-resume-where-the-interrupted-action-happened)
+
+## Next
+
+- [Resolve the remaining app choices](docs/ROADMAP.md#resolve-open-layout-choices) in milestones 9–11. Test a wrapped CSV field name, the route into Commander search at enlarged text, and Undo beside the changed AuraDream prompt.
+- [Qualify viewing and input conditions](docs/ROADMAP.md#qualify-more-viewing-and-input-conditions) in milestones 12–15, then [test error recovery and less direct routes](docs/ROADMAP.md#test-longer-and-less-direct-routes) in milestones 16–19.
+- [Use the evidence in development](docs/ROADMAP.md#use-the-evidence-in-development) in milestones 20–22. The three-design Undo brief can start from saved comparisons. External adapter authoring and release review each have a separate demonstration.
 
 ## Completed
 
