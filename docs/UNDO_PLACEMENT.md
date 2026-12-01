@@ -1,6 +1,6 @@
 # Where should DeckLab put a second Undo?
 
-**Keep native Undo plus the raised button on the 375 px phone when the enlarged count sits above Apply.** It restored all four required paths at 125% text. At default text, the raised button also preserved all four paths on both phone widths. Heading Undo saved 13 paid looks from the top at 375 px and default text, but both searches from the top missed it at 125%. [Enlarged count above Apply](#which-undo-works-after-moving-the-enlarged-count-above-apply) · [Default split count at 375 px](#reading-the-count-at-375-px)
+**Keep native Undo and place the second button 300 CSS px above it.** With the enlarged count above Apply, this was the only placement that restored the editor on all four required paths and both full structured controls at both 375 and 393 px. In the separate default-text study with the ordinary preview, raised Undo also preserved all four paths at each width. Heading Undo saved 13 paid looks from the top at default text. [Enlarged count above Apply at both widths](#does-raised-undo-preserve-recovery-at-both-phone-widths) · [Default split count at 375 px](#reading-the-count-at-375-px)
 
 Each cell counts the deterministic searches that restored the original editor in the original two-width study, out of four required paths. It used the standard reader at default text and the line-following reader at 125%. The full structured searches are additional controls.
 
@@ -230,7 +230,35 @@ python -m percept.count_undo_placement replay $runs --output $brief
 node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
 ```
 
-Open `index.html` in the rebuilt brief. The 393 px enlarged result in the original two-width study used a different preview and reader. Whether it can preserve all four paths with the count above Apply remains open. [Fixture qualification and replay checks](VALIDATION.md#undo-after-moving-the-enlarged-count-above-apply)
+Open `index.html` in the rebuilt brief. The original 393 px enlarged study used a different preview and reader. The [two-width follow-up](#does-raised-undo-preserve-recovery-at-both-phone-widths) compares the same revised preview at both widths. [375 px fixture qualification and replay checks](VALIDATION.md#undo-after-moving-the-enlarged-count-above-apply)
+
+### Does raised Undo preserve recovery at both phone widths?
+
+**Yes. At both 375 and 393 px, the outward searches clicked native Undo and the searches from the top clicked raised Undo.** Native alone and native plus heading each restored only the two outward paths at each width. Both full structured controls clicked native at step 2 on every layout. Every reported recovery restored the original editor.
+
+| Width and search from the top | Native alone, final look | Native plus raised, verified click | Native plus heading, last look overlapping the word |
+| --- | --- | --- | --- |
+| 375 px, narrow | Unread at step 42 | Step 39, 3 looks left | Step 27, 28.34 px of the word |
+| 375 px, reference | Unread at step 42 | Step 39, 3 looks left | Step 27, 43.34 px of the word |
+| 393 px, narrow | Unread at step 42 | Step 40, 2 looks left | Step 28, 22.22 px of the word |
+| 393 px, reference | Unread at step 42 | Step 38, 4 looks left | Step 26, 37.94 px of the word |
+
+The **Undo** word beside the heading measured 45.66 px wide. Each search from the top passed over part of that word and never acquired it whole. On native alone, those searches used their final look at y = 494.16, well above the native button at y = 744. Their paired differences in looks to first reading are unset. On all three layouts, the outward searches restored through native at steps 22 (narrow) and 24 (reference) at 375 px, and at steps 23 (narrow) and 22 (reference) at 393 px.
+
+At 393 px the footer status occupied two lines and the count words began at y = 749. At 375 px it occupied three lines and the same words began at y = 719. The top of **Apply** stayed at y = 796. Narrow read `98`, `open` and `slots` at steps 14, 16 and 17 on the wider phone, then applied at step 18 with 23 looks left. Reference read `slots` at 14 and `98 open` at 15, then applied at step 16 with 25 left. At 375 px both profiles applied at step 17 with 24 left. Both full structured searches applied on the first step at each width.
+
+To reproduce the comparison, run these commands with fresh output directories. Both widths use an 852 CSS px viewport height, DPR 2, 125% text, the word-following reader, the count above the short **Apply** button and 40 paid looks from the centre of the viewport. Within each width, the verifier matches the count citations, the observed Apply label, the click and the projected search leading to it across all three layouts.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-count-undo-widths'
+$brief = 'artifacts/my-count-undo-widths-rebuilt'
+python -m percept.count_undo_placement run --both-widths --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.count_undo_placement replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
+The recorded decision is `artifacts/count-undo-widths-release/brief/index.html`. In a rebuilt brief, open `index.html`, select a width and follow the search to the step in the table. For the previously missed narrow path, compare `replay/w393-enlarged-narrow-top-to-bottom-native-plus-raised.html#step-40` with `replay/w393-enlarged-narrow-top-to-bottom-native-plus-heading.html#step-28`. [Fixture qualification and replay checks](VALIDATION.md#the-enlarged-count-and-undo-at-both-phone-widths)
 
 ## What the fixtures compare
 

@@ -65,6 +65,16 @@ def trial(arm):
 
 
 class CountPlacementGeometryTests(unittest.TestCase):
+    def test_each_preview_capture_must_match_the_declared_width(self):
+        original, actual, summary, row = trial("beside-actions")
+        original["width"] = actual["width"] = 393
+        _geometry(original, actual, summary, row, "beside-actions", width=393)
+        for capture in (original, actual):
+            capture["width"] = 375
+            with self.assertRaisesRegex(ValueError, "393 px preview"):
+                _geometry(original, actual, summary, row, "beside-actions", width=393)
+            capture["width"] = 393
+
     def test_reports_measured_count_and_buttons_in_each_preview(self):
         for arm, y, preview_button_y in (("current", 586, 744), ("beside-actions", 719, 634)):
             with self.subTest(arm=arm):

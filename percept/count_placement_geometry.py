@@ -8,10 +8,10 @@ from .preview_width_geometry import _status_start
 from .suite_matrix import _digest
 
 
-def _measure(capture, sample):
-    viewport = Box(0, 0, 375, 852)
-    if (capture["width"], capture["height"], capture["dpr"], capture["scope"]) != (375, 852, 2, "open dialog"):
-        raise ValueError("Expected the enlarged 375 px preview dialog")
+def _measure(capture, sample, width):
+    viewport = Box(0, 0, width, 852)
+    if (capture["width"], capture["height"], capture["dpr"], capture["scope"]) != (width, 852, 2, "open dialog"):
+        raise ValueError(f"Expected the enlarged {width} px preview dialog")
     controls = capture["controls"]
     buttons = {control["label"]: control["bounds"] for control in controls}
     measured = [{"text": control["label"], **control["bounds"]} for control in controls]
@@ -31,7 +31,7 @@ def _measure(capture, sample):
     return buttons, status_words(capture, sample)
 
 
-def _geometry(original, preview, summary, row, arm):
+def _geometry(original, preview, summary, row, arm, width=375):
     measurements = summary["count_placement"]
     proof = measurements["preview"]
     routes = {"native"} if row.get("layout", "native") == "native" else {"native", "secondary"}
@@ -42,8 +42,8 @@ def _geometry(original, preview, summary, row, arm):
             or set(measurements) != {"preview", *phases} or any(measurements[phase] != proof for phase in phases)):
         raise ValueError("Expected the declared count placement in the policy preview and every independent Undo probe")
     before, after = proof["original"], proof["actual"]
-    old_buttons, old_count = _measure(original, before)
-    buttons, count = _measure(preview, after)
+    old_buttons, old_count = _measure(original, before, width)
+    buttons, count = _measure(preview, after, width)
     offset = after["status"]["y"] - before["status"]["y"]
     if (before["immediately_before_apply"] is not False
             or after["immediately_before_apply"] is not (arm == "beside-actions")
@@ -88,7 +88,7 @@ def _geometry(original, preview, summary, row, arm):
                 original_preview_sha256=_digest(original))
 
 
-def geometry(evidence, summary, preview, row, arm):
+def geometry(evidence, summary, preview, row, arm, width=375):
     if read(evidence, "draft-wrap-original.json") != preview:
         raise ValueError("The native wrap check must leave the positioned, short-label preview intact")
-    return _geometry(read(evidence, "count-placement-original.json"), preview, summary, row, arm)
+    return _geometry(read(evidence, "count-placement-original.json"), preview, summary, row, arm, width)

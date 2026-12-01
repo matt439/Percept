@@ -4,6 +4,6 @@ Keep only open tasks here. When a task is complete, record the result in its lin
 
 ## NOW
 
-**Does the enlarged preview with raised Undo preserve all four recoveries at 393 px as well?**
+**Can the same preview and raised Undo serve default text at both phone widths?**
 
-At 375 px and 125% text, both outward searches used native Undo and both searches from the top used raised Undo. At 393 px the earlier enlarged preview missed the narrow search from the top. Repeat the native, raised and heading layouts at 393 × 852 with the count above Apply, the short label, word-following reader and 40-look budget. Match the count and Apply evidence within each layout comparison. Report whether one placement restores all four constrained paths and both full structured controls at each width. If a search misses, cite the first unmet prerequisite or the last opportunity to read Undo. [375 px decision and evidence](docs/UNDO_PLACEMENT.md#which-undo-works-after-moving-the-enlarged-count-above-apply)
+At default text, raised Undo already restored all four constrained paths with the ordinary preview. Compare that preview with the count-above-Apply design and its short label at 375 × 852 and 393 × 852. Use the same word-following reader, centre start, native plus raised Undo and 40 looks within each pair. Decide whether to use the revised preview at both text sizes or retain the ordinary default preview. Check the count citations, Apply, the actual Undo click and restoration for all four paths and both full structured controls at each width. [Enlarged decision](docs/UNDO_PLACEMENT.md#does-raised-undo-preserve-recovery-at-both-phone-widths) · [Ordinary preview at default text](docs/UNDO_PLACEMENT.md#reading-the-count-at-375-px)

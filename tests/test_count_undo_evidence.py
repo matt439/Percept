@@ -12,6 +12,24 @@ from percept.preview_height import TRIALS
 
 
 class CountUndoEvidenceTests(unittest.TestCase):
+    def test_wider_trial_rejects_the_narrower_viewports_starting_fixation(self):
+        with TemporaryDirectory() as tmp:
+            block = Path(tmp)
+            trial = TRIALS[0]
+            evidence = block / trial.name / SUITE
+            evidence.mkdir(parents=True)
+            for name in ("preview.json", "suite-start.json", "summary.json"):
+                save(evidence / name, {})
+            with (patch("percept.count_placement_evidence._read_trial",
+                        return_value=({"fixture_qualified": True}, [])) as read_trial,
+                  patch("percept.count_placement_evidence.geometry"),
+                  patch("percept.count_placement_evidence.preview_readings",
+                        return_value={"initial_fixation": {"x": 187.5, "y": 426}}),
+                  self.assertRaisesRegex(ValueError, "initial fixation")):
+                read_count_trial(block, trial, "beside-actions", 0, width=393)
+            read_trial.assert_called_once_with(block, trial, 393, "enlarged", 0,
+                                               reader="word-following", wrap="native")
+
     def test_whole_positioned_preview_must_be_the_hashed_fixture_start(self):
         with TemporaryDirectory() as tmp:
             block = Path(tmp)
@@ -43,8 +61,9 @@ class CountUndoEvidenceTests(unittest.TestCase):
 
     def test_restore_capture_must_match_the_button_that_received_the_policy_click(self):
         boxes = [dict(x=10, y=y, width=90, height=44) for y in (744, 444)]
+        words = [dict(x=30, y=box["y"] + 10, width=45, height=24) for box in boxes]
         applied = dict(controls=[dict(label="Undo", disabled=False, bounds=b) for b in boxes],
-                       text=[dict(words=[dict(text="Undo", box=b)]) for b in boxes])
+                       text=[dict(words=[dict(text="Undo", box=w)]) for w in words])
         native_final = dict(controls=[], text=["native click position"])
         secondary_final = dict(controls=[], text=["secondary click position"])
         verdict = dict(applied=True, restored=True)
@@ -55,7 +74,8 @@ class CountUndoEvidenceTests(unittest.TestCase):
                 save(folder / f"route-proof-{route}-after-click.json", restored)
             save(folder / "applied.json", applied)
             save(folder / "restored.json", secondary_final)
-            self.assertTrue(_editor_captures(folder, verdict, boxes[0], secondary=boxes[1], route="secondary"))
+            _, undo_words = _editor_captures(folder, verdict, boxes[0], secondary=boxes[1], route="secondary")
+            self.assertEqual({"native": words[0], "secondary": words[1]}, undo_words)
             with self.assertRaisesRegex(ValueError, "restored editor"):
                 _editor_captures(folder, verdict, boxes[0], secondary=boxes[1], route="native")
             (folder / "route-proof-secondary-applied.json").unlink()

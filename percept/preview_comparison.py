@@ -25,7 +25,7 @@ def measure(checkout, fixture_python, output, jobs, browser, arms, manifest, rea
 
     def launch(condition):
         arm, trial = condition
-        code = _launch(output / arm, trial, 375, "enlarged", checkout, fixture_python, browser,
+        code = _launch(output / arm, trial, frozen["viewport_css_px"][0], "enlarged", checkout, fixture_python, browser,
                        reader="word-following", wrap="native", **arms[arm])
         print(f"{arm} {trial.name} exit {code}", flush=True)
         return arm, trial.name, code
@@ -59,7 +59,7 @@ def verified_pairs(folder, manifest, read_pairs):
     return pairs
 
 
-def run_cli(description, run, replay):
+def run_cli(description, run, replay, *, run_both_widths=None):
     parser = argparse.ArgumentParser(description=description)
     sub = parser.add_subparsers(dest="action", required=True)
     measure = sub.add_parser("run", help="measure six matched searches per layout in fresh DeckLab fixtures")
@@ -68,11 +68,16 @@ def run_cli(description, run, replay):
     measure.add_argument("--output", type=Path, required=True)
     measure.add_argument("--jobs", type=int, default=3)
     measure.add_argument("--browser", type=Path)
+    if run_both_widths:
+        measure.add_argument("--both-widths", action="store_true",
+                             help="compare the same three placements at 375 and 393 CSS pixels in 36 fresh fixtures")
     review = sub.add_parser("replay", help="recheck saved evidence and rebuild the brief offline")
     review.add_argument("folder", type=Path)
     review.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.action == "run":
+        if run_both_widths and args.both_widths:
+            run = run_both_widths
         decision = run(args.decklab, args.fixture_python, args.output, args.jobs, args.browser)
     else:
         decision = replay(args.folder, args.output)

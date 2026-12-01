@@ -22,7 +22,7 @@ def _compare_search(baseline, candidate):
     return b - a if None not in (a, b) else None
 
 
-def read_pairs(folder):
+def read_pairs(folder, width=375):
     """Read the three independently qualified fixtures for each of six matched searches."""
     codes = read(folder, "exit-codes.json")
     expected = {layout: {Trial(t.profile, t.search, layout).name: 0 for t in TRIALS} for layout in LAYOUTS}
@@ -35,13 +35,13 @@ def read_pairs(folder):
         preview = None
         for layout in LAYOUTS:
             trial = Trial(path.profile, path.search, layout)
-            episode, measured = read_count_trial(folder / layout, trial, "beside-actions", codes[layout][trial.name])
+            episode, measured = read_count_trial(folder / layout, trial, "beside-actions", codes[layout][trial.name], width)
             if preview is not None and measured != preview:
                 raise ValueError(f"{trial.name}: the original preview, count, Apply or native Undo moved")
             preview = measured
             row, _ = episode
             group[layout] = episode
-            group["geometry"][layout] = dict(measured, boxes=row["boxes"], anchor=row["anchor"])
+            group["geometry"][layout] = dict(measured, boxes=row["boxes"], anchor=row["anchor"], undo_words=row["undo_words"])
             versions.add((row["browser_version"], row["playwright_version"]))
             if layout != "native":
                 group["difference_in_looks_to_first_undo"][layout] = _compare_search(group["native"], episode)

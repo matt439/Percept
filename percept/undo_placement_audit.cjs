@@ -36,7 +36,7 @@ function inspect() {
 }
 
 // Link each exported episode to its own fixture, even when two trials produced identical steps.
-function pairedPreviewSources(study, replays, arms, varyingUndo = false) {
+function pairedPreviewSources(study, replays, arms, varyingUndo = false, condition = 'w375-enlarged') {
   const measured = JSON.parse(fs.readFileSync(path.join(study, 'exit-codes.json'), 'utf8'));
   assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Unexpected study treatments');
   const sources = new Map();
@@ -47,7 +47,7 @@ function pairedPreviewSources(study, replays, arms, varyingUndo = false) {
       const match = /^((?:narrow|reference|full)-(?:coverage|top-to-bottom))-(.+)$/.exec(trial);
       assert.ok(match && match[2] === (varyingUndo ? block : 'native') && code === 0,
         'Unexpected preview trial or failed exit: ' + trial);
-      const replay = 'w375-enlarged-' + match[1] + '-' + arm + '.html';
+      const replay = condition + '-' + match[1] + '-' + arm + '.html';
       sources.set(replay, path.join(study, block, trial));
     }
   }
@@ -56,9 +56,24 @@ function pairedPreviewSources(study, replays, arms, varyingUndo = false) {
 }
 
 function sourceTraces(study, replays) {
+  const layouts = ['native', 'native-plus-raised', 'native-plus-heading'];
+  const undoArms = Object.fromEntries(layouts.map(k => [k, k]));
+  const conditions = fs.readdirSync(study, {withFileTypes: true})
+    .filter(entry => entry.isDirectory() && /^w\d+/.test(entry.name)).map(entry => entry.name).sort();
+  if (conditions.some(block => fs.existsSync(path.join(study, block, 'native-plus-raised')))) {
+    assert.deepEqual(conditions, ['w375-enlarged', 'w393-enlarged'], 'Unexpected Undo study widths or renderings');
+    const sources = new Map();
+    for (const block of conditions) {
+      const files = replays.filter(file => file.startsWith(block + '-'));
+      const trials = pairedPreviewSources(path.join(study, block), files, undoArms, true, block);
+      for (const [file, folder] of trials) sources.set(file, folder);
+    }
+    assert.equal(new Set(sources.values()).size, 36, 'Expected 36 distinct width-specific Undo fixtures');
+    assert.equal(sources.size, replays.length, 'Unexpected width or rendering in the Undo replays');
+    return sources;
+  }
   if (fs.existsSync(path.join(study, 'native-plus-raised'))) {
-    const layouts = ['native', 'native-plus-raised', 'native-plus-heading'];
-    return pairedPreviewSources(study, replays, Object.fromEntries(layouts.map(k => [k, k])), true);
+    return pairedPreviewSources(study, replays, undoArms, true);
   }
   if (replays.some(file => /-(?:current|beside-actions)-count\.html$/.test(file))) {
     return pairedPreviewSources(study, replays, {current: 'current-count', 'beside-actions': 'beside-actions-count'});
@@ -153,6 +168,8 @@ async function verify(browser, files, root, jsonLinks, width, sources) {
           articles.map(article => [...article.querySelectorAll('pre')].map(pre => JSON.parse(pre.textContent))));
         const folder = sources.get(path.basename(file));
         const raw = JSON.parse(fs.readFileSync(path.join(folder, 'percept-qualification', 'policy-trace.json'), 'utf8'));
+        const expectedWidth = Number(/^w(\d+)-/.exec(path.basename(file))[1]);
+        assert.equal(raw.trace[0].view.viewport_css_px.width, expectedWidth, 'Source viewport differs from replay: ' + file);
         assert.equal(rendered.length, raw.trace.length, 'Displayed step count differs from the source trace: ' + file);
         for (const [index, {view, action, receipt}] of raw.trace.entries()) {
           assert.ok(isDeepStrictEqual(rendered[index], [view, action, receipt]),

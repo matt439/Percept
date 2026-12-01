@@ -17,11 +17,14 @@ ARMS = {"current": "Current count", "beside-actions": "Count above Apply"}
 
 def _editor_captures(evidence, evaluation, native, *, secondary=None, route=None):
     """Match the changed editor and its restoration to the button the policy clicked."""
-    boxes = [native] if secondary is None else [native, secondary]
+    boxes = {"native": native}
+    if secondary is not None:
+        boxes["secondary"] = secondary
     applied = read(evidence, "route-proof-native-applied.json")
     restored = read(evidence, "route-proof-native-after-click.json")
+    words = {name: _undo_target(applied, measured_box(box))[1] for name, box in boxes.items()}
     if (sum(c["label"] == "Undo" and not c["disabled"] for c in applied["controls"]) != len(boxes)
-            or not all(all(_undo_target(applied, measured_box(box))) for box in boxes)):
+            or not all(words.values())):
         raise ValueError("Each measured Undo control and label must be visible in the changed editor")
     outcomes = {"native": restored}
     if secondary is not None:
@@ -36,12 +39,12 @@ def _editor_captures(evidence, evaluation, native, *, secondary=None, route=None
         if evaluation[state] != (evidence / filename).is_file() or (
                 evaluation[state] and read(evidence, filename) != capture):
             raise ValueError(f"The policy's {state} editor disagrees with its independent capture")
-    return _digest([applied, *outcomes.values()])
+    return _digest([applied, *outcomes.values()]), {name: vars(word) for name, word in words.items()}
 
 
-def read_count_trial(block, trial, arm, code):
+def read_count_trial(block, trial, arm, code, width=375):
     """Verify the common word-following preview, Apply click and independent Undo captures."""
-    row, steps = _read_trial(block, trial, 375, "enlarged", code, reader="word-following", wrap="native")
+    row, steps = _read_trial(block, trial, width, "enlarged", code, reader="word-following", wrap="native")
     directory = block / trial.name
     evidence = directory / SUITE
     preview = read(evidence, "preview.json")
@@ -49,9 +52,9 @@ def read_count_trial(block, trial, arm, code):
     if read(evidence, "suite-start.json") != preview:
         raise ValueError("The hashed fixture start differs from the positioned preview")
     summary = read(evidence, "summary.json")
-    measured = geometry(evidence, summary, preview, row, arm)
+    measured = geometry(evidence, summary, preview, row, arm, width)
     row.update(preview_readings(preview, trial.profile, row, steps))
-    if not row["fixture_qualified"] or row["initial_fixation"] != {"x": 187.5, "y": 426}:
+    if not row["fixture_qualified"] or row["initial_fixation"] != {"x": width / 2, "y": 426}:
         raise ValueError(f"{directory}: the fixture or initial fixation differs from the study")
     evaluation = summary["policy"]["evaluation"]
     if evaluation["applied"] and not row["count_citations"]:
@@ -61,8 +64,8 @@ def read_count_trial(block, trial, arm, code):
     citations = row["count_citations"]
     row["looks_to_supported_count"] = _looks_before(steps, max(c["step"] for c in citations)) if citations else None
     route = next((name for name, r in row["routes"].items() if r["activation_step"]), None)
-    editors = _editor_captures(evidence, evaluation, measured["native_undo"],
-                               secondary=row["boxes"].get("secondary"), route=route)
+    editors, row["undo_words"] = _editor_captures(evidence, evaluation, measured["native_undo"],
+                                                  secondary=row["boxes"].get("secondary"), route=route)
     envelope = read(directory, "run.json")
     if envelope["headless"] is not True or envelope["desktop_input"] is not False or envelope["results"][SUITE] != summary:
         raise ValueError("The headless fixture run and saved browser evidence disagree")

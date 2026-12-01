@@ -893,6 +893,16 @@ All 18 fixtures qualified and cleaned up in each of two runs, with zero screensh
 
 The recorded brief is `artifacts/count-undo-placement-release/brief/index.html`. Offline replay rebuilt all 20 public files byte for byte. Chrome 158.0.8127.37 opened the relocated brief at 390 and 1280 CSS px, followed all 36 distinct step citations and made zero off-bundle requests. All 410 exported observations, actions and receipts matched the measured traces. The replication, replay and test receipts are in `artifacts/count-undo-qa-01`. The checkout passed 534 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## The enlarged count and Undo at both phone widths
+
+Native plus raised Undo restored the original editor on all four constrained paths and both full structured controls at each of 375 × 852 and 393 × 852 CSS px. Native alone and native plus heading each restored two constrained paths and both controls at each width. The fixture used DeckLab revision `f2ec34ac8abacb2693c0648092ccda2ca86f4d6f`, DPR 2, 125% text, the count above the short Apply button, the word-following reader and 40 looks. Within each width, the three layouts matched on the starting preview, count citations, Apply evidence and projected search through Apply. [Outcome by path, last opportunities to read Undo and reproduction commands](UNDO_PLACEMENT.md#does-raised-undo-preserve-recovery-at-both-phone-widths)
+
+At 393 px, narrow applied at step 18 with 23 looks left and reference applied at step 16 with 25 left. From the top, they clicked raised Undo at steps 40 and 38 respectively. Their last reading fields to overlap the heading word covered only 22.22 and 37.94 of its 45.66 CSS px width. On native alone both ended at step 42 before reaching the word. Full structured applied at step 1 and restored through native at step 2 on all three layouts.
+
+Each of two batches qualified and cleaned up 36 fresh fixtures with zero screenshots or unexpected writes. Each batch independently exercised all 60 installed Undo controls and verified editor restoration. The policies themselves restored the editor in 28 of 36 episodes. The second batch reproduced all 460 qualification JSON files byte for byte, including 817 projected steps and the independent verdicts. The 375 px block also matched all 230 qualification files and 410 steps from the previous 375 px release.
+
+The measured decision is `artifacts/count-undo-widths-release/brief/index.html`. The offline rebuild reproduced all 38 public files byte for byte. At both 390 and 1280 CSS px, relocated Chrome 158.0.8127.37 with Playwright 1.65.0 opened all 76 distinct step citations with zero off-bundle requests. All 817 exported views, actions and receipts matched their own fixture traces. The receipts are `verification.json` and `relocated.json` under `artifacts/count-undo-widths-qa-01`. The checkout passed 539 unit tests, 86 contract checks and all six synthetic demo episodes.
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.
