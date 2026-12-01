@@ -42,9 +42,9 @@ def _editor_captures(evidence, evaluation, native, *, secondary=None, route=None
     return _digest([applied, *outcomes.values()]), {name: vars(word) for name, word in words.items()}
 
 
-def read_count_trial(block, trial, arm, code, width=375):
+def read_count_trial(block, trial, arm, code, width=375, *, rendering="enlarged", label_arm="short"):
     """Verify the common word-following preview, Apply click and independent Undo captures."""
-    row, steps = _read_trial(block, trial, width, "enlarged", code, reader="word-following", wrap="native")
+    row, steps = _read_trial(block, trial, width, rendering, code, reader="word-following", wrap="native")
     directory = block / trial.name
     evidence = directory / SUITE
     preview = read(evidence, "preview.json")
@@ -52,7 +52,7 @@ def read_count_trial(block, trial, arm, code, width=375):
     if read(evidence, "suite-start.json") != preview:
         raise ValueError("The hashed fixture start differs from the positioned preview")
     summary = read(evidence, "summary.json")
-    measured = geometry(evidence, summary, preview, row, arm, width)
+    measured = geometry(evidence, summary, preview, row, arm, width, rendering=rendering, label_arm=label_arm)
     row.update(preview_readings(preview, trial.profile, row, steps))
     if not row["fixture_qualified"] or row["initial_fixation"] != {"x": width / 2, "y": 426}:
         raise ValueError(f"{directory}: the fixture or initial fixation differs from the study")

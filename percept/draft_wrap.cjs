@@ -2,8 +2,8 @@
 
 // Narrow the status's line measure symmetrically. The browser lays out the
 // original text node, so both lines retain the same ordered word provenance.
-async function applyDraftWrap(page, layout) {
-  return page.locator('dialog[open] [role=status]').evaluate((node, layout) => {
+async function applyDraftWrap(page, layout, rendering) {
+  return page.locator('dialog[open] [role=status]').evaluate((node, {layout, enlarged}) => {
     const text = node.firstChild;
     if (node.childNodes.length !== 1 || text.nodeType !== Node.TEXT_NODE) {
       throw new Error('Expected one text node for the draft status');
@@ -51,9 +51,9 @@ async function applyDraftWrap(page, layout) {
     const expectedPadding = 3 * actual.font_css_px;
     // At the original width qualify the exact historical line break. At the
     // held-back width the line breaks are an outcome of the frozen CSS.
-    const qualified = (innerWidth !== 393 || originalArrangement) && labels(original) === labels(actual)
+    const qualified = (!enlarged || innerWidth !== 393 || originalArrangement) && labels(original) === labels(actual)
       && /^98 open slots$/.test([count,open,slots].map(word => word.text).join(' '))
-      && original.font === actual.font && actual.font_css_px === 20 && actual.content_width_css_px > 0
+      && original.font === actual.font && actual.font_css_px === (enlarged ? 20 : 16) && actual.content_width_css_px > 0
       && (layout === 'native' ? JSON.stringify(original) === JSON.stringify(actual)
         : ['after-open', 'after-open-high'].includes(layout) && actual.padding_inline_css_px === expectedPadding
           && actual.padding_inline_end_css_px === expectedPadding
@@ -70,7 +70,7 @@ async function applyDraftWrap(page, layout) {
         && JSON.stringify(buttons_before) === JSON.stringify(buttons_after), original, actual, ...placement};
     }
     return {layout, qualified, original, actual};
-  }, layout);
+  }, {layout, enlarged:rendering === 'enlarged'});
 }
 
 module.exports = {applyDraftWrap};

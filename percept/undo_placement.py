@@ -118,6 +118,8 @@ def _read_trial(block, trial, width, rendering, code, *, reader=None, wrap="afte
         raise ValueError(f"{row['directory']}: unexpected draft reader")
     if rendering == "enlarged":
         row["preview_lines"] = qualified_route_preview(folder, width, wrap)
+    elif reader == "word-following" and wrap == "native" and "count_placement" in summary:
+        row["preview_lines"] = qualified_route_preview(folder, width, wrap, rendering="default")
     elif "draft_wrap" in summary:
         raise ValueError(f"{row['directory']}: default text requires the ordinary preview")
     else:

@@ -2,16 +2,16 @@
 
 // Reparent the ordinary live status and let the existing footer arrange it.
 // The policy only receives the projector's usual words and control shapes.
-async function placeCount(page, arm) {
-  return page.locator('dialog[open] [role=status]').evaluate((node, arm) => {
+async function placeCount(page, arm, applyText, rendering) {
+  return page.locator('dialog[open] [role=status]').evaluate((node, {arm, applyText, fontSize}) => {
     const dialog = node.closest('dialog');
     const footer = dialog.querySelector('.sheet-foot');
-    const apply = [...footer.querySelectorAll('button')].find(button => button.textContent === 'Apply');
+    const apply = [...footer.querySelectorAll('button')].find(button => button.textContent === applyText);
     const text = node.firstChild;
     if (!apply || apply.disabled || apply.parentElement !== footer || !node.parentElement.matches('.sheet-body')
         || node.childNodes.length !== 1 || text.nodeType !== Node.TEXT_NODE
         || text.data !== '1 of 99 cards outside the command zone. 98 open slots (38 lands, 60 spells).') {
-      throw Error('Expected the ordinary Marwyn status and enabled short Apply button');
+      throw Error('Expected the ordinary Marwyn status and enabled native draft button');
     }
     const rect = ({x, y, width, height}) => ({x, y, width, height});
     const buttons = [...dialog.querySelectorAll('button')];
@@ -54,12 +54,12 @@ async function placeCount(page, arm) {
         || arm === 'beside-actions' && actual.immediately_before_apply && fitsBetween)
       && !original.immediately_before_apply && other_dom_unchanged
       && node.firstChild === text && originalStatus.isEqualNode(node)
-      && original.font === actual.font && actual.font_css_px === 20
+      && original.font === actual.font && actual.font_css_px === fontSize
       && same(original.buttons[buttons.indexOf(apply)], applyBox)
       && actual.words.every(word => visibleAtCentre(node, word))
       && buttons.every((button, index) => !button.disabled && visibleAtCentre(button, actual.buttons[index]));
     return {arm, qualified, other_dom_unchanged, original, actual};
-  }, arm);
+  }, {arm, applyText, fontSize:rendering === 'enlarged' ? 20 : 16});
 }
 
 module.exports = {placeCount};

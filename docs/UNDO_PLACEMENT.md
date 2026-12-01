@@ -1,6 +1,6 @@
 # Where should DeckLab put a second Undo?
 
-**Keep native Undo and place the second button 300 CSS px above it.** With the enlarged count above Apply, this was the only placement that restored the editor on all four required paths and both full structured controls at both 375 and 393 px. In the separate default-text study with the ordinary preview, raised Undo also preserved all four paths at each width. Heading Undo saved 13 paid looks from the top at default text. [Enlarged count above Apply at both widths](#does-raised-undo-preserve-recovery-at-both-phone-widths) · [Default split count at 375 px](#reading-the-count-at-375-px)
+**Keep native Undo and place the second button 300 CSS px above it at both text sizes. Retain the ordinary preview at default text and put the count above the short Apply button at 125%.** The ordinary default preview met all recovery requirements at both widths with the split-count reader. The revised enlarged preview met them with the word-following reader. When that same word-following reader tried the revised preview at default text, it stopped before Apply at 375 px and lost the narrow outward recovery at 393 px. [Default-text comparison](#can-the-revised-preview-serve-default-text-at-both-phone-widths) · [Enlarged comparison](#does-raised-undo-preserve-recovery-at-both-phone-widths)
 
 Each cell counts the deterministic searches that restored the original editor in the original two-width study, out of four required paths. It used the standard reader at default text and the line-following reader at 125%. The full structured searches are additional controls.
 
@@ -259,6 +259,36 @@ node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modul
 ```
 
 The recorded decision is `artifacts/count-undo-widths-release/brief/index.html`. In a rebuilt brief, open `index.html`, select a width and follow the search to the step in the table. For the previously missed narrow path, compare `replay/w393-enlarged-narrow-top-to-bottom-native-plus-raised.html#step-40` with `replay/w393-enlarged-narrow-top-to-bottom-native-plus-heading.html#step-28`. [Fixture qualification and replay checks](VALIDATION.md#the-enlarged-count-and-undo-at-both-phone-widths)
+
+### Can the revised preview serve default text at both phone widths?
+
+**Retain the ordinary default preview.** With the word-following reader and native plus raised Undo, neither preview completed all four constrained paths and both full structured controls at default text. At 393 px the ordinary preview preserved the narrow outward recovery, and the revised preview saved three looks on the successful reference outward search. The earlier split-count reader restored every required path on the ordinary default preview at both widths. The revised preview with the word-following reader remains the qualified choice at 125%. [Ordinary preview with split-count reading](#reading-the-count-at-375-px) · [Revised preview at 125%](#does-raised-undo-preserve-recovery-at-both-phone-widths)
+
+| Default-text path | Ordinary body count and **Use this draft** | Footer count and short **Apply** |
+| --- | --- | --- |
+| 375 px, all four constrained paths and both full controls | No supported count. All stopped at step 41 with zero looks left. | Same outcome on all six paths. |
+| 393 px, narrow outward | Cited `slots` at step 14 and `98 open` at 20. Applied at 27 with 14 looks left. Clicked native Undo at 34 and restored. | Read **Apply** at 10. Cited `98 open` at 22 and `slots (38` at 26. Spent the remaining 15 looks without reading **Apply** again. Stopped at 41 without clicking. |
+| 393 px, narrow from the top | Same count and Apply. Both Undo buttons went unread by stop 42. | Same count and stop before Apply as outward. |
+| 393 px, reference outward | Cited the qualifier at 20 and the number at 27. Applied at 33 with eight looks left. Clicked native Undo at 36 and restored. | Cited the qualifier at 19 and the number at 29. Applied at 30 with eleven looks left. Clicked native Undo at 33 and restored. |
+| 393 px, reference from the top | Same count and Apply. Both Undo buttons went unread by stop 42. | Same revised count and Apply. Both buttons went unread by stop 42. |
+| 393 px, both full controls | Cited the count and applied at step 1. Clicked native Undo at 2 and restored. | Same count, Apply and recovery. |
+
+Moving the status into the footer placed it lower on screen and preserved its line breaks. At 375 px, `98` ended one line and `open slots` began the next. Full structured could see both lines on its first step, yet the word-following reader did not join those fragments into a claim. At 393 px, `98 open` ended one line and `slots` began the next. All six searches cited that split on both previews. The two lines began at y = 424.20 and 448.20 in the body, and y = 730 and 754 above Apply. A difference in paid looks to first reading of Undo is available only on paths where the policy read Undo on both previews.
+
+The paired change includes both the position of the status and the button wording. Each path used the same starting editor, 852 CSS px viewport height, DPR 2, default text, centre start, word-following reader, 40 looks, and native plus raised Undo. Each fixture also applied the draft and tested both Undo controls independently of the policy.
+
+To reproduce the 24 fixtures and rebuild the decision offline, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-default-preview'
+$brief = 'artifacts/my-default-preview-brief'
+python -m percept.default_preview run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.default_preview replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
+Open `artifacts/default-preview-release/brief/index.html` or the rebuilt `index.html`. For the lost 393 px narrow recovery, compare `replay/w393-default-narrow-coverage-ordinary.html#step-34` with `replay/w393-default-narrow-coverage-revised.html#step-26`, then follow the remaining looks. For the 375 px split, open step 1 of either full structured replay. [Fixture qualification and offline replay checks](VALIDATION.md#the-default-draft-preview-at-both-phone-widths)
 
 ## What the fixtures compare
 

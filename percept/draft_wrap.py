@@ -60,8 +60,8 @@ def status_words(capture, measurement):
     raise ValueError("The same visible status did not supply the measured words")
 
 
-def qualified_route_preview(directory, width, layout="after-open"):
-    """Read the enlarged preview and recheck its CSS and independent per-button captures."""
+def qualified_route_preview(directory, width, layout="after-open", *, rendering="enlarged"):
+    """Check the measured status against the policy and independent per-button previews."""
     evidence = Path(directory) / SUITE
     case = read(evidence, "summary.json")
     proofs = case["draft_wrap"]
@@ -78,10 +78,11 @@ def qualified_route_preview(directory, width, layout="after-open"):
     if any((scene["width"], scene["height"], scene["dpr"]) != (width, 852, 2)
            for scene in (original, capture)):
         raise ValueError("Preview viewport differs from the requested condition")
+    font_size = {"default": 16, "enlarged": 20}[rendering]
     if (proof["qualified"] is not True or proof["layout"] != layout
-            or before["font_css_px"] != 20 or after["font_css_px"] != 20 or before["font"] != after["font"]
+            or before["font_css_px"] != font_size or after["font_css_px"] != font_size or before["font"] != after["font"]
             or [w["text"] for w in before["words"]] != [w["text"] for w in after["words"]]):
-        raise ValueError("Unqualified enlarged draft status or changed wording or font")
+        raise ValueError("Unqualified draft status or changed wording or font")
     if layout in ("after-open", "after-open-high"):
         if not (after["padding_inline_css_px"] == after["padding_inline_end_css_px"] == 60
                 and 0 < after["content_width_css_px"] < before["content_width_css_px"]):
@@ -103,7 +104,7 @@ def qualified_route_preview(directory, width, layout="after-open"):
     if layout == "after-open-high":
         if actual_lines != ["98 open", "slots"] or not same_wrap_higher(proof):
             raise ValueError("The raised status did not preserve the wrapped text and preview buttons")
-    if width == 393:
+    if width == 393 and rendering == "enlarged":
         expected = ["98 open slots"] if layout == "native" else ["98 open", "slots"]
         slots = phrase[-1]
         first_on_line = next(w for w in after["words"] if abs(w["y"] - slots["y"]) < .5)

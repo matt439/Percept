@@ -63,7 +63,7 @@ def main():
     parser.add_argument("--search-case", choices=("baseline", "fixation", "paraphrase", "distractor"),
                         help="run one frozen unfamiliar-search condition on the matched default-text reference task")
     parser.add_argument("--draft-wrap", choices=("native", "after-open", "after-open-high"),
-                        help="measure the enlarged status at its original width, wrapped, or wrapped below the heading")
+                        help="measure the native status, or wrap enlarged text in the body or below the heading")
     parser.add_argument("--apply-label", choices=("ordinary", "short"),
                         help="measure Use this draft or Apply on the existing preview button")
     parser.add_argument("--count-placement", choices=("current", "beside-actions"),
@@ -107,12 +107,12 @@ def main():
     if (args.draft_wrap or args.draft_reader) and (args.task not in ("marwyn", "undo-routes")
             or not args.policy or settings or args.recovery_condition or args.search_case):
         parser.error("Draft reading options require a deterministic marwyn or undo-routes trial")
-    if (args.draft_wrap or args.draft_reader == "follow-line") and args.rendering != "enlarged":
-        parser.error("--draft-wrap and the follow-line reader require enlarged text")
+    if (args.draft_wrap in ("after-open", "after-open-high") or args.draft_reader == "follow-line") and args.rendering != "enlarged":
+        parser.error("Padded draft wraps and the follow-line reader require enlarged text")
     if args.apply_label and (args.task != "undo-routes" or args.draft_wrap != "native"):
         parser.error("The Apply label comparison uses --task undo-routes and --draft-wrap native")
-    if args.count_placement and args.apply_label != "short":
-        parser.error("--count-placement needs the short Apply button as its placement anchor")
+    if args.count_placement and not args.apply_label:
+        parser.error("--count-placement needs --apply-label to measure the native draft button")
     if args.draft_reader == "split-count" and args.rendering != "default":
         parser.error("The split-count reader uses the ordinary default-text preview")
     if args.task == "status-contrast" and (args.policy or args.rendering != "enlarged" or args.broken_fixture):

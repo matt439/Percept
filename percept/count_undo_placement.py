@@ -1,18 +1,16 @@
 """Compare three Undo placements after moving the enlarged DeckLab draft count above Apply."""
 from functools import partial
-from hashlib import sha256
 from pathlib import Path
 
-from .benchmark import save
-from .core import ROOT
 from .count_undo_brief import PRIORITY, write_brief, write_width_brief
 from .count_undo_evidence import LAYOUTS, read_pairs
 from .decklab import PIN
 from .draft_wrap import read
-from .preview_comparison import measure, run_cli, verified_pairs
+from .preview_comparison import (count_preview_inputs, measure, measure_widths, run_cli, verified_pairs,
+                                 verified_widths, width_manifest)
 from .preview_height import TRIALS
-from .suite_matrix import _digest, _toolchain
-from .undo_placement import Trial, _inputs
+from .suite_matrix import _toolchain
+from .undo_placement import Trial
 
 
 WIDTHS = (375, 393)
@@ -23,15 +21,7 @@ def _trials_by_layout():
 
 
 def _manifest(toolchain, width=375):
-    paths = set(_inputs()) | {f"percept/{name}" for name in (
-        "count_undo_placement.py", "count_undo_evidence.py", "count_undo_brief.py",
-        "count_placement.cjs", "count_placement_geometry.py", "count_placement_evidence.py",
-        "apply_label.cjs", "apply_label_evidence.py", "apply_label_brief.py",
-        "preview_comparison.py", "word_following_reader.py", "preview_height.py", "preview_height_evidence.py",
-        "preview_height_brief.py", "preview_width_geometry.py", "reading_benchmark.py",
-        "undo_placement_brief.py", "benchmark_report.py", "suite_viewer.html")}
-    hashes = {name: sha256((ROOT / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-              for name in sorted(paths)}
+    hashes = count_preview_inputs("count_undo_placement.py", "count_undo_evidence.py", "count_undo_brief.py")
     return dict(version=1, application_revision=PIN, toolchain=toolchain, inputs=hashes,
                 viewport_css_px=[width, 852], dpr=2, text_scale=1.25, fixation_css_px=[width / 2, 426],
                 seed=0, max_looks=40, reader="word-following", wrap="native", apply_label="short",
@@ -52,29 +42,13 @@ def run(checkout, fixture_python, output, jobs=3, browser=None):
 
 
 def _study_manifest(toolchain):
-    # Freeze both sets of conditions before measuring the first width.
-    return dict(version=2, toolchain=toolchain, widths=list(WIDTHS), blocks={
-        f"w{width}-enlarged": _digest(_manifest(toolchain, width)) for width in WIDTHS})
-
-
-def _check_block(folder, frozen):
-    if _digest(read(folder, "frozen-inputs.json")) != frozen["blocks"][folder.name]:
-        raise ValueError(f"{folder.name}: conditions differ from the original two-width study declaration")
+    return width_manifest(toolchain, WIDTHS, "enlarged", _manifest)
 
 
 def run_both_widths(checkout, fixture_python, output, jobs=3, browser=None):
-    output = Path(output).resolve()
-    if jobs < 1 or output.is_relative_to(Path(checkout).resolve()):
-        raise ValueError("Choose positive jobs and a fresh output directory outside DeckLab")
     frozen = _study_manifest(_toolchain(fixture_python))
-    output.mkdir(parents=True, exist_ok=False)
-    save(output / "frozen-inputs.json", frozen)
-    by_width = {}
-    for width in WIDTHS:
-        block = output / f"w{width}-enlarged"
-        by_width[width] = _measure_width(checkout, fixture_python, block, jobs, browser, width)
-        _check_block(block, frozen)
-    return write_width_brief(output / "brief", by_width)
+    by_width = measure_widths(checkout, fixture_python, output, jobs, browser, "enlarged", frozen, _measure_width)
+    return write_width_brief(Path(output) / "brief", by_width)
 
 
 def replay(folder, output):
@@ -82,13 +56,7 @@ def replay(folder, output):
     frozen = read(folder, "frozen-inputs.json")
     if frozen.get("version") == 1:
         return write_brief(output, verified_pairs(folder, _manifest, read_pairs))
-    if frozen != _study_manifest(frozen["toolchain"]):
-        raise ValueError("The current study inputs differ from the frozen two-width comparison")
-    by_width = {}
-    for width in WIDTHS:
-        block = folder / f"w{width}-enlarged"
-        _check_block(block, frozen)
-        by_width[width] = verified_pairs(block, partial(_manifest, width=width), partial(read_pairs, width=width))
+    by_width = verified_widths(folder, "enlarged", _study_manifest, _manifest, read_pairs)
     return write_width_brief(output, by_width)
 
 

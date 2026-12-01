@@ -36,7 +36,7 @@ function inspect() {
 }
 
 // Link each exported episode to its own fixture, even when two trials produced identical steps.
-function pairedPreviewSources(study, replays, arms, varyingUndo = false, condition = 'w375-enlarged') {
+function pairedPreviewSources(study, replays, arms, fixedUndo = 'native', condition = 'w375-enlarged') {
   const measured = JSON.parse(fs.readFileSync(path.join(study, 'exit-codes.json'), 'utf8'));
   assert.deepEqual(Object.keys(measured).sort(), Object.keys(arms).sort(), 'Unexpected study treatments');
   const sources = new Map();
@@ -45,7 +45,7 @@ function pairedPreviewSources(study, replays, arms, varyingUndo = false, conditi
     assert.equal(trials.length, 6, 'Expected both searches on all three profiles for ' + arm);
     for (const [trial, code] of trials) {
       const match = /^((?:narrow|reference|full)-(?:coverage|top-to-bottom))-(.+)$/.exec(trial);
-      assert.ok(match && match[2] === (varyingUndo ? block : 'native') && code === 0,
+      assert.ok(match && match[2] === (fixedUndo ?? block) && code === 0,
         'Unexpected preview trial or failed exit: ' + trial);
       const replay = condition + '-' + match[1] + '-' + arm + '.html';
       sources.set(replay, path.join(study, block, trial));
@@ -60,20 +60,25 @@ function sourceTraces(study, replays) {
   const undoArms = Object.fromEntries(layouts.map(k => [k, k]));
   const conditions = fs.readdirSync(study, {withFileTypes: true})
     .filter(entry => entry.isDirectory() && /^w\d+/.test(entry.name)).map(entry => entry.name).sort();
-  if (conditions.some(block => fs.existsSync(path.join(study, block, 'native-plus-raised')))) {
-    assert.deepEqual(conditions, ['w375-enlarged', 'w393-enlarged'], 'Unexpected Undo study widths or renderings');
+  const defaultPreviews = conditions.some(block => fs.existsSync(path.join(study, block, 'revised')));
+  if (defaultPreviews || conditions.some(block => fs.existsSync(path.join(study, block, 'native-plus-raised')))) {
+    const rendering = defaultPreviews ? 'default' : 'enlarged';
+    const arms = defaultPreviews ? {ordinary: 'ordinary', revised: 'revised'} : undoArms;
+    const fixedUndo = defaultPreviews ? 'native-plus-raised' : null;
+    assert.deepEqual(conditions, ['w375-' + rendering, 'w393-' + rendering], 'Unexpected study widths or renderings');
     const sources = new Map();
     for (const block of conditions) {
       const files = replays.filter(file => file.startsWith(block + '-'));
-      const trials = pairedPreviewSources(path.join(study, block), files, undoArms, true, block);
+      const trials = pairedPreviewSources(path.join(study, block), files, arms, fixedUndo, block);
       for (const [file, folder] of trials) sources.set(file, folder);
     }
-    assert.equal(new Set(sources.values()).size, 36, 'Expected 36 distinct width-specific Undo fixtures');
-    assert.equal(sources.size, replays.length, 'Unexpected width or rendering in the Undo replays');
+    assert.equal(new Set(sources.values()).size, conditions.length * Object.keys(arms).length * 6,
+      'Expected a separate measured fixture for each search, treatment and width');
+    assert.equal(sources.size, replays.length, 'Unexpected width or rendering in the replays');
     return sources;
   }
   if (fs.existsSync(path.join(study, 'native-plus-raised'))) {
-    return pairedPreviewSources(study, replays, undoArms, true);
+    return pairedPreviewSources(study, replays, undoArms, null);
   }
   if (replays.some(file => /-(?:current|beside-actions)-count\.html$/.test(file))) {
     return pairedPreviewSources(study, replays, {current: 'current-count', 'beside-actions': 'beside-actions-count'});

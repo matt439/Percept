@@ -1,5 +1,5 @@
-"""Verify the enlarged count's position against independent captures of the preview and native Apply."""
-from .apply_label_evidence import _recipient_matches, _without_label
+"""Verify count placement and Apply wording against independent captures of the preview."""
+from .apply_label_evidence import ARMS as LABELS, _recipient_matches, _without_label
 from .core import Box
 from .draft_wrap import read, status_words
 from .matrix import measured_box
@@ -8,14 +8,14 @@ from .preview_width_geometry import _status_start
 from .suite_matrix import _digest
 
 
-def _measure(capture, sample, width):
+def _measure(capture, sample, width, font_size, apply_text):
     viewport = Box(0, 0, width, 852)
     if (capture["width"], capture["height"], capture["dpr"], capture["scope"]) != (width, 852, 2, "open dialog"):
-        raise ValueError(f"Expected the enlarged {width} px preview dialog")
+        raise ValueError(f"Expected the {width} px preview dialog")
     controls = capture["controls"]
     buttons = {control["label"]: control["bounds"] for control in controls}
     measured = [{"text": control["label"], **control["bounds"]} for control in controls]
-    if (len(controls) != 4 or set(buttons) != {"×", "Cancel", "Preview draft", "Apply"}
+    if (len(controls) != 4 or set(buttons) != {"×", "Cancel", "Preview draft", apply_text}
             or any(control["disabled"] is not False for control in controls)
             or any(not measured_box(box) or not viewport.fits(measured_box(box)) for box in buttons.values())
             or measured != sample["buttons"]):
@@ -25,13 +25,13 @@ def _measure(capture, sample, width):
     _status_start(capture, sample)
     status = measured_box(sample["status"])
     words = [measured_box(word) for word in sample["words"]]
-    if (not status or not viewport.fits(status) or sample["font_css_px"] != 20
+    if (not status or not viewport.fits(status) or sample["font_css_px"] != font_size
             or any(not box or not status.fits(box) for box in words)):
-        raise ValueError("The enlarged status must contain all the independently captured word ranges")
+        raise ValueError("The status must use the requested text size and contain all the captured word ranges")
     return buttons, status_words(capture, sample)
 
 
-def _geometry(original, preview, summary, row, arm, width=375):
+def _geometry(original, preview, summary, row, arm, width=375, *, rendering="enlarged", label_arm="short"):
     measurements = summary["count_placement"]
     proof = measurements["preview"]
     routes = {"native"} if row.get("layout", "native") == "native" else {"native", "secondary"}
@@ -42,18 +42,20 @@ def _geometry(original, preview, summary, row, arm, width=375):
             or set(measurements) != {"preview", *phases} or any(measurements[phase] != proof for phase in phases)):
         raise ValueError("Expected the declared count placement in the policy preview and every independent Undo probe")
     before, after = proof["original"], proof["actual"]
-    old_buttons, old_count = _measure(original, before, width)
-    buttons, count = _measure(preview, after, width)
+    font_size = {"default": 16, "enlarged": 20}[rendering]
+    apply_text = LABELS[label_arm]
+    old_buttons, old_count = _measure(original, before, width, font_size, apply_text)
+    buttons, count = _measure(preview, after, width, font_size, apply_text)
     offset = after["status"]["y"] - before["status"]["y"]
     if (before["immediately_before_apply"] is not False
             or after["immediately_before_apply"] is not (arm == "beside-actions")
             or before["font"] != after["font"]
             or dict(before["status"], y=after["status"]["y"]) != after["status"]
             or [dict(w, y=w["y"] + offset) for w in before["words"]] != after["words"]):
-        raise ValueError("The enlarged status must retain its words, line breaks and dimensions at the requested height")
+        raise ValueError("The status must retain its words, line breaks and dimensions at the requested height")
 
-    apply = measured_box(buttons["Apply"])
-    if old_buttons["Apply"] != buttons["Apply"]:
+    apply = measured_box(buttons[apply_text])
+    if old_buttons[apply_text] != buttons[apply_text]:
         raise ValueError("The native Apply button moved")
     if arm == "current":
         if before != after or original != preview:
@@ -72,23 +74,38 @@ def _geometry(original, preview, summary, row, arm, width=375):
         raise ValueError("Count placement requires the same unpadded status and a box for each Undo")
 
     label = summary["apply_label"]
-    common = dict(arm="short", original="Use this draft", actual="Apply", bounds=buttons["Apply"])
+    common = dict(arm=label_arm, original=LABELS["ordinary"], actual=apply_text, bounds=buttons[apply_text])
     centre = dict(zip(("x", "y"), apply.centre()))
-    _, text_bounds = _without_label(preview, "Apply", buttons["Apply"])
-    rendering = summary["rendering"]["actual"]["labels"]["apply"]
+    _, text_bounds = _without_label(preview, apply_text, buttons[apply_text])
+    rendered_label = summary["rendering"]["actual"]["labels"]["apply"]
     if (any(label[k] != v for k, v in common.items())
-            or rendering["bounds"] != text_bounds or rendering["lines"] != 1 or rendering["clipped"] is not False):
-        raise ValueError("Expected the short Apply label at its measured position")
+            or rendered_label["bounds"] != text_bounds or rendered_label["lines"] != 1 or rendered_label["clipped"] is not False):
+        raise ValueError("Expected the declared Apply label at its measured position")
     for probe in probes.values():
         label_proof = probe["apply_label"]
         if (any(label_proof[k] != v for k, v in common.items())
-                or not _recipient_matches(label_proof["activation"], "Apply", centre, 1)):
-            raise ValueError("Each Undo probe must activate the same short Apply label")
+                or not _recipient_matches(label_proof["activation"], apply_text, centre, 1)):
+            raise ValueError("Each Undo probe must activate the same Apply label")
     return dict(buttons=buttons, count_words=count, native_undo=row["boxes"]["native"],
                 original_preview_sha256=_digest(original))
 
 
-def geometry(evidence, summary, preview, row, arm, width=375):
+def _verify_label_change(untreated, labelled, bounds, label_arm):
+    """Check the label on the original button before any status placement or accompanying reflow."""
+    before, _ = _without_label(untreated, LABELS["ordinary"], bounds)
+    after, _ = _without_label(labelled, LABELS[label_arm], bounds)
+    if before != after or label_arm == "ordinary" and untreated != labelled:
+        raise ValueError("The untreated preview changed beyond the declared Apply label")
+
+
+def geometry(evidence, summary, preview, row, arm, width=375, *, rendering="enlarged", label_arm="short"):
     if read(evidence, "draft-wrap-original.json") != preview:
-        raise ValueError("The native wrap check must leave the positioned, short-label preview intact")
-    return _geometry(read(evidence, "count-placement-original.json"), preview, summary, row, arm, width)
+        raise ValueError("The native wrap check must leave the positioned preview intact")
+    original = read(evidence, "count-placement-original.json")
+    measured = _geometry(original, preview, summary, row, arm, width, rendering=rendering, label_arm=label_arm)
+    if rendering == "default":
+        untreated = read(evidence, "untreated-preview.json")
+        _verify_label_change(untreated, original, summary["apply_label"]["bounds"], label_arm)
+        measured["original_preview_sha256"] = _digest(untreated)
+        measured["raised_undo"] = row["boxes"]["secondary"]
+    return measured
