@@ -9,12 +9,26 @@ const { createInterface } = require('node:readline');
 const SEARCH_FIELD = 'dialog[open] input.search-input[type=search]';
 const COMMANDER_DRAFT_TITLES = ['Ranking commanders…', 'Finding its free cards…', 'Finding cards free tonight…'];
 const ENLARGED_TEXT_SCALE = 1.25;
+const PAGE_CONTROLS = 'button, summary, a[href], [role=button], [role=menuitem], [role=tab], input[type=checkbox], input[type=radio]';
 
 async function snapshot(page, {entry = false, keyboard = false, retainFocus = false,
-                               fieldSelector = SEARCH_FIELD, contrastSelector = null, foregroundSelector = null} = {}) {
+                               fieldSelector = SEARCH_FIELD, contrastSelector = null, foregroundSelector = null,
+                               wholePage = false} = {}) {
   // Explicitly scoped to the scenario; this is private extraction evidence.
-  const sample = ({entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector}) => {
-    const root = [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
+  const sample = ({entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector, wholePage, pageControls}) => {
+    const topLayer = wholePage && [...document.querySelectorAll('dialog[open], :popover-open')].at(-1);
+    const root = wholePage ? topLayer || document.body
+      : [...document.querySelectorAll('dialog[open]')].at(-1) || document.querySelector('#main');
+    const identities = wholePage && (window[Symbol.for('perceptControlIdentities')] ??= new WeakMap());
+    function controlIdentity(el) {
+      if (!identities) return {};
+      if (!identities.has(el)) {
+        const counter = Symbol.for('perceptControlIdentityCounter');
+        window[counter] = (window[counter] || 0) + 1;
+        identities.set(el, window[counter]);
+      }
+      return {identity:identities.get(el)};
+    }
     const tree = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const text = [];
     const inside = r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
@@ -151,6 +165,7 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       textNode++;
       const el = n.parentElement;
       if (el.closest('script, style, noscript') || el.getAttribute('aria-hidden') === 'true') continue;
+      if (wholePage && el.closest('title, template, option')) continue;
       if (el.checkVisibility && !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
       const style = getComputedStyle(el);
       if (style.visibility !== 'visible' || +style.opacity === 0) continue;
@@ -211,14 +226,16 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       return points.filter(({x,y}) => el.contains(visualHit(x,y)));
     }
     let focus = null;
-    const controls = [...document.querySelectorAll('button, summary')].filter(b => {
+    const controls = [...document.querySelectorAll(wholePage ? pageControls : 'button, summary')].filter(b => {
+      if (wholePage && (!root.contains(b) || !b.checkVisibility({opacityProperty:true, visibilityProperty:true}))) return false;
       if ((keyboard || document.querySelector('dialog[open]')) && !root.contains(b)) return false;
       const r = b.getBoundingClientRect();
       if (!inside(r)) return false;
       return b.contains(visualHit(r.x+r.width/2,r.y+r.height/2));
     }).map(b => {
       const bounds = b.getBoundingClientRect();
-      const control = {bounds:rect(bounds), label:b.innerText.trim(), disabled:!!b.disabled};
+      const control = {bounds:rect(bounds), label:(b.innerText ?? b.textContent).trim(),
+        disabled:!!b.disabled || wholePage && b.getAttribute('aria-disabled') === 'true', ...controlIdentity(b)};
       if (keyboard && !control.disabled) {
         const points = outlinePoints(b, bounds);
         if (points.length) {
@@ -236,8 +253,8 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
       if (inside(bounds) && hit(bounds.x + bounds.width/2, bounds.y + bounds.height/2)) {
         const points = keyboard ? outlinePoints(field, bounds) : [];
         const focused = keyboard ? points.length > 0
-          : document.activeElement === field && field.matches(':focus-visible') && style.boxShadow !== 'none';
-        controls.push({bounds:rect(bounds), label:'', disabled:field.disabled, text_entry:true, focused,
+          : document.activeElement === field && field.matches(':focus-visible') && (wholePage || style.boxShadow !== 'none');
+        controls.push({bounds:rect(bounds), label:'', disabled:field.disabled, text_entry:true, focused, ...controlIdentity(field),
           ...(keyboard ? {focus_points:points} : {})});
         if (focused && !field.disabled) focus = field;
         // Input placeholders have no text nodes. Estimate the visible, single-line
@@ -267,7 +284,8 @@ async function snapshot(page, {entry = false, keyboard = false, retainFocus = fa
     if (window.perceptCsvSources) scene.csv_template_sources = window.perceptCsvSources.templateSourceIds(root);
     return retainFocus ? {scene, focus} : scene;
   };
-  const options = {entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector};
+  const options = {entry, keyboard, retainFocus, fieldSelector, contrastSelector, foregroundSelector,
+    wholePage, pageControls:PAGE_CONTROLS};
   if (!retainFocus) return page.evaluate(sample, options);
   const observed = await page.evaluateHandle(sample, options);
   let sceneHandle;
@@ -1287,5 +1305,5 @@ async function qualify(review) {
   }
 }
 
-module.exports = {snapshot, pressKey, editFocusedField};
+module.exports = {snapshot, pressKey, editFocusedField, wheel, PAGE_CONTROLS};
 if (require.main === module) require('./common.js').run('percept-qualification', qualify);

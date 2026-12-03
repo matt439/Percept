@@ -1,6 +1,7 @@
 # Percept documentation
 
 - The [long-term roadmap](ROADMAP.md#next-release-sequence) leads from comparing layouts in an externally registered app to checking the chosen design across releases. [Current work](../TODO.md#now)
+- [DeckLab UI review](DECKLAB_UI_REVIEW.md) follows the 18 ranked workflows and maps the product catalogue to Percept projections and independent browser checks.
 - [Choosing an Undo placement at two phone widths](UNDO_PLACEMENT.md) compares four layouts at default and 125% text. At 375 px, follow the [default split count through Undo](UNDO_PLACEMENT.md#reading-the-count-at-375-px) or see [why padding the enlarged count preserved four looks for recovery](UNDO_PLACEMENT.md#does-keeping-the-count-on-one-line-help-at-375-px).
 - [Follow the draft count through Apply and Undo](DRAFT_LINE_READING.md) compares standard and line-following readers on the enlarged DeckLab preview, then tests two recovery placements under the remaining look budget.
 - [Reading the enlarged count one word at a time](UNDO_PLACEMENT.md#can-separate-looks-establish-the-enlarged-count-on-one-line) shows why both narrow searches could verify 98 and still stop at the Apply button.

@@ -1,0 +1,900 @@
+[
+  {
+    "id": "library-preview",
+    "rank": 1,
+    "task": "Preview the synthetic home woodland deck without leaving the deck library.",
+    "start": "Deck library, with the Woodland Council selected.",
+    "route": "/#/library?deck=commander%2Fwoodland-council",
+    "ready": ".lib-preview[data-id='casual/safari-fixture']",
+    "target": "Preview",
+    "proof": ".lib-preview[data-id='casual/safari-fixture']",
+    "effect": ".lib-detail[data-id='casual/safari-fixture']",
+    "widths": [1280]
+  },
+  {
+    "id": "library-open-saved-deck",
+    "rank": 1,
+    "task": "Open Synthetic home woodland deck on its Cards page.",
+    "start": "Deck library.",
+    "route": "/#/library",
+    "ready": "a[href*='safari-fixture'] .deck-title",
+    "target": "Synthetic home woodland deck",
+    "proof": "a:is(.deck-card,.deck-row)[href*='safari-fixture']",
+    "effect": {
+      "selector": "#sec-cards",
+      "route": "#/deck"
+    },
+    "widths": [393, 1280]
+  },
+  {
+    "id": "deck-edit-entry",
+    "rank": 1,
+    "task": "Open the editor to change a quantity in this saved deck.",
+    "start": "Woodland Council, Cards tab.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#sec-cards",
+    "target": "Edit cards",
+    "proof": ".deck-head-actions .deck-actions a",
+    "effect": {
+      "selector": ".edit-page",
+      "route": "#/edit"
+    },
+    "widths": [393, 1280]
+  },
+  {
+    "id": "deck-availability-from-more",
+    "rank": 1,
+    "task": "Find the collection's availability for this deck after opening its More menu.",
+    "start": "Woodland Council, Analysis tab, deck More menu open.",
+    "route": "/#/deck?id=commander%2Fwoodland-council&tab=analysis",
+    "setup": [
+      {"op": "click", "selector": ".deck-head-actions button[aria-label='More for this deck']"}
+    ],
+    "ready": "[role='menuitem']:text-is('Collection availability')",
+    "target": "Collection availability",
+    "effect": "#sec-collection-availability[open] .deck-avail",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "collection-add-printing",
+    "rank": 2,
+    "task": "Open the form to record an exact printing of a card in Collection.",
+    "start": "Collection, Find cards.",
+    "route": "/#/collection",
+    "ready": ".col-find-page",
+    "target": "Add a card",
+    "effect": "dialog[open] .col-field-name input",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "collection-filter-cards",
+    "rank": 2,
+    "task": "Open the collection filters to narrow the search by colour.",
+    "start": "Collection, Find cards.",
+    "route": "/#/collection",
+    "ready": ".col-find-page",
+    "target": "Filter cards",
+    "effect": "#collection-color",
+    "widths": [393]
+  },
+  {
+    "id": "collection-edit-saved-printing",
+    "rank": 2,
+    "task": "Open the editor for the recorded Llanowar Elves printing and finish.",
+    "start": "Collection Card list filtered by SFT 1, with the matching printing preview open.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": ".collection-page a:text-is('Card list')"},
+      {"op": "fill", "selector": ".col-row-search input", "value": "SFT #1"},
+      {"op": "click", "selector": ":is(button[aria-label^='View Llanowar Elves'],button[aria-label^='Show Llanowar Elves']):visible"}
+    ],
+    "ready": ":is(.col-preview-edit,.col-viewer-edit):visible",
+    "target": "Edit copies",
+    "proof": ":is(.col-preview-edit,.col-viewer-edit):visible",
+    "effect": {
+      "selector": "dialog[open] .sheet-head h2",
+      "text": "Llanowar Elves"
+    },
+    "widths": [393, 1280]
+  },
+  {
+    "id": "collection-printing-metadata",
+    "rank": 2,
+    "task": "Show the condition, language, notes and location fields on the card form.",
+    "start": "Collection, Add a card sheet open.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": "button.col-mutate:text-is('Add a card')"}
+    ],
+    "ready": "dialog[open] .col-copy-details > summary",
+    "target": "Condition, language, notes & location",
+    "effect": "dialog[open] .col-copy-details[open] .col-field-language select",
+    "widths": [393]
+  },
+  {
+    "id": "pack-decks-from-collection",
+    "rank": 3,
+    "task": "Open the packing planner from Collection.",
+    "start": "Collection, before choosing an action.",
+    "route": "/#/collection",
+    "ready": ".col-find-page",
+    "target": "Pack decks",
+    "effect": {
+      "selector": ":is(.pack-chooser-launcher,.pack-chooser-rail .pack-choose):visible",
+      "route": "#/assembly"
+    },
+    "fixture": "packing",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "packing-choose-decks",
+    "rank": 3,
+    "task": "Open the picker for the decks you want to pack together.",
+    "start": "Pack decks, before choosing any decks.",
+    "route": "/#/assembly",
+    "ready": ".pack-chooser-launcher",
+    "target": "Choose decks",
+    "effect": "dialog[open] .pack-choose",
+    "fixture": "packing",
+    "widths": [393]
+  },
+  {
+    "id": "built-deck-box-review",
+    "rank": 3,
+    "task": "Open the saved deck's physical box count.",
+    "start": "Woodland Council, a built deck, on the Cards tab.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#sec-cards",
+    "target": "Review box",
+    "effect": {
+      "selector": ".box-check-page .box-check-rows",
+      "route": "#/box-review"
+    },
+    "fixture": "evaluation",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "pause-box-count",
+    "rank": 3,
+    "task": "Pause the unfinished physical-box count so it can be resumed later.",
+    "start": "Review box with one recorded physical copy counted as missing.",
+    "route": "/#/box-review?id=commander%2Fwoodland-council",
+    "setup": [
+      {"op": "fill", "selector": ".box-check-row:first-child .box-check-found input", "value": "0"}
+    ],
+    "ready": ".box-check-bar button:text-is('Pause count')",
+    "target": "Pause count",
+    "effect": {
+      "selector": ".deck-head-actions .deck-build",
+      "route": "#/deck"
+    },
+    "fixture": "evaluation",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "deck-analysis-tab",
+    "rank": 4,
+    "task": "Open Analysis to inspect this deck's mana curve.",
+    "start": "Woodland Council, Cards tab.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#sec-cards",
+    "target": "Analysis",
+    "effect": "#sec-stats #h-curve",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "deck-land-count-analysis",
+    "rank": 4,
+    "task": "Open the detailed land count finding for this deck.",
+    "start": "Woodland Council, Analysis tab, land details closed.",
+    "route": "/#/deck?id=commander%2Fwoodland-council&tab=analysis",
+    "ready": "#sec-stats .verdict-strip",
+    "target": "Land count",
+    "effect": "#sec-stats details[open] [aria-labelledby='h-lands']",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "compare-draft-with-saved-list",
+    "rank": 4,
+    "task": "Compare the changed draft's list with the saved deck before saving.",
+    "start": "Woodland Council editor with one unsaved Forest removed.",
+    "route": "/#/edit?id=commander%2Fwoodland-council&v=target",
+    "setup": [
+      {"op": "click", "selector": "button[aria-label='One fewer Forest']"}
+    ],
+    "ready": "button.bar-compare:not([hidden])",
+    "target": "Compare lists",
+    "effect": "dialog[open] .proposal-differences:has(tr:has-text('Forest'))",
+    "fixture": "evaluation",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "deck-tests-from-analysis",
+    "rank": 5,
+    "task": "Find the deck testing controls from Analysis.",
+    "start": "Woodland Council, Analysis tab, Deck tests closed.",
+    "route": "/#/deck?id=commander%2Fwoodland-council&tab=analysis",
+    "ready": ".deck-tests > summary",
+    "target": "Deck tests",
+    "effect": "#sec-gauntlet",
+    "fixture": "evaluation",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "proposed-change-test-entry",
+    "rank": 5,
+    "task": "Open the draft editor to test a proposed change against this saved deck.",
+    "start": "Woodland Council, Analysis tab, Deck tests open.",
+    "route": "/#/deck?id=commander%2Fwoodland-council&tab=analysis",
+    "setup": [
+      {"op": "click", "selector": ".deck-tests > summary"}
+    ],
+    "ready": ".deck-tests[open] #sec-gauntlet",
+    "target": "Test a proposed change",
+    "effect": {
+      "selector": ".edit-page",
+      "route": "#/edit"
+    },
+    "fixture": "evaluation",
+    "widths": [393, 1280]
+  },
+  {
+    "id": "outside-test-history",
+    "rank": 5,
+    "task": "Open the earlier Forge benchmark history.",
+    "start": "Woodland Council, Analysis tab, Deck tests open.",
+    "route": "/#/deck?id=commander%2Fwoodland-council&tab=analysis",
+    "setup": [
+      {"op": "click", "selector": ".deck-tests > summary"}
+    ],
+    "ready": "#sec-gauntlet",
+    "target": "Earlier outside tests",
+    "effect": "#sec-gauntlet details[open]:has(> summary:text-is('Earlier outside tests'))",
+    "adapter": "outside-test-history",
+    "fixture": "evaluation",
+    "widths": [393]
+  },
+  {
+    "id": "buy-choose-decks", "rank": 6, "fixture": "standard", "widths": [393, 1280],
+    "task": "Choose which decks to build together before working out what to buy.",
+    "start": "Shopping on the default What to buy tab, with no decks selected.",
+    "route": "/#/shopping", "ready": ".shop-combined-choose",
+    "target": "Choose decks…", "effect": "dialog[open] .shop-combined-choices"
+  },
+  {
+    "id": "buy-combined-shortage", "rank": 6, "fixture": "buying", "widths": [393, 1280],
+    "task": "Show what to buy across the two decks already selected in the picker.",
+    "start": "The Shopping picker is open with Packing deck A and Packing deck B selected. Both need the same loose copy.",
+    "route": "/#/shopping", "ready": ".shop-combined-choose",
+    "setup": [
+      {"op": "click", "selector": ".shop-combined-choose"},
+      {"op": "click", "selector": "dialog[open] [data-combined-deck='casual/packing-a']"},
+      {"op": "click", "selector": "dialog[open] [data-combined-deck='casual/packing-b']"}
+    ],
+    "target": "Show what to buy", "effect": {"selector": "[data-combined-card]", "text": "Synthetic spare Elf"}
+  },
+  {
+    "id": "buy-purchase-queue", "rank": 6, "fixture": "standard", "widths": [393, 1280],
+    "task": "Open the purchase queue to see cards the household has already decided to buy.",
+    "start": "Shopping on What to buy, with the page's More menu open and the queue folded.",
+    "route": "/#/shopping", "ready": ".shop-queue-panel > summary",
+    "setup": [{"op": "click", "selector": ".shop-page .page-head-buttons .menu-button"}],
+    "target": "Purchase queue", "effect": ".shop-queue-panel[open] .shop-queue-panel-body"
+  },
+  {
+    "id": "commander-banned-card", "rank": 7, "fixture": "evaluation", "widths": [393, 1280],
+    "task": "Open Deck rules and find which card makes this Commander deck illegal.",
+    "start": "Analysis on Commander table review, an invented deck with a declared bracket aim of 2.",
+    "route": "/#/deck?id=commander/table-rules-review", "ready": "#main [role=tab]:text-is('Analysis')",
+    "setup": [{"op": "click", "selector": "#main [role=tab]:text-is('Analysis')"}, {"op": "wait", "selector": ".commander-readiness"}],
+    "target": "Deck rules", "effect": {"selector": ".commander-readiness .commander-rules[open]", "text": "Black Lotus"}
+  },
+  {
+    "id": "commander-effects", "rank": 7, "fixture": "evaluation", "widths": [393, 1280],
+    "task": "Open What opponents will face and find the Game Changer this list contains.",
+    "start": "Analysis on Commander table review, at the top of the tab.",
+    "route": "/#/deck?id=commander/table-rules-review", "ready": "#main [role=tab]:text-is('Analysis')",
+    "setup": [{"op": "click", "selector": "#main [role=tab]:text-is('Analysis')"}, {"op": "wait", "selector": "#commander-effects"}],
+    "target": ["What opponents will face", "What opponents will face1 Game Changer", "What opponents will face 1 Game Changer"],
+    "effect": {"selector": ".commander-readiness details[open]:has(> #commander-effects)", "text": "Farewell"}
+  },
+  {
+    "id": "commander-check-sources", "rank": 7, "fixture": "evaluation", "widths": [393, 1280],
+    "task": "Find the explanation about these checks and inspect where the Commander findings came from.",
+    "start": "Analysis on Commander table review, with the source and date disclosure closed.",
+    "route": "/#/deck?id=commander/table-rules-review", "ready": "#main [role=tab]:text-is('Analysis')",
+    "setup": [{"op": "click", "selector": "#main [role=tab]:text-is('Analysis')"}, {"op": "wait", "selector": ".commander-readiness > .commander-about > summary"}],
+    "target": ["About these checks", "About these checks (data may be out of date)"],
+    "effect": {"selector": ".commander-readiness > .commander-about[open] .commander-data", "text": "Scryfall card data"}
+  },
+  {
+    "id": "kit-sleeves-boxes", "rank": 8, "fixture": "standard", "widths": [393, 1280],
+    "task": "Open Sleeves & boxes from Collection to check which deck boxes are recorded.",
+    "start": "The home Collection with Collection tools already open.",
+    "route": "/#/collection", "ready": ".collection-page .menu-button",
+    "setup": [{"op": "click", "selector": ".collection-page .menu-button"}],
+    "target": "Sleeves & boxes", "effect": {"selector": ".acc-page .acc-card[data-id='review-box'] .acc-tile-meta", "text": "holds 100 cards"}
+  },
+  {
+    "id": "kit-storage-map", "rank": 8, "fixture": "packing", "widths": [393, 1280],
+    "task": "Open Storage map to see the expected loose copies in the household box.",
+    "start": "The home Collection with Collection tools open in the fixture with a household storage box.",
+    "route": "/#/collection", "ready": ".collection-page .menu-button",
+    "setup": [{"op": "click", "selector": ".collection-page .menu-button"}],
+    "target": "Storage map", "effect": {"selector": ".col-map-overview", "text": "Expected loose cards"}
+  },
+  {
+    "id": "kit-audit-by-hand", "rank": 8, "fixture": "packing", "widths": [393, 1280],
+    "task": "Start a count by hand for the section already open. Stop before recording any count.",
+    "start": "The Household box's Storage map section sheet with Audit section expanded.",
+    "route": "/#/collection?view=map", "ready": ".col-map-container .col-map-section",
+    "setup": [
+      {"op": "click", "selector": ".col-map-container .col-map-section"},
+      {"op": "click", "selector": "dialog[open] .col-map-check > summary"},
+      {"op": "wait", "selector": "dialog[open] .col-map-check-options"}
+    ],
+    "target": "Count by hand", "effect": {"selector": "dialog[open] .col-map-audit-form", "text": "Unlisted cards"}
+  },
+  {
+    "id": "deliveries-tab", "rank": 9, "fixture": "standard", "widths": [393, 1280],
+    "task": "Open Orders & deliveries from Shopping and find what is on the way.",
+    "start": "Shopping on the default What to buy tab, with pending local orders.",
+    "route": "/#/shopping", "ready": ".shop-tasks",
+    "target": ["Orders & deliveries", "Orders & deliveries3", "Orders & deliveries 3"],
+    "effect": {"selector": "#shop-on-the-way", "text": "On the way"}
+  },
+  {
+    "id": "delivery-order-form", "rank": 9, "fixture": "standard", "widths": [393, 1280],
+    "task": "Open the form to record an order you've already placed. Stop at the blank form.",
+    "start": "Shopping on Orders & deliveries with pending local orders.",
+    "route": "/#/shopping?view=orders", "ready": ".shop-page .shop-order-add",
+    "target": "Record an order", "effect": "dialog[open] .shop-order-form [data-order-field='id']"
+  },
+  {
+    "id": "delivery-confirm-as-ordered", "rank": 9, "fixture": "standard", "widths": [393, 1280],
+    "task": "Find the shortcut for a delivery that arrived exactly as ordered and open its confirmation.",
+    "start": "Receive delivery is open for a disposable parcel, before checking any copies.",
+    "route": "/#/receipt?order=2000-01-02-review-large-parcel", "ready": ".rcpt-everything",
+    "target": "Everything arrived as ordered", "effect": {"selector": "dialog[open] h2", "text": "Everything arrived as ordered?"}
+  },
+  {
+    "id": "delivery-split-copies", "rank": 9, "fixture": "standard", "widths": [393, 1280],
+    "task": "Split copies so one copy can be checked separately while the other stays pending.",
+    "start": "A multipart fixture receipt with the first part checked and the first two-copy printing open in its inspector.",
+    "route": "/#/receipt?order=2000-01-03-review-split-parcel", "ready": ".rcpt-board",
+    "setup": [
+      {"op": "click", "selector": ":nth-match(.rcpt-arrived input, 1)"},
+      {"op": "click", "selector": ":nth-match(.rcpt-picture-inspect, 1)"},
+      {"op": "wait", "selector": "dialog[open] .rcpt-split"}
+    ],
+    "target": "Split copies", "effect": {"selector": "dialog[open] button:has-text('Merge back')", "text": "Merge back"}
+  },
+  {
+    "id": "collection-intake-entry",
+    "rank": 10,
+    "fixture": "first-use",
+    "widths": [393, 1280],
+    "start": "Collection with its tools menu open",
+    "task": "Find the entry for scanning cards or importing a stock list.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": "#main button.menu-button:text-is(\"Collection tools\")"}
+    ],
+    "ready": "#main [role=menu]:visible [role=menuitem]:text-is(\"Scan or import…\")",
+    "target": "Scan or import…",
+    "effect": {"selector": "dialog[open] .sheet-head h2", "text": "Scan or import cards"}
+  },
+  {
+    "id": "collection-scan-batch-tools",
+    "rank": 10,
+    "fixture": "first-use",
+    "widths": [393, 1280],
+    "start": "The ordinary Scan sheet with no photos or cards staged",
+    "task": "Open the controls used to capture or enter a whole batch.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": "#main button.menu-button:text-is(\"Collection tools\")"},
+      {"op": "click", "selector": "#main [role=menuitem]:text-is(\"Scan or import…\")"},
+      {"op": "click", "selector": "dialog[open] button:text-is(\"Scan\")"}
+    ],
+    "ready": "dialog[open] .col-scan-batch button",
+    "target": "Batch tools",
+    "effect": "dialog[open] .col-scan-batch-panel:not([hidden])"
+  },
+  {
+    "id": "collection-import-guidance",
+    "rank": 10,
+    "fixture": "first-use",
+    "widths": [393, 1280],
+    "start": "The Import a list form before choosing a file",
+    "task": "Open the guide to exporting or preparing a CSV for collection import.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": "#main button.menu-button:text-is(\"Collection tools\")"},
+      {"op": "click", "selector": "#main [role=menuitem]:text-is(\"Scan or import…\")"},
+      {"op": "click", "selector": "dialog[open] button:text-is(\"Import a list\")"}
+    ],
+    "ready": "dialog[open] .col-import-help > summary",
+    "target": "Where to export, or start a CSV",
+    "effect": {"selector": "dialog[open] .col-import-help[open] button", "text": "Download blank collection CSV"}
+  },
+  {
+    "id": "global-search-card-result",
+    "rank": 11,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "Decks with the ordinary global search open and Llanowar Elves entered",
+    "task": "Open a card result for Llanowar Elves.",
+    "route": "/#/library",
+    "setup": [
+      {"op": "click", "selector": ":is(#gs-bar-input, .gs-open):visible"},
+      {"op": "fill", "selector": ":is(#gs-bar-input, #gs-sheet-input):visible", "value": "Llanowar Elves"}
+    ],
+    "ready": ".gs-results:visible .gs-collection .gs-card:has-text(\"Llanowar Elves\")",
+    "target": "Llanowar Elves",
+    "effect": {"selector": "dialog.viewer[open] #viewer-title", "text": "Llanowar Elves"}
+  },
+  {
+    "id": "card-viewer-own-copies",
+    "rank": 11,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "Exact SFT 1 card viewer address, with the phone Rules panel revealed if needed",
+    "task": "Expand the disclosure showing your recorded copies of this card.",
+    "route": "/#/card?name=Llanowar+Elves&set=sft&number=1",
+    "setup": [
+      {"op": "wait", "selector": "dialog.viewer[open] #viewer-title:text-is(\"Llanowar Elves\")"},
+      {"op": "click", "selector": "dialog.viewer[open] .viewer-text-btn:visible", "optional": true}
+    ],
+    "ready": "dialog.viewer[open] .viewer-copies > summary",
+    "target": "Your copies",
+    "effect": {"selector": "dialog.viewer[open] .viewer-copies[open] .viewer-copies-body li:has-text(\"SFT 1\")", "text": "SFT 1"}
+  },
+  {
+    "id": "card-viewer-exact-address",
+    "rank": 11,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "Exact SFT 1 card viewer address, with the phone Rules panel revealed if needed",
+    "task": "Expose the card link for this exact printing without leaving the site.",
+    "route": "/#/card?name=Llanowar+Elves&set=sft&number=1",
+    "setup": [
+      {"op": "wait", "selector": "dialog.viewer[open] #viewer-title:text-is(\"Llanowar Elves\")"},
+      {"op": "click", "selector": "dialog.viewer[open] .viewer-text-btn:visible", "optional": true}
+    ],
+    "ready": "dialog.viewer[open] .viewer-link-fold > summary",
+    "target": "Card links",
+    "effect": "dialog.viewer[open] .viewer-link-fold[open] a[href*=\"set=sft\"][href*=\"number=1\"]"
+  },
+  {
+    "id": "tokens-from-collection-tools",
+    "rank": 12,
+    "fixture": "counter-kit",
+    "widths": [393, 1280],
+    "start": "Collection with its tools menu open",
+    "task": "Open the collection's dedicated page for token and reminder cards.",
+    "route": "/#/collection",
+    "setup": [
+      {"op": "click", "selector": "#main button.menu-button:text-is(\"Collection tools\")"}
+    ],
+    "ready": "#main [role=menu]:visible [role=menuitem][href*=\"#/tokens\"]",
+    "target": "Tokens",
+    "effect": {"selector": ".tok-page h1", "text": "Tokens", "route": "#/tokens"}
+  },
+  {
+    "id": "tokens-dice-disclosure",
+    "rank": 12,
+    "fixture": "counter-kit",
+    "widths": [393, 1280],
+    "start": "Tokens page with its own More menu open",
+    "task": "Find the recorded dice and counters from Tokens.",
+    "route": "/#/tokens",
+    "setup": [
+      {"op": "click", "selector": ".tok-page .page-head button.menu-button:text-is(\"More\")"}
+    ],
+    "ready": ".tok-page [role=menu]:visible [role=menuitem]:text-is(\"Dice and counters\")",
+    "target": "Dice and counters",
+    "effect": "details[open] .dice-panel"
+  },
+  {
+    "id": "counter-add-form",
+    "rank": 12,
+    "fixture": "counter-kit",
+    "widths": [393, 1280],
+    "start": "Dice and counters expanded on the Tokens page",
+    "task": "Open the form where a new named counter can be recorded.",
+    "route": "/#/tokens",
+    "setup": [
+      {"op": "click", "selector": ".tok-page .page-head button.menu-button:text-is(\"More\")"},
+      {"op": "click", "selector": ".tok-page [role=menuitem]:text-is(\"Dice and counters\")"}
+    ],
+    "ready": "details[open] .dice-panel",
+    "target": "Add a die or counter",
+    "effect": "dialog[open] form.dice-form"
+  },
+  {
+    "id": "library-build-finder-entry",
+    "rank": 13,
+    "fixture": "precon-ideas",
+    "widths": [393, 1280],
+    "start": "Decks with the page-level More menu open",
+    "task": "Open the build finder to see deck ideas supported by the collection.",
+    "route": "/#/library",
+    "setup": [
+      {"op": "click", "selector": ".page-head button.menu-button:text-is(\"More\")"}
+    ],
+    "ready": "#main [role=menu]:visible [role=menuitem]:text-is(\"Find a deck to build…\")",
+    "target": "Find a deck to build…",
+    "effect": {"selector": "dialog[open] .sheet-head h2", "text": "Find a deck to build"}
+  },
+  {
+    "id": "library-commander-rankings",
+    "rank": 13,
+    "fixture": "precon-ideas",
+    "widths": [393, 1280],
+    "start": "Build finder choosing between Commander and published precons",
+    "task": "Open the Commander rankings that use collection coverage.",
+    "route": "/#/library",
+    "setup": [
+      {"op": "click", "selector": ".page-head button.menu-button:text-is(\"More\")"},
+      {"op": "click", "selector": "#main [role=menuitem]:text-is(\"Find a deck to build…\")"}
+    ],
+    "ready": "dialog[open] .choice-list",
+    "target": "Find commanders",
+    "effect": "dialog[open] input[aria-label=\"Find a commander by name\"]"
+  },
+  {
+    "id": "library-precon-rankings",
+    "rank": 13,
+    "fixture": "precon-ideas",
+    "widths": [393, 1280],
+    "start": "Build finder choosing between Commander and published precons",
+    "task": "Open the published precon rankings to see which list the collection can cover.",
+    "route": "/#/library",
+    "setup": [
+      {"op": "click", "selector": ".page-head button.menu-button:text-is(\"More\")"},
+      {"op": "click", "selector": "#main [role=menuitem]:text-is(\"Find a deck to build…\")"}
+    ],
+    "ready": "dialog[open] .choice-list",
+    "target": "Find precons",
+    "effect": {"selector": "dialog[open] .sheet-head h2:text-is(\"Precons we could build\")", "text": "Precons we could build"}
+  },
+  {
+    "id": "editor-open-kept-draft",
+    "rank": 14,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "The saved fixture deck's editor with a private kept draft on another fixture device",
+    "task": "Reveal the draft kept for later, including its source device and the control for resuming.",
+    "route": "/#/edit?id=casual%2Fsafari-fixture&v=target",
+    "ready": ".edit-kept-offer > summary",
+    "target": "A draft kept for later",
+    "effect": {"selector": ".edit-kept-offer[open] button:text-is(\"Resume draft\")", "text": "Resume draft"}
+  },
+  {
+    "id": "editor-resume-kept-draft",
+    "rank": 14,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "The kept-draft disclosure is open and the saved list has not been changed",
+    "task": "Resume the private draft from the synthetic review device.",
+    "route": "/#/edit?id=casual%2Fsafari-fixture&v=target",
+    "setup": [
+      {"op": "click", "selector": ".edit-kept-offer > summary"}
+    ],
+    "ready": ".edit-kept-offer[open] button:text-is(\"Resume draft\")",
+    "target": "Resume draft",
+    "effect": {"selector": "#main h2:text-is(\"You picked up the draft kept for later\")", "text": "You picked up the draft kept for later"}
+  },
+  {
+    "id": "private-wishlist-from-more",
+    "rank": 14,
+    "fixture": "standard",
+    "widths": [393, 1280],
+    "start": "Decks with the top-level More destinations open",
+    "task": "Open the signed-in profile's private wishlist from More.",
+    "route": "/#/library",
+    "setup": [
+      {"op": "click", "selector": "button[data-route-group]:is(.nav-more, .tab-more):visible"}
+    ],
+    "ready": ":is(#nav-more-menu, #more-sheet):visible a[href=\"#/wishlist\"]",
+    "target": "Wishlist",
+    "effect": {"selector": "#wishlist-search", "route": "#/wishlist"}
+  },
+  {
+    "id": "standalone-copy-checklist",
+    "rank": 15,
+    "task": "Open the private checklist for copies you need to check by hand.",
+    "route": "/#/shopping",
+    "ready": "#main .shop-page .page-head",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#main .shop-page .page-head-buttons button.menu-button"
+      }
+    ],
+    "target": "Check copies at home…",
+    "effect": {
+      "selector": "dialog[open] .upgrade-checklist",
+      "text": "Card names, one copy per line"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "Shopping with its page-specific More menu open.",
+    "proof": {
+      "selector": "#main .shop-page .page-head-buttons [role=menuitem]:text-is('Check copies at home…')"
+    }
+  },
+  {
+    "id": "deck-copy-checklist",
+    "rank": 15,
+    "task": "Open the physical-copy checklist for this deck so you can choose cards from its saved list.",
+    "route": "/#/deck?id=casual%2Fsafari-fixture",
+    "ready": "#main .deck-page-head",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#main [aria-label='More for this deck']"
+      }
+    ],
+    "target": "Check copies at home",
+    "effect": {
+      "selector": "dialog[open] .upgrade-checklist-picker legend",
+      "text": "Add cards from this list"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "A saved deck with its More menu open.",
+    "proof": {
+      "selector": "#main .deck-head-actions [role=menuitem]:text-is('Check copies at home')"
+    }
+  },
+  {
+    "id": "sharing-settings-entry",
+    "rank": 16,
+    "task": "Find the page that explains which records others can see and lets this profile choose how to share them.",
+    "route": "/#/library",
+    "ready": "#avatar-button",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#avatar-button"
+      }
+    ],
+    "target": "Who sees what",
+    "effect": {
+      "selector": "#main h1",
+      "text": "Who sees what",
+      "route": "#/visibility"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "Decks with the signed-in account menu open.",
+    "proof": {
+      "selector": "#menu-visibility"
+    }
+  },
+  {
+    "id": "changes-and-undo-entry",
+    "rank": 16,
+    "task": "Open the place to find earlier collection changes and review a reversal.",
+    "route": "/#/library",
+    "ready": "#main h1",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#main-nav button.nav-more:visible, #tabbar button.tab-more:visible"
+      }
+    ],
+    "target": "Changes & undo",
+    "effect": {
+      "selector": "#main h1",
+      "text": "Changes & undo",
+      "route": "#/activity"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "Decks with the shell's More destinations menu or sheet open.",
+    "proof": {
+      "selector": "#nav-more-menu a[href='#/activity'], #more-list a[href='#/activity']"
+    }
+  },
+  {
+    "id": "activity-kind-filters",
+    "rank": 16,
+    "task": "Reveal the filters that narrow Activity to a particular kind of change.",
+    "route": "/#/activity",
+    "ready": "#main details.activity-filters > summary",
+    "target": "Filter changes",
+    "effect": "#main details.activity-filters[open] nav[aria-label='Kind of change']",
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "Changes & undo with its filters collapsed.",
+    "proof": {
+      "selector": "#main details.activity-filters > summary"
+    }
+  },
+  {
+    "id": "advanced-simulation-disclosure",
+    "rank": 17,
+    "task": "Reveal the tests for four-player Commander and a second simulator.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#deck-tab-analysis",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#deck-tab-analysis"
+      },
+      {
+        "op": "click",
+        "selector": "details.deck-tests > summary"
+      }
+    ],
+    "target": "Four-player and XMage tests",
+    "effect": "#sec-advanced[open] #sec-pod #h-pod",
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "A saved Commander deck with Analysis and Deck tests open.",
+    "proof": {
+      "selector": "#sec-advanced > summary"
+    }
+  },
+  {
+    "id": "four-player-pod-chooser",
+    "rank": 17,
+    "task": "Identify the control for choosing a four-player Commander pod.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#deck-tab-analysis",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#deck-tab-analysis"
+      },
+      {
+        "op": "click",
+        "selector": "details.deck-tests > summary"
+      },
+      {
+        "op": "click",
+        "selector": "#sec-advanced > summary"
+      }
+    ],
+    "target": "Choose a pod",
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "The four-player and XMage disclosure is already open for a saved Commander deck.",
+    "proof": {
+      "selector": "#sec-pod button",
+      "text": "Choose a pod"
+    }
+  },
+  {
+    "id": "second-simulator-checks",
+    "rank": 17,
+    "task": "Open the controls for comparing the two simulators on the same saved opponents.",
+    "route": "/#/deck?id=commander%2Fwoodland-council",
+    "ready": "#deck-tab-analysis",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#deck-tab-analysis"
+      },
+      {
+        "op": "click",
+        "selector": "details.deck-tests > summary"
+      },
+      {
+        "op": "click",
+        "selector": "#sec-advanced > summary"
+      }
+    ],
+    "target": "Open simulator checks",
+    "effect": "#sec-crosscheck .cc-content:not([hidden])",
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "The four-player and XMage disclosure is already open for a saved Commander deck.",
+    "proof": {
+      "selector": "#sec-crosscheck button:text-is('Open simulator checks')"
+    }
+  },
+  {
+    "id": "deck-export-entry",
+    "rank": 18,
+    "task": "Open the tools for copying, downloading or printing this saved deck's list.",
+    "route": "/#/deck?id=casual%2Fsafari-fixture",
+    "ready": "#main .deck-page-head",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#main [aria-label='More for this deck']"
+      }
+    ],
+    "target": "Export & print",
+    "effect": {
+      "selector": "dialog[open] .sheet-head h2",
+      "text": "Export & print"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "A saved deck with its More menu open.",
+    "proof": {
+      "selector": "#main .deck-head-actions [role=menuitem]:text-is('Export & print')"
+    }
+  },
+  {
+    "id": "additional-deck-export-formats",
+    "rank": 18,
+    "task": "Reveal the options for preserving categories in a copied list and taking a play sheet offline.",
+    "route": "/#/deck?id=casual%2Fsafari-fixture",
+    "ready": "#main .deck-page-head",
+    "setup": [
+      {
+        "op": "click",
+        "selector": "#main [aria-label='More for this deck']"
+      },
+      {
+        "op": "click",
+        "selector": "[role='menuitem']:text-is('Export & print')"
+      }
+    ],
+    "target": "Printing and other formats",
+    "effect": {
+      "selector": "dialog[open] details[open] .actions",
+      "text": "Download play sheet"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "The Export & print sheet is open with its additional formats collapsed.",
+    "proof": {
+      "selector": "dialog[open] .sheet-body details > summary"
+    }
+  },
+  {
+    "id": "help-game-history-export",
+    "rank": 18,
+    "task": "Find the option in Help that exports the game records you can read.",
+    "route": "/#/help",
+    "ready": "#main #help-game-history",
+    "target": "Download game history (JSON)",
+    "proof": {
+      "selector": "section[aria-labelledby='help-game-history'] button",
+      "text": "Download game history (JSON)"
+    },
+    "fixture": "standard",
+    "widths": [
+      393,
+      1280
+    ],
+    "start": "Help at the top of the page with both drafts and game records present."
+  }
+]

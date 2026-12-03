@@ -913,6 +913,10 @@ At 125% text, 12 fresh fixtures repeated the revised preview with raised Undo ac
 
 Open `artifacts/default-preview-release/brief/index.html` for the default-text decision. Offline replay rebuilt all 26 public files byte for byte. In a relocated copy, Chrome 158.0.8127.37 and Playwright 1.65.0 opened all 66 distinct cited steps at widths of 390 and 1280 CSS px with zero off-bundle requests. All 818 exported views, actions and receipts matched their source traces. The receipts are `verification.json`, `rebuild.json` and `relocated.json` under `artifacts/default-preview-qa`. The checkout passed 545 unit tests, 86 contract checks and all six synthetic demo episodes.
 
+## DeckLab's ranked UI workflows
+
+The December 3 review used 57 decision paths from all 18 ranked workflows at DeckLab commit `da755bb38f82f5a5c64bc62a51fd58971abf0994`. All 654 final Percept episodes qualified and disposed cleanly across the 393 and 1280 CSS-pixel viewports, full structured, reference and narrow conditions, and 100% and 125% root text. Policy outcomes were 375 verified passes, 278 misses and one actionable sighting without a verified effect. The 38 browser suites supplied 859 passing case reports and retained the intermittent purchase queue focus failure in the retry index. The 104 component checks passed. All saved review, diagnostic and qualification evidence is screenshot-free. [Findings, scope and reproduction](DECKLAB_UI_REVIEW.md)
+
 ## Deferred human validation pilot
 
 This outline preserves the original idea in case an opportunity arises. Participant sessions are optional. The [current roadmap](ROADMAP.md) can be completed entirely with local fixtures, policies and trace review.

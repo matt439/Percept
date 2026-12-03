@@ -27,6 +27,8 @@ def union(boxes):
 class BrowserAdapter:
     """Adapt an application's private capture and ordinary input operations for Episode."""
 
+    word_font_sizes = False
+
     def __init__(self, exchange_func=exchange):
         self.request = exchange_func
         self.revision = 0
@@ -65,7 +67,8 @@ class BrowserAdapter:
                    word_sources=tuple(source for _, _, _, source, _ in words),
                    word_contrasts=tuple(contrast for _, _, _, _, contrast in words),
                    segment_starts=frozenset(starts),
-                   focus_points=tuple((p["x"], p["y"]) for p in control.get("focus_points", ())))
+                   focus_points=tuple((p["x"], p["y"]) for p in control.get("focus_points", ())),
+                   word_font_sizes=(tuple(font for _, _, font, _, _ in words) if self.word_font_sizes else ()))
             for i, (control, box, words, starts) in enumerate(controls)
         ]
         return self.revision, tuple(visual_controls + regions)

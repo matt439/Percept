@@ -79,6 +79,7 @@ class Region:
     focus_points: tuple = ()    # trusted CSS-pixel samples of a visible button outline
     segment_starts: frozenset = frozenset()  # word offsets of separate measured runs inside this control
     word_contrasts: tuple = ()  # per-word ratios for compound browser controls with several painted labels
+    word_font_sizes: tuple = ()  # per-word CSS pixel sizes for compound controls
 
     def continues_chunk(self, index):
         """Keep measured gaps and line breaks when capture rows share a control."""
@@ -225,9 +226,21 @@ class Episode:
                 break
             in_field = [i for i, (_, b) in enumerate(region.words) if fovea.fits(b) and visible(b)]
             contrasts = region.word_contrasts or (region.contrast,) * len(region.words)
-            font_ok = region.font_css_px >= reading["min_font_size_css_px"]
-            eligible = in_field if self.full_view else [i for i in in_field if font_ok and readable_contrast(contrasts[i])]
-            legible = bool(eligible) if in_field else (self.full_view or (font_ok and readable_contrast(region.contrast)))
+            fonts = region.word_font_sizes or (region.font_css_px,) * len(region.words)
+            minimum_font = reading["min_font_size_css_px"]
+            eligible = in_field if self.full_view else [i for i in in_field
+                        if fonts[i] >= minimum_font and readable_contrast(contrasts[i])]
+            # The control can offer a look cue while its readable title is outside
+            # the fovea. A subordinate glyph cannot make differently sized text illegible.
+            if in_field:
+                legible = bool(eligible)
+            elif self.full_view:
+                legible = True
+            elif region.word_font_sizes:
+                legible = any(font >= minimum_font and readable_contrast(contrast)
+                              for font, contrast in zip(fonts, contrasts))
+            else:
+                legible = region.font_css_px >= minimum_font and readable_contrast(region.contrast)
             old = self._text.get(region.key, set())
             if acquire:
                 unread = [i for i in eligible if i not in old]

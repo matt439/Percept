@@ -10,6 +10,10 @@ class ChangingControl(BrowserAdapter):
         return False
 
 
+class MeasuredWordControl(ChangingControl):
+    word_font_sizes = True
+
+
 def scene(label):
     return dict(width=400, height=640, text=[dict(font_css_px=16, words=[
         dict(text=label, box=dict(x=185, y=310, width=30, height=14))])],
@@ -17,6 +21,27 @@ def scene(label):
 
 
 class BrowserAdapterTest(unittest.TestCase):
+    def test_compound_control_applies_font_threshold_to_each_measured_word(self):
+        captured = scene("Title")
+        captured["text"][0]["font_css_px"] = 14
+        captured["text"].append(dict(font_css_px=10, words=[
+            dict(text="Subtitle", box=dict(x=185, y=328, width=36, height=10))]))
+        for adapter, full, expected in (
+            (ChangingControl, False, None),
+            (MeasuredWordControl, False, ["Title"]),
+            (MeasuredWordControl, True, ["Title", "Subtitle"]),
+        ):
+            with self.subTest(adapter=adapter, full=full):
+                episode = Episode(adapter(lambda _: captured), load_persona(BASELINE), full_view=full)
+                if not full:
+                    self.assertIsNone(episode.view["observed_regions"][0]["observed_text_chunks"])
+                    episode.apply(dict(schema_version="0.1", kind="action", action_id="action-00000001",
+                                       view_id=episode.view["view_id"], type="look",
+                                       point_css_px=dict(x=200, y=320), dwell_ms=150))
+                button = episode.view["observed_regions"][0]
+                self.assertEqual(button["observed_text_chunks"], expected)
+                self.assertEqual(button["pointer_permission"], "click_and_hover")
+
     def test_browser_detects_scene_change_after_input_validation(self):
         for gesture in ("pointer", "scroll"):
             with self.subTest(gesture=gesture):
