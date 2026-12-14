@@ -487,7 +487,8 @@ async function previewRendering(page, name, applyText) {
       .find(node => node.textContent.startsWith('Picks fill missing roles'));
     const label = (node, phrase = node.textContent) => {
       const text = node.firstChild;
-      const start = text?.textContent.indexOf(phrase) ?? -1;
+      // An unbreakable count uses two NBSPs. Their UTF-16 offsets match the ordinary spaces.
+      const start = text?.textContent.replaceAll('\u00a0', ' ').indexOf(phrase.replaceAll('\u00a0', ' ')) ?? -1;
       if (text?.nodeType !== Node.TEXT_NODE || start < 0) throw new Error(`Missing rendering label: ${phrase}`);
       const range = document.createRange();
       range.setStart(text, start);
@@ -1186,6 +1187,11 @@ async function qualify(review) {
     await prepareRendering(page, rendering);
     const build = page.getByRole('button', {name:'Build from my cards', exact:true});
     await build.waitFor();
+    if (countPlacement) {
+      // Loading the kept-draft record redraws Quick Edit's save menu. Settle the
+      // empty fixture's record before either the policy or an Undo probe starts.
+      await page.waitForFunction(() => editor.kept && !editor.kept.loading && !editor.kept.draft);
+    }
     return {page, build, capture, applyAndRestore, discovery, readApplyLabel:() => readApplyLabel()};
   };
   try {

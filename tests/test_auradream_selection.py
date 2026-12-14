@@ -2,7 +2,7 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
-from percept.auradream_caption_evidence import caption_evidence
+from percept.auradream_caption_evidence import caption_evidence, caption_row_placement_evidence
 from percept.auradream_selection_evidence import _check_fixture_controls, selection_evidence
 
 
@@ -79,6 +79,60 @@ class GallerySelectionEvidenceTest(unittest.TestCase):
         with patch.dict(self.summary["input_witnesses"]["requested_opened"], x=290):
             with self.assertRaisesRegex(ValueError, "misses its measured thumbnail"):
                 caption_evidence(self.trace, self.evaluation, self.summary)
+
+    def test_row_placement_reports_the_paid_read_and_actual_opened_thumbnail(self):
+        probe = self.summary["selection_probe"]
+        word = probe["policy_bin_captions"][0]["word"]
+        self.summary["treatment"] = dict(before=word, after=word)
+        point = dict(x=110, y=32)
+        self.steps.insert(1, dict(
+            view=dict(view_id="look-view", observed_regions=[], budgets=dict(looks_remaining=40)),
+            action=dict(type="look", action_id="look", view_id="look-view", point_css_px=point),
+            receipt=dict(status="applied", action_id="look", view_id="look-view", new_view_id="view-2")))
+        self.steps[2]["view"].update(fixation_css_px=point, budgets=dict(looks_remaining=39))
+        self.trace.update(full_view=False, metrics=dict(looks_before_target_read=1,
+                          target_read_evidence=[dict(view_id="view-2", ref="ref-2")]))
+        event = dict(self.summary["input_witnesses"]["requested_opened"], id=5, opened_id=5,
+                     route="thumbnail", trusted=True)
+        probe["policy_selections"] = [event]
+        result = caption_row_placement_evidence(self.trace, self.evaluation, self.summary)
+        self.assertEqual((1, 3, 1, 4, 4), tuple(result[k] for k in
+                         ("bin_entry_step", "first_read_step", "first_read_looks", "restore_step", "terminal_step")))
+        self.assertEqual(dict(image="Lighthouse", route="thumbnail", step=3), result["first_selection"])
+        self.assertEqual(dict(gallery=["Lighthouse"], bin=["Harbour"]), result["final_images"])
+
+        for key, value in (("trusted", False), ("opened_id", 7), ("route", "caption")):
+            with self.subTest(key=key), patch.dict(event, {key: value}), self.assertRaises(ValueError):
+                caption_row_placement_evidence(self.trace, self.evaluation, self.summary)
+        for changed in (dict(budgets=dict(looks_remaining=40)), dict(fixation_css_px=dict(x=0, y=0))):
+            with patch.dict(self.steps[2]["view"], changed), self.assertRaisesRegex(ValueError, "must pay"):
+                caption_row_placement_evidence(self.trace, self.evaluation, self.summary)
+
+    def test_missed_target_can_report_a_wrong_first_thumbnail_or_no_image_click(self):
+        probe = self.summary["selection_probe"]
+        word = probe["policy_bin_captions"][0]["word"]
+        self.summary["treatment"] = dict(before=word, after=word)
+        self.trace.update(full_view=False, metrics=dict(looks_before_target_read=None))
+        self.steps[:] = self.steps[:2]
+        self.evaluation.update(requested_opened=False, requested_restored=False)
+        self.summary["input_witnesses"] = {"bin_opened": self.summary["input_witnesses"]["bin_opened"]}
+        probe.update(policy_restores=[], final_inventory=dict(active=[], bin=[self.other, self.requested]))
+        click = self.steps[1]
+        click["view"]["observed_regions"][0].update(observed_text_chunks=["Harbour"],
+                                                    bounds_css_px=probe["policy_bin_captions"][1]["image"])
+        point = dict(x=290, y=40)
+        click["action"]["point_css_px"] = point
+        probe["policy_selections"] = [dict(point, pointer_index=2, id=7, opened_id=7, route="thumbnail", trusted=True)]
+        def measured():
+            return caption_row_placement_evidence(self.trace, self.evaluation, self.summary)
+        self.assertEqual(dict(image="Harbour", route="thumbnail", step=2), measured()["first_selection"])
+        self.assertEqual(dict(gallery=[], bin=["Harbour", "Lighthouse"]), measured()["final_images"])
+        probe["policy_selections"] = []
+        with self.assertRaisesRegex(ValueError, "earlier image click"):
+            measured()
+        self.steps.pop()
+        self.assertIsNone(measured()["first_selection"])
+        self.assertIsNone(measured()["restore_step"])
 
     def test_another_visible_label_or_card_cannot_supply_the_clicked_identity(self):
         clicked = self.steps[1]["view"]["observed_regions"][0]

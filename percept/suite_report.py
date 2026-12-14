@@ -8,7 +8,11 @@ from pathlib import Path
 import re
 
 from .benchmark_report import _render_step
-from .auradream_caption_report import ORDERS as CAPTION_ORDERS, caption_decision
+from .auradream_caption_report import (
+    ACTION_ORDERS, ORDERS as CAPTION_ORDERS, ROW_PLACEMENT_ORDERS,
+    caption_action_decision, caption_decision, caption_row_placement_decision,
+)
+from .auradream_caption_search_evidence import SEARCH_ORDERS, caption_search_decision
 from .auradream_viewport_report import rendering_measurements, viewport_decisions
 from .csv_template_evidence import csv_template_advice, render_template_geometry
 from .replay import _public_steps, _valid_steps
@@ -407,7 +411,8 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
         raise ValueError("The suite verdict disagrees with a required comparison or control")
     external = getattr(adapter, "registration", None)
     scenarios = [adapter.scenarios.get(pair["scenario"]) for pair in matrix["pairs"]]
-    has_captions = getattr(adapter, "id", None) == "auradream" and any(p["task"] in CAPTION_ORDERS for p in matrix["pairs"])
+    has_captions = getattr(adapter, "id", None) == "auradream" and any(
+        p["task"] in CAPTION_ORDERS or p["task"] in ACTION_ORDERS for p in matrix["pairs"])
     if external or has_captions or any(getattr(scenario, "viewport_width", None) is not None or
                        getattr(scenario, "route_priority", None) or getattr(scenario, "control_for", None)
                        for scenario in scenarios):
@@ -416,6 +421,9 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
     groups = defaultdict(list)
     viewport_groups = defaultdict(list)
     captions = []
+    row_placements = []
+    caption_actions = []
+    caption_searches = []
     sections, timelines, controls = [], [], []
     for number, pair in enumerate(matrix["pairs"], start=1):
         _check_authored_metadata(pair, adapter)
@@ -433,12 +441,24 @@ def write_report(matrix_path: Path, output_dir: Path, *, on_episode=None, adapte
             viewport_groups[pair["profile"], pair["scan_strategy"]].append((width, number, pair))
         elif has_captions and pair["scenario"] in CAPTION_ORDERS:
             captions.append((number, pair))
+        elif has_captions and pair["scenario"] in ROW_PLACEMENT_ORDERS:
+            row_placements.append((number, pair))
+        elif has_captions and pair["scenario"] in ACTION_ORDERS:
+            caption_actions.append((number, pair))
+        elif has_captions and pair["scenario"] in SEARCH_ORDERS:
+            caption_searches.append((number, pair))
         else:
             groups[pair["scenario"], pair["rendering"], pair.get("recovery_condition")].append((number, pair))
     decisions = ''.join(_decisions(pairs, adapter.scenarios[key[0]]) for key, pairs in groups.items())
     decisions += ''.join(viewport_decisions(pairs) for pairs in viewport_groups.values())
     if captions:
         decisions += caption_decision(captions)
+    if row_placements:
+        decisions += caption_row_placement_decision(row_placements)
+    if caption_actions:
+        decisions += caption_action_decision(caption_actions)
+    if caption_searches:
+        decisions += caption_search_decision(caption_searches)
     if controls:
         decisions += f'<article><h3>Authoring controls</h3><ul>{"".join(controls)}</ul></article>'
     qualified = "passed" if matrix["qualified_suite"] else "incomplete"

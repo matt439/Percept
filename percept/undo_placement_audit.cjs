@@ -60,12 +60,22 @@ function sourceTraces(study, replays) {
   const undoArms = Object.fromEntries(layouts.map(k => [k, k]));
   const conditions = fs.readdirSync(study, {withFileTypes: true})
     .filter(entry => entry.isDirectory() && /^w\d+/.test(entry.name)).map(entry => entry.name).sort();
-  const defaultPreviews = conditions.some(block => fs.existsSync(path.join(study, block, 'revised')));
-  if (defaultPreviews || conditions.some(block => fs.existsSync(path.join(study, block, 'native-plus-raised')))) {
-    const rendering = defaultPreviews ? 'default' : 'enlarged';
-    const arms = defaultPreviews ? {ordinary: 'ordinary', revised: 'revised'} : undoArms;
-    const fixedUndo = defaultPreviews ? 'native-plus-raised' : null;
-    assert.deepEqual(conditions, ['w375-' + rendering, 'w393-' + rendering], 'Unexpected study widths or renderings');
+  const hasArm = arm => conditions.some(block => fs.existsSync(path.join(study, block, arm)));
+  let arms, renderings, fixedUndo = 'native-plus-raised';
+  if (hasArm('together')) {
+    arms = {current: 'current', together: 'together'};
+    renderings = ['default', 'enlarged'];
+  } else if (hasArm('revised')) {
+    arms = {ordinary: 'ordinary', revised: 'revised'};
+    renderings = ['default'];
+  } else if (hasArm('native-plus-raised')) {
+    arms = undoArms;
+    renderings = ['enlarged'];
+    fixedUndo = null;
+  }
+  if (arms) {
+    const required = [375, 393].flatMap(width => renderings.map(rendering => 'w' + width + '-' + rendering));
+    assert.deepEqual(conditions, required, 'Unexpected study widths or renderings');
     const sources = new Map();
     for (const block of conditions) {
       const files = replays.filter(file => file.startsWith(block + '-'));

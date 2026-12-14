@@ -1,4 +1,6 @@
 """Verify count placement and Apply wording against independent captures of the preview."""
+from itertools import groupby
+
 from .apply_label_evidence import ARMS as LABELS, _recipient_matches, _without_label
 from .core import Box
 from .draft_wrap import read, status_words
@@ -31,13 +33,28 @@ def _measure(capture, sample, width, font_size, apply_text):
     return buttons, status_words(capture, sample)
 
 
+def _count_visibility(sample, words, label):
+    """Corroborate the phrase range and ancestor clipping against the captured word boxes."""
+    clip = measured_box(sample.get("count_clip_bounds"))
+    lines = [" ".join(word["text"] for word in group) for _, group in groupby(words, key=lambda w: w["y"])]
+    x, y = min(w["x"] for w in words), min(w["y"] for w in words)
+    bounds = dict(x=x, y=y, width=max(w["x"] + w["width"] for w in words) - x,
+                  height=max(w["y"] + w["height"] for w in words) - y)
+    if (not clip or not measured_box(sample["status"]).fits(clip) or not clip.fits(measured_box(bounds))
+            or label["clipped"] is not False or label["bounds"] != bounds or label["lines"] != len(lines)
+            or label["font_css_px"] != sample["font_css_px"]):
+        raise ValueError("The full count must match the rendered lines and fit within the measured clipping bounds")
+    return dict(count_lines=lines, count_clip_bounds=sample["count_clip_bounds"], count_clipped=label["clipped"])
+
+
 def _geometry(original, preview, summary, row, arm, width=375, *, rendering="enlarged", label_arm="short"):
     measurements = summary["count_placement"]
     proof = measurements["preview"]
     routes = {"native"} if row.get("layout", "native") == "native" else {"native", "secondary"}
     probes = summary["treatment"]["route_probes"]
     phases = {f"route-proof-{route}-preview" for route in routes}
-    if (arm not in ("current", "beside-actions") or proof["arm"] != arm or proof["qualified"] is not True
+    together = arm == "beside-actions-together"
+    if (arm not in ("current", "beside-actions", "beside-actions-together") or proof["arm"] != arm or proof["qualified"] is not True
             or proof["other_dom_unchanged"] is not True or probes.keys() != routes
             or set(measurements) != {"preview", *phases} or any(measurements[phase] != proof for phase in phases)):
         raise ValueError("Expected the declared count placement in the policy preview and every independent Undo probe")
@@ -47,12 +64,14 @@ def _geometry(original, preview, summary, row, arm, width=375, *, rendering="enl
     old_buttons, old_count = _measure(original, before, width, font_size, apply_text)
     buttons, count = _measure(preview, after, width, font_size, apply_text)
     offset = after["status"]["y"] - before["status"]["y"]
-    if (before["immediately_before_apply"] is not False
-            or after["immediately_before_apply"] is not (arm == "beside-actions")
-            or before["font"] != after["font"]
-            or dict(before["status"], y=after["status"]["y"]) != after["status"]
-            or [dict(w, y=w["y"] + offset) for w in before["words"]] != after["words"]):
+    if (before["immediately_before_apply"] is not False or after["immediately_before_apply"] is not (arm != "current")
+            or before["font"] != after["font"] or [w["text"] for w in before["words"]] != [w["text"] for w in after["words"]]):
+        raise ValueError("The status must retain its wording, source order and font at the declared placement")
+    if not together and (dict(before["status"], y=after["status"]["y"]) != after["status"]
+                         or [dict(w, y=w["y"] + offset) for w in before["words"]] != after["words"]):
         raise ValueError("The status must retain its words, line breaks and dimensions at the requested height")
+    if together and len({w["y"] for w in count}) != 1:
+        raise ValueError("The candidate footer must render the three count words on one line")
 
     apply = measured_box(buttons[apply_text])
     if old_buttons[apply_text] != buttons[apply_text]:
@@ -86,8 +105,14 @@ def _geometry(original, preview, summary, row, arm, width=375, *, rendering="enl
         if (any(label_proof[k] != v for k, v in common.items())
                 or not _recipient_matches(label_proof["activation"], apply_text, centre, 1)):
             raise ValueError("Each Undo probe must activate the same Apply label")
-    return dict(buttons=buttons, count_words=count, native_undo=row["boxes"]["native"],
-                original_preview_sha256=_digest(original))
+    result = dict(buttons=buttons, count_words=count, native_undo=row["boxes"]["native"],
+                  original_preview_sha256=_digest(original))
+    # Earlier placements did not capture the ancestor clipping intersection.
+    if together or "count_clip_bounds" in after:
+        result.update(_count_visibility(after, count, summary["rendering"]["actual"]["labels"]["slots"]))
+        footer = proof["footer_before_grouping"] if together else after
+        result["footer_before_grouping_sha256"] = _digest(footer)
+    return result
 
 
 def _verify_label_change(untreated, labelled, bounds, label_arm):

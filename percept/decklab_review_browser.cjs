@@ -199,6 +199,8 @@ async function trustedControl(review, scenario, width, height, textScale) {
     review.observe(page, info.page_errors, info.http_errors);
     if (scenario.adapter) info.adapter = await installScenarioAdapter(review, page, context, scenario);
     await setupPage(page, review, scenario, width, theme, textScale);
+    const library = scenario.library_preview && require('./library_preview.cjs');
+    if (library) info.library_start = await library.start(page, scenario.library_preview);
     info.state = 'target_missing';
     const choices = await controlTargets(page, scenario, mode);
     info.matches = choices.length;
@@ -225,6 +227,14 @@ async function trustedControl(review, scenario, width, height, textScale) {
     info.state = 'click_failed';
     await locator.click();
     info.after = await conditionEvidence(page, scenario.effect, EFFECT_TIMEOUT);
+    if (library) {
+      info.library_event = await library.clickEvent(page, 1);
+      info.library_after = await library.selection(page);
+      const id = info.library_start.target_id;
+      assert(info.library_event.preview_id === id && library.selected(info.library_after, id)
+        && info.library_after.pane_title === info.library_start.target_title,
+        'The scripted control must activate the requested deck and select its detail pane');
+    }
     await checkAdapterRendered(page, info.adapter, info.after?.met);
     info.state = info.after?.met && (!info.adapter || info.adapter.history_row_rendered) ? 'confirmed' : 'effect_missing';
   } catch (error) {
@@ -276,7 +286,7 @@ async function disclosureChanged(page, target) {
   }, target);
 }
 
-async function reviewEpisode(review, page, publicTask, hitProof) {
+async function reviewEpisode(review, page, publicTask, hitProof, library = null, libraryStart = null) {
   const env = { ...process.env, PYTHONUTF8: '1' };
   for (const key of ['PERCEPT_REVIEW_PLAN', 'PERCEPT_REVIEW_ROOT', 'PERCEPT_REVIEW_PYTHON', 'PYTHONPATH', 'PYTHONHOME']) {
     delete env[key];
@@ -295,6 +305,7 @@ async function reviewEpisode(review, page, publicTask, hitProof) {
   let result;
   let requests = 0;
   const clicks = [];
+  const scrolls = [];
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', data => { stderr = (stderr + data).slice(-1800); });
   child.stdin.on('error', () => {});
@@ -343,8 +354,17 @@ async function reviewEpisode(review, page, publicTask, hitProof) {
           // The clicked disclosure can open below the viewport. Recognize its
           // actual state change without acquiring any new projected text.
           const changed = visibleChanged || toggled || routeChanged;
-          clicks.push({ x, y, label: target.label, href: target.href, expected_target: expectedHit,
-            viewport_capture_changed: visibleChanged, disclosure_changed: toggled, route_changed: routeChanged });
+          const click = { x, y, label: target.label, href: target.href, expected_target: expectedHit,
+            viewport_capture_changed: visibleChanged, disclosure_changed: toggled, route_changed: routeChanged };
+          if (library) {
+            click.library_event = await library.clickEvent(page, clicks.length + 1);
+            const event = click.library_event;
+            assert(event.control_identity === target.identity && Math.abs(event.client_x - x) < 1
+              && Math.abs(event.client_y - y) < 1, 'The native click did not land on the admitted control');
+            assert.equal(event.preview_id === libraryStart.target_id, expectedHit);
+            click.library_after = await library.selection(page);
+          }
+          clicks.push(click);
           current = scene;
           reply({ accepted: true, changed, scene });
         } else if (operation === 'scroll') {
@@ -352,13 +372,14 @@ async function reviewEpisode(review, page, publicTask, hitProof) {
             'Invalid wheel distance');
           const moved = await wheel(page, { x, y, dx, dy });
           current = await snapshot(page, CAPTURE_OPTIONS);
+          if (library) scrolls.push({ x, y, dx, dy, moved, rows: await library.measureRows(page) });
           reply({ accepted: true, moved, scene: current });
         } else throw Error(`Unsupported review browser operation ${operation}`);
       }
     }
     assert.equal(await exited, 0, `Review episode broker failed\n${stderr}`);
     assert(result && Array.isArray(result.trace), 'Review episode did not return a projected trace');
-    return { result, clicks };
+    return { result, clicks, scrolls };
   } finally {
     clearTimeout(timer);
     lines.close();
@@ -389,8 +410,21 @@ async function assess(review, scenario, condition, width, height, textScale) {
     const mode = scenario.mode || (scenario.effect ? 'click' : 'read');
     const before = await conditionEvidence(page, scenario.effect || scenario.proof);
     trial.state = 'episode_failed';
-    const { result, clicks } = await reviewEpisode(review, page, { condition, task: scenario.task,
-      target: target.length === 1 ? target[0] : target, mode }, mode === 'click' && checkSpec(scenario.proof));
+    const spec = scenario.library_preview;
+    const library = spec && require('./library_preview.cjs');
+    const publicTask = { condition, task: scenario.task, target: target.length === 1 ? target[0] : target, mode };
+    if (library) {
+      trial.library_start = await library.start(page, spec);
+      trial.library_layout = spec.layout;
+      trial.library_policy = spec.policy;
+      Object.assign(publicTask, { library_title: spec.title, policy: spec.policy });
+    }
+    const { result, clicks, scrolls } = await reviewEpisode(review, page, publicTask,
+      mode === 'click' && checkSpec(scenario.proof), library, trial.library_start);
+    if (library) {
+      trial.library_final = await library.selection(page);
+      trial.library_scrolls = scrolls;
+    }
     const flag = `${scenario.id}-${condition}-${width}-${textScale}`;
     const trace = `traces/${flag}.json`;
     fs.writeFileSync(path.join(review.out, trace), JSON.stringify(review.safe(result), null, 2) + '\n', { flag: 'wx' });
@@ -408,6 +442,12 @@ async function assess(review, scenario, condition, width, height, textScale) {
       passed: mode === 'click' ? Boolean(matchingHit && before && !before.met && after?.met
         && (!trial.adapter || trial.adapter.history_row_rendered))
         : Boolean(observation && before?.met && after?.met) };
+    if (library) {
+      const first = clicks[0], id = trial.library_start.target_id;
+      trial.proof.passed = Boolean(before && !before.met && after?.met && first?.library_event.preview_id === id
+        && library.selected(first.library_after, id) && first.library_after.pane_title === spec.title
+        && library.selected(trial.library_final, id) && trial.library_final.pane_title === spec.title);
+    }
     trial.policy_outcome = { ...result.policy, metrics: result.metrics,
       stopped: result.trace.at(-1)?.action?.type === 'stop' };
     trial.state = 'qualified';

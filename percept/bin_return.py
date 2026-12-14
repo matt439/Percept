@@ -29,16 +29,21 @@ def plan():
 
 
 def trial_name(case):
+    if "placement" in case:
+        name = f"{case['order']}-{case['placement']}"
+        if case.get("comparison") == "wheel-targets":
+            name += f"-{case['strategy']}"
+        return name + ("-repeat" if case["repeat"] else "")
     profile = case.get("strategy", case["profile"])
     return "-".join((case["order"], profile, case["layout"])) + ("-repeat" if case["repeat"] else "")
 
 
-def frozen_inputs():
+def frozen_inputs(extra_scripts=()):
     scripts = ("bin_return.py", "bin_return_seed.py", "bin_return_worker.cjs", "bin_return_policy.py",
                "auradream.py", "auradream_server.py", "auradream_worker.cjs", "auradream_capture.cjs",
                "browser_adapter.py", "browser_policy.py", "core.py", "demo.py", "replay.py",
                "step_evidence.py", "benchmark_report.py", "benchmark_viewer.html")
-    paths = [ROOT / "percept" / name for name in scripts]
+    paths = [ROOT / "percept" / name for name in (*scripts, *extra_scripts)]
     paths += [ROOT / "percept" / name for name in
               ("auradream_policy.py", "auradream_viewport.cjs", "recovery_interruption.cjs")]
     paths += sorted((ROOT / "contracts").glob("*.schema.json"))
@@ -66,7 +71,7 @@ def _first_read(steps, after, label):
     return None
 
 
-def _input_step(steps, witness, label):
+def _input_step(steps, witness, label, *, image_target=None):
     """Resolve the DOM recipient's trusted click to its own current projected control."""
     pointers = [(number, step) for number, step in enumerate(steps, 1)
                 if step["action"] and step["action"]["type"] == "pointer"
@@ -82,6 +87,8 @@ def _input_step(steps, witness, label):
     target = next(r for r in step["view"]["observed_regions"] if r["ref"] == action["perceived_ref"])
     chunks = target["observed_text_chunks"] or ()
     read = any(label in chunk.split() for chunk in chunks)
+    if image_target is not None and witness["recipient"]["role"] == "image":
+        read = image_target(step["view"], label) == target
     if not read and label == "✕":
         from .bin_return_policy import close_from_glyph
         read = close_from_glyph(step["view"]) == target
@@ -118,23 +125,35 @@ def _episode(args, case):
                                   rendering="default", scan_strategy=case.get("strategy", "coverage"), conformance=False,
                                   policy=case["profile"], layout=case["layout"], max_looks=None,
                                   broken_fixture=False, output=output)
-    code = auradream.run_fixture(run_args, bin_order=case["order"])
-    run = json.loads((output / "run.json").read_bytes())
+    code = auradream.run_fixture(run_args, bin_order=case["order"], bin_caption_placement=case.get("placement"),
+                                 record_wheel_targets=case.get("comparison") == "wheel-targets")
     if code:
         raise ValueError(f"Fixture failed in {output}. Inspect its run.json and summary.json")
+    return read_episode(output, case)
+
+
+def read_episode(output, case):
+    run = json.loads((output / "run.json").read_bytes())
     if not (run["completed"] and run["cleanup"]["complete"] and run["source_changed_during_run"] is False
             and run["source"]["pinned_archive_commit"] == auradream.PIN):
         raise ValueError(f"Unqualified source or cleanup in {output}")
     directory = output / auradream.SUITE
     summary = json.loads((directory / "summary.json").read_bytes())
     trace = json.loads((directory / "policy-trace.json").read_bytes())
+    if "placement" in case and (
+        not all((run["cleanup"]["server_stopped"], run["cleanup"]["browsers_closed"],
+                 run["cleanup"]["fixture_temporary_data_removed"], summary["completed"]))
+        or run["interrupted"] or trace["profile"] != BASELINE or trace["full_view"] is not False or trace["seed"] != 0
+        or summary["task"] != "bin-return" or summary["policy"]["metrics"] != trace["metrics"]
+    ):
+        raise ValueError(f"Unexpected bin caption fixture, policy settings or cleanup in {output}")
     steps = _public_steps(trace)
     if not _valid_steps(steps) or trace["evaluation"] != summary["policy"]["evaluation"]:
         raise ValueError(f"Inconsistent evaluation or projected steps in {output}")
     return case, run, summary, steps
 
 
-def _measure(case, summary, steps):
+def _measure(case, summary, steps, *, image_target=None, read_step=_first_read):
     original, final = summary["original"], summary["final_inventory"]
     geometry, treatment = summary["geometry"], summary["treatment"]
     expected_seeds = list(ORDERS[case["order"]])
@@ -163,9 +182,10 @@ def _measure(case, summary, steps):
                 raise ValueError("Lightbox identity or native Restore bounds differ from the ordinary input")
         if label is None:
             raise ValueError("Unexpected input for the frozen label-search policy")
-        clicks.append(dict(role=role, identity=identity, label=label, step=_input_step(steps, event, label)))
+        clicks.append(dict(role=role, identity=identity, label=label,
+                           step=_input_step(steps, event, label, image_target=image_target)))
     close = next((c["step"] for c in clicks if c["role"] == "close"), None)
-    first = _first_read(steps, close, "Lighthouse") if close else None
+    first = read_step(steps, close, "Lighthouse") if close else None
     looks = sum(_accepted(s, "look") for s in steps[close:first-1]) if first else None
     if first and case["profile"] == "reference" and not looks:
         raise ValueError("The constrained reader acquired Lighthouse after Close without paying for a look")

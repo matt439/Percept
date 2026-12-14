@@ -7,9 +7,26 @@ import unittest
 from unittest.mock import patch
 
 from percept.auradream import RUNTIME_PATHS, _archive, _environment, _source_digest, argument_parser, run_episode
+from percept.auradream_tasks import SCENARIOS
+from percept.suite_tasks import plan_cases
 
 
 class AuraDreamLauncherTests(unittest.TestCase):
+    def test_caption_activation_uses_the_same_plain_baseline_at_each_image_order(self):
+        designs = ("gallery-caption-action", "gallery-caption-action-reversed")
+        cases = plan_cases(designs, catalog=SCENARIOS)
+        self.assertCountEqual([(c.task.id, c.profile) for c in cases],
+                              [(task, p) for task in designs for p in ("reference", "full")])
+        for case in cases:
+            self.assertEqual((case.task.baseline, case.candidate, case.rendering, case.strategy),
+                             ("caption-below", "caption-action", "default", "coverage"))
+        with patch("percept.auradream.run_fixture", return_value=0) as fixture:
+            for task, layout in ((designs[0], "caption-below"), ("gallery-captions", "native")):
+                args = argument_parser().parse_args(["--auradream", ".", "--output", "unused", "--task", task,
+                                                     "--policy", "reference"])
+                self.assertEqual(0, run_episode(args))
+                self.assertEqual(fixture.call_args.args[0].layout, layout)
+
     def test_recovery_condition_requires_an_ordinary_gallery_task(self):
         with TemporaryDirectory() as tmp:
             options = ["--auradream", tmp, "--output", str(Path(tmp).with_name("unused-fixture-output")),
@@ -19,6 +36,31 @@ class AuraDreamLauncherTests(unittest.TestCase):
                     args = argument_parser().parse_args([*options, *task_options])
                     with self.assertRaisesRegex(ValueError, "deterministic gallery-restore"):
                         run_episode(args)
+
+    def test_caption_searches_share_the_same_fixture_tasks_and_layouts_in_both_orders(self):
+        names = ("gallery-caption-search", "gallery-caption-search-reversed")
+        cases = plan_cases(names, catalog=SCENARIOS)
+        expected = {(task, strategy) for task in ("gallery-caption-action", "gallery-caption-action-reversed")
+                    for strategy in ("coverage", "caption-row")}
+        self.assertCountEqual([(c.task.id, c.strategy) for c in cases], expected)
+        with patch("percept.auradream.run_fixture", return_value=0):
+            for case in cases:
+                self.assertEqual((case.profile, case.rendering, case.task.baseline, case.candidate),
+                                 ("reference", "default", "caption-below", "caption-action"))
+                args = argument_parser().parse_args(["--auradream", ".", "--output", "unused", "--task",
+                                                     case.task.id, "--scan-strategy", case.strategy, "--policy",
+                                                     case.profile, "--layout", case.candidate, "--max-looks", "40"])
+                self.assertEqual(0, run_episode(args))
+
+    def test_row_placement_reuses_original_layouts_and_keeps_coverage_scenarios_replayable(self):
+        names = ("gallery-caption-row-placement", "gallery-caption-row-placement-reversed")
+        original = ("gallery-captions", "gallery-captions-reversed")
+        cases = plan_cases(names, catalog=SCENARIOS)
+        self.assertEqual([(c.task.id, c.task.baseline, c.candidate, c.strategy, c.profile, c.rendering)
+                          for c in cases], [(task, "native", "caption-below", "caption-row", "reference", "default")
+                                           for task in original])
+        self.assertCountEqual([(c.task.id, c.strategy, c.profile) for c in plan_cases(original, catalog=SCENARIOS)],
+                              [(task, "coverage", profile) for task in original for profile in ("reference", "full")])
 
     def test_archive_uses_pinned_bytes_and_measures_changes(self):
         with TemporaryDirectory() as tmp:

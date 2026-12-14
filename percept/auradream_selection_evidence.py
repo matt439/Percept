@@ -65,6 +65,12 @@ def _check_policy_inventory(probe, evaluation, witnesses, *, below=False):
         point = witnesses.get("requested_opened")
         if point and not images[requested["id"]].contains(point["x"], point["y"]):
             raise ValueError("Requested image input misses its measured thumbnail")
+    _check_final_inventory(probe, evaluation)
+
+
+def _check_final_inventory(probe, evaluation):
+    correct = probe["correct_after"]
+    requested, other = correct["active"][0], correct["bin"][0]
     final = probe["final_inventory"]
     records = final["active"] + final["bin"]
     if len(records) != 2 or other not in records or requested not in records:

@@ -83,6 +83,22 @@ class CountUndoEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different drafts or layouts"):
                 _editor_captures(folder, verdict, boxes[0], secondary=boxes[1], route="secondary")
 
+    def test_missing_save_menu_rejects_an_otherwise_matching_applied_editor(self):
+        native = dict(x=16, y=744, width=88, height=44)
+        undo = dict(label="Undo", disabled=False, bounds=native)
+        word = dict(text="Undo", box=dict(x=40, y=756, width=39, height=18))
+        create = dict(label="Create", disabled=False, bounds=dict(x=289, y=744, width=88, height=44))
+        early = dict(controls=[undo, create], text=[dict(words=[word])])
+        settled = dict(early, controls=[undo, dict(create, bounds=dict(create["bounds"], x=249)),
+                                        dict(label="▾", disabled=False, bounds=dict(x=337, y=744, width=40, height=44))])
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            save(folder / "route-proof-native-applied.json", settled)
+            save(folder / "route-proof-native-after-click.json", dict(controls=[], text=[]))
+            save(folder / "applied.json", early)
+            with self.assertRaisesRegex(ValueError, "applied editor"):
+                _editor_captures(folder, dict(applied=True, restored=False), native)
+
     def test_qualification_requires_both_full_controls_and_all_four_constrained_recoveries(self):
         paths = []
         for trial in TRIALS:

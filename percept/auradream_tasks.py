@@ -2,7 +2,11 @@
 from dataclasses import replace
 
 from .core import Box
-from .auradream_caption_evidence import caption_evidence, caption_fixture_evidence
+from .auradream_caption_evidence import (
+    caption_action_evidence, caption_action_fixture_evidence, caption_action_treatment,
+    caption_evidence, caption_fixture_evidence, caption_row_placement_evidence,
+)
+from .auradream_caption_search_evidence import caption_search_evidence
 from .auradream_selection_evidence import selection_evidence
 from .auradream_selection_fixture import selection_fixture_evidence
 from .route_evidence import gallery_route_evidence
@@ -162,16 +166,42 @@ ROUTE_CONTROL = replace(
                      "The policy still needs the visible label and an ordinary click to restore the requested image.",
 )
 SELECTION_TASK = replace(SELECTION, strategies=SELECTION.strategies + THUMBNAIL_SWEEP.strategies + ROUTE_CONTROL.strategies)
-CAPTION_ORDERS = tuple(replace(
+CAPTION_PLACEMENT_TASKS = tuple(replace(
     SELECTION, id=task_id, title=f"Find Lighthouse with {first} first",
     question="Should the identifying caption sit on or below each bin thumbnail?",
     priority="Prefer a layout that gains a verified requested-image restoration and preserves the other image order.",
     start=f"The gallery is open with no active images. {first} appears first in the two-image bin.",
     layouts={"native": "Overlaid captions", "caption-below": "Captions below the thumbnails"},
     target_label="Lighthouse caption read in the bin", treatment_at_start=False, profiles=("reference", "full"),
+    strategies=("coverage", "caption-row"),
     evidence=caption_evidence, fixture_evidence=caption_fixture_evidence,
 ) for task_id, first in (("gallery-captions", "Lighthouse"), ("gallery-captions-reversed", "Harbour")))
-TASKS = {task.id: task for task in (GALLERY, GALLERY_ROUTES, SETUP, SELECTION_TASK, *CAPTION_ORDERS)}
+CAPTION_ORDERS = tuple(replace(task, strategies=("coverage",)) for task in CAPTION_PLACEMENT_TASKS)
+CAPTION_ROW_PLACEMENTS = tuple(replace(
+    task, profiles=("reference",), strategies=("caption-row",),
+    question="Should names sit on or below the thumbnails when the search follows a caption row?",
+    evidence=caption_row_placement_evidence,
+) for task in CAPTION_PLACEMENT_TASKS)
+CAPTION_ACTION_TASKS = tuple(replace(
+    placement, id=task_id,
+    question="Should the visible name below each bin thumbnail open its image?",
+    priority="Prefer a layout that gains a verified Lighthouse restoration and preserves recovery in the other order.",
+    baseline="caption-below", layouts={"caption-below": "Plain image name", "caption-action": "Clickable image name"},
+    evidence=caption_action_evidence, fixture_evidence=caption_action_fixture_evidence,
+    treatment_check=caption_action_treatment,
+) for placement, task_id in zip(CAPTION_PLACEMENT_TASKS, ("gallery-caption-action", "gallery-caption-action-reversed")))
+# Reuse the same fixture IDs and layouts for the search comparison. Keep the
+# original caption activation scenarios on their measured coverage strategy.
+CAPTION_ACTION_ORDERS = tuple(replace(task, strategies=("coverage",)) for task in CAPTION_ACTION_TASKS)
+CAPTION_SEARCH_ORDERS = tuple(replace(
+    task, profiles=("reference",),
+    question="Does looking along the caption row help recover Lighthouse when it comes second?",
+    priority="Gain a selective restoration with Harbour first and preserve it with Lighthouse first on the same layout.",
+    evidence=caption_search_evidence,
+) for task in CAPTION_ACTION_TASKS)
+CAPTION_SEARCH_CONTROL = replace(CAPTION_SEARCH_ORDERS[1], strategies=("caption-row", "coverage"))
+TASKS = {task.id: task for task in (GALLERY, GALLERY_ROUTES, SETUP, SELECTION_TASK, *CAPTION_PLACEMENT_TASKS,
+                                    *CAPTION_ACTION_TASKS)}
 # This comparison requires a usable native baseline as well as a usable candidate.
 # A revision-history run can still measure a native button that has moved offscreen.
 PROMPT_RECOVERY = replace(SETUP, fixture_checks={**SETUP.fixture_checks, "ordinary_undo_verified": True})
@@ -196,6 +226,23 @@ SCENARIOS = {s.id: s for s in (
              control_for="gallery-captions"),
     Scenario("gallery-captions-broken", "Omit the requested caption move", CAPTION_ORDERS[0], "caption-below", "broken",
              control_for="gallery-captions"),
+    *(Scenario(scenario_id, task.title, task, "caption-below") for scenario_id, task in zip(
+        ("gallery-caption-row-placement", "gallery-caption-row-placement-reversed"), CAPTION_ROW_PLACEMENTS)),
+    Scenario("gallery-caption-row-placement-unchanged", "Repeat overlaid captions with Harbour first",
+             CAPTION_ROW_PLACEMENTS[1], "native", "unchanged", control_for="gallery-caption-row-placement-reversed"),
+    Scenario("gallery-caption-row-placement-broken", "Omit the caption move with Harbour first",
+             CAPTION_ROW_PLACEMENTS[1], "caption-below", "broken", control_for="gallery-caption-row-placement-reversed"),
+    *(Scenario(task.id, task.title, task, "caption-action") for task in CAPTION_ACTION_ORDERS),
+    Scenario("gallery-caption-action-unchanged", "Repeat the plain image name", CAPTION_ACTION_ORDERS[0],
+             "caption-below", "unchanged", control_for="gallery-caption-action"),
+    Scenario("gallery-caption-action-broken", "Omit activation of the image name", CAPTION_ACTION_ORDERS[0],
+             "caption-action", "broken", control_for="gallery-caption-action"),
+    *(Scenario(scenario_id, task.title, task, "caption-action") for scenario_id, task in zip(
+        ("gallery-caption-search", "gallery-caption-search-reversed"), CAPTION_SEARCH_ORDERS)),
+    Scenario("gallery-caption-search-unchanged", "Repeat the plain name with Harbour first",
+             CAPTION_SEARCH_CONTROL, "caption-below", "unchanged", control_for="gallery-caption-search-reversed"),
+    Scenario("gallery-caption-search-broken", "Omit name activation with Harbour first",
+             CAPTION_SEARCH_CONTROL, "caption-action", "broken", control_for="gallery-caption-search-reversed"),
     Scenario("gallery-thumbnail-sweep", "Find the requested thumbnail with a top-to-bottom sweep",
              THUMBNAIL_SWEEP, "bin-beside-heading"),
     Scenario("gallery-route-control", "Projected route with a prescribed native Restore look",

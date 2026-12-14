@@ -14,8 +14,10 @@ const env = process.env;
 const task = env.PERCEPT_TASK;
 const routes = task === 'gallery-routes' ? require('./auradream_routes.cjs') : null;
 const gallery = task === 'gallery-restore' || !!routes;
-const captionOrder = task === 'gallery-captions' ? ['Lighthouse','Harbour']
-  : task === 'gallery-captions-reversed' ? ['Harbour','Lighthouse'] : null;
+const captionAction = ['gallery-caption-action', 'gallery-caption-action-reversed'].includes(task);
+const captionOrder = ['gallery-captions', 'gallery-caption-action'].includes(task) ? ['Lighthouse','Harbour']
+  : ['gallery-captions-reversed', 'gallery-caption-action-reversed'].includes(task) ? ['Harbour','Lighthouse'] : null;
+const traceSelections = captionAction || (captionOrder && env.PERCEPT_SCAN_STRATEGY === 'caption-row');
 const selection = task === 'gallery-selection' || captionOrder ? require('./auradream_selection.cjs') : null;
 const target = selection ? '#btn-bin[aria-pressed="false"]' : gallery ? '#lb-restore' : '#prompt-note-undo';
 const original = 'Percept unsaved lighthouse sketch';
@@ -192,9 +194,11 @@ async function runPolicy(page, hooks) {
           try {
             const offsets = () => chain.evaluate(els => els.map(el => [el.scrollLeft,el.scrollTop]));
             const before = await offsets();
+            if (hooks.beforeScroll) await hooks.beforeScroll(req);
             await page.mouse.wheel(req.dx,req.dy);
             await settle(page);
             moved = !equal(before,await offsets());
+            if (hooks.afterScroll) await hooks.afterScroll(req);
           } finally { await chain.dispose(); }
         }
         if (!hooks.timing) await settle(page);
@@ -242,7 +246,8 @@ async function signalReady(browser) {
 async function main() {
   assert(gallery || selection || task === 'setup-recovery');
   const layout = env.PERCEPT_LAYOUT, installed = env.PERCEPT_FIXTURE_LAYOUT || layout;
-  const allowed = routes ? ['native', 'dual-restore'] : captionOrder ? ['native', 'caption-below']
+  const allowed = routes ? ['native', 'dual-restore'] : captionAction ? ['caption-below', 'caption-action']
+    : captionOrder ? ['native', 'caption-below']
     : selection ? ['native', 'bin-beside-heading'] :
     gallery ? ['native', 'restore-first'] : ['native', 'undo-first', 'undo-beside-prompt'];
   assert(allowed.includes(layout) && allowed.includes(installed));
@@ -284,7 +289,8 @@ async function main() {
       }
       await route.continue();
     });
-    const fixture = selection ? await selection.prepareSelection(page,context,{ready,inventory,request},captionOrder,installed)
+    const fixture = selection ? await selection.prepareSelection(page,context,{ready,inventory,request,traceSelections},
+      captionOrder,installed,captionAction)
       : gallery ? await prepareGallery(page,context) : await prepareSetup(page);
     report.fixture = selection ? {start:'gallery with two binned drawings',requested:'Lighthouse',other:'Harbour',
       requested_seed:fixture.image.seed,other_seed:fixture.other.seed,...(captionOrder ? {caption_order:captionOrder} : {})}
@@ -300,6 +306,7 @@ async function main() {
     if (selection) {
       save('suite-start.json',await capture(page,target));
       ({style,treatment:report.treatment} = await selection.measureEntry(page,layout,installed,fixture));
+      if (captionAction) report.fixture.caption_start = report.treatment.before_captions;
       report.selection_probe = fixture.probe;
       report.milestones.wrong_image_rejected = fixture.wrong_image_rejected;
       report.milestones.fixed_native_restore = fixture.fixed_native_restore;
@@ -355,6 +362,7 @@ async function main() {
     actorRunning = true;
     report.policy = await runPolicy(page,{
       timing,
+      dispatchClick:traceSelections ? selection.trustedSelectionClick : undefined,
       async click(id, point) {
         if (recovery) await recovery.afterClick();
         if (selection) {

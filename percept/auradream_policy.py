@@ -9,7 +9,7 @@ from .demo import BASELINE, run
 from .recovery_policy import ResumeNotices
 
 
-CAPTION_TASKS = ("gallery-captions", "gallery-captions-reversed")
+CAPTION_TASKS = ("gallery-captions", "gallery-captions-reversed", "gallery-caption-action", "gallery-caption-action-reversed")
 SELECTION_STAGES = ("Bin", "Lighthouse", "Restore")
 STAGES = {"gallery-restore": ("Restore",), "setup-recovery": ("Restore", "Undo"),
           "gallery-selection": SELECTION_STAGES, **dict.fromkeys(CAPTION_TASKS, SELECTION_STAGES)}
@@ -122,11 +122,59 @@ class GalleryCaptionPolicy(AuraPolicy):
         return self.search(view, "Lighthouse")
 
 
+class GalleryCaptionRowPolicy(GalleryCaptionPolicy):
+    """Inspect an unread neighbour of the image the task asks to leave in Bin."""
+
+    scan_strategy = "caption-row"
+
+    def __init__(self, task):
+        super().__init__(task)
+        self.inspected_neighbour = False
+
+    def choose_look(self, view, goal, local, cues, grid):
+        if goal == "Lighthouse" and not self.inspected_neighbour:
+            point = self.unread_neighbour(view)
+            if point is not None:
+                self.inspected_neighbour = True
+                return point
+        return super().choose_look(view, goal, local, cues, grid)
+
+    def unread_neighbour(self, view):
+        regions = view["observed_regions"]
+        if any("Lighthouse" in (r["observed_text_chunks"] or ()) for r in regions):
+            return None
+        # Both image names are in the task. Their order and positions must come
+        # from the current projection. Text and clickable captions can each form a row.
+        anchors = [r for r in regions if "Harbour" in (r["observed_text_chunks"] or ())
+                   and r["perceived_affordance"] in ("text_block", "button_like")
+                   and r["geometry_quality"] != "uncertain"]
+        if len(anchors) != 1:
+            return None
+        anchor = anchors[0]
+        box = Box(**anchor["bounds_css_px"])
+        x, y = box.centre()
+        neighbours = []
+        for region in regions:
+            if (region["observed_text_chunks"] or region["reading_availability"] != "look_again"
+                    or region["geometry_quality"] == "uncertain"
+                    or region["perceived_affordance"] != anchor["perceived_affordance"]):
+                continue
+            other = Box(**region["bounds_css_px"])
+            point = other.centre()
+            if ((other.x >= box.x + box.width or box.x >= other.x + other.width)
+                    and abs(point[1] - y) <= view["geometry_grid_css_px"]):
+                neighbours.append(point)
+        neighbours.sort(key=lambda point: (abs(point[0] - x), point))
+        viewport = view["viewport_css_px"]
+        return self.first_unvisited(neighbours, viewport["width"], viewport["height"])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=STAGES, required=True)
     parser.add_argument("--profile", choices=("full", "reference"), required=True)
-    parser.add_argument("--scan-strategy", choices=("coverage", "top-to-bottom", "guided-restore"), default="coverage")
+    parser.add_argument("--scan-strategy", choices=("coverage", "caption-row", "top-to-bottom", "guided-restore"),
+                        default="coverage")
     parser.add_argument("--max-looks", type=int)
     parser.add_argument("--measure-viewport", action="store_true",
                         help="record the projected aperture and reading area in trusted run metrics")
@@ -135,6 +183,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.scan_strategy == "coverage":
         policy = GalleryCaptionPolicy(args.task) if args.task in CAPTION_TASKS else AuraPolicy(args.task)
+    elif args.scan_strategy == "caption-row":
+        if args.task not in CAPTION_TASKS:
+            parser.error("The caption-row search requires a gallery caption task")
+        policy = GalleryCaptionRowPolicy(args.task)
     else:
         if args.task != "gallery-selection":
             parser.error("The thumbnail sweep requires the gallery-selection task")

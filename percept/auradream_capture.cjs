@@ -27,18 +27,12 @@ async function capture(page, selector) {
           const r = range.getBoundingClientRect();
           if (inside(r) && [.04,.5,.96].every(x => [.15,.5,.85].every(y => {
             const top = document.elementsFromPoint(r.x+x*r.width,r.y+y*r.height).find(painted);
-            return top === caption;
+            return caption.contains(top);
           }))) visibleCaptions.add(caption);
         }
       } finally { style.remove(); }
     }
-    const hit = (el, x, y) => {
-      const recipient = document.elementFromPoint(x, y);
-      if (el.contains(recipient)) return true;
-      // A caption passes pointer input through. Its independent paint-stack
-      // check above also applies when it sits below the clickable image.
-      return visibleCaptions.has(el);
-    };
+    const hit = (el, x, y) => el.contains(document.elementFromPoint(x, y));
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let index = 0;
     for (let node; (node = walker.nextNode());) {
@@ -61,15 +55,17 @@ async function capture(page, selector) {
         range.setStart(node, word.index);
         range.setEnd(node, word.index + word[0].length);
         const boxes = range.getClientRects(), r = boxes[0];
-        const readable = boxes.length === 1 && inside(r) && [.04,.5,.96].every(x =>
-          [.15,.5,.85].every(y => hit(el, r.x + x*r.width, r.y + y*r.height)));
+        const caption = el.closest('[data-percept-selection-caption]');
+        const readable = boxes.length === 1 && inside(r) && (caption
+          ? visibleCaptions.has(caption)
+          : [.04,.5,.96].every(x => [.15,.5,.85].every(y => hit(el, r.x + x*r.width, r.y + y*r.height))));
         if (!readable) { flush(); continue; }
         if (words.length && Math.abs(words.at(-1).box.y - r.y) > 2) flush();
         words.push({text:word[0], box:box(r), source_index});
       }
       flush();
     }
-    for (const el of root.querySelectorAll('button,summary,img[data-percept-selection-thumbnail]')) {
+    for (const el of root.querySelectorAll('button,summary,img[data-percept-selection-thumbnail],[data-percept-caption-name][role=button]')) {
       const r = el.getBoundingClientRect();
       if (inside(r) && painted(el) && hit(el, r.x + r.width/2, r.y + r.height/2)) {
         controls.push({bounds:box(r), disabled:el.disabled === true || el.getAttribute('aria-disabled') === 'true'});

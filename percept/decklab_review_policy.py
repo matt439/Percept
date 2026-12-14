@@ -271,9 +271,13 @@ class ReviewPolicy(ScanPolicy):
                     stop_reason=self.stop_reason, milestones=self.milestones, sightings=self.sightings)
 
 
-def run_review_policy(adapter, steps, profile, *, seed=0, max_looks=None):
+def run_review_policy(adapter, steps, profile, *, seed=0, max_looks=None, row_title=None):
     """Record a policy trace separately from evidence of what its inputs changed."""
     persona, full_view = PROFILES[profile]
-    policy = ReviewPolicy(steps)
+    if row_title is None:
+        policy = ReviewPolicy(steps)
+    else:
+        from .library_preview_policy import LibraryPreviewPolicy
+        policy = LibraryPreviewPolicy(steps, row_title)
     result = run(adapter, persona, seed, full_view=full_view, policy=policy, max_looks=max_looks)
     return {**result, "policy": policy.summary()}

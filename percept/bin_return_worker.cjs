@@ -9,6 +9,9 @@ const {inventory, ready, request, runPolicy, save, signalReady} = require('./aur
 
 const env = process.env;
 const restore = '#lb-restore';
+const placement = env.PERCEPT_BIN_CAPTION_PLACEMENT;
+const recordWheelTargets = env.PERCEPT_RECORD_WHEEL_TARGETS === '1';
+const captionChecks = placement ? require('./bin_caption_geometry.cjs') : null;
 const galleryStyle = [
   '#gallery { grid-template-columns:repeat(2,minmax(0,1fr))!important;',
   'height:520px; overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none;',
@@ -18,6 +21,7 @@ const galleryStyle = [
   '[data-percept-selection-caption] { position:absolute; left:50%; top:72px;',
   'transform:translate(-50%,-50%); background:white; color:#111; padding:2px 4px;',
   'pointer-events:none; font:16px/20px sans-serif; z-index:1; }',
+  '#gallery[data-percept-bin-caption-below] [data-percept-selection-caption] {top:148px; transform:translateX(-50%);}',
 ].join('\n');
 
 async function prepare(page, records, names, layout) {
@@ -26,7 +30,18 @@ async function prepare(page, records, names, layout) {
   await page.waitForFunction(n => binMode && document.querySelectorAll('#gallery .card.binned > img').length === n,
     records.length);
   const style = await page.addStyleTag({content:galleryStyle});
-  const cards = await page.evaluate(({records, names, layout}) => {
+  if (placement) {
+    await page.waitForLoadState('load');
+    await page.evaluate(async () => {
+      const images = [...document.querySelectorAll('#gallery .card.binned > img')];
+      await Promise.all([document.fonts.ready, ...images.map(async image => {
+        const loading = image.loading;
+        image.loading = 'eager';
+        try { await image.decode(); } finally { image.loading = loading; }
+      })]);
+    });
+  }
+  const cards = await page.evaluate(({records, names, layout, placement, recordWheelTargets}) => {
     const grid = document.querySelector('#gallery');
     const dialog = document.querySelector('#lightbox');
     const ids = [];
@@ -52,7 +67,32 @@ async function prepare(page, records, names, layout) {
       const role = image ? 'image' : button === 'lb-close' ? 'close' : button === 'lb-restore' ? 'restore' : 'other';
       const id = image ? Number(image.parentNode.dataset.id) : dialog.open ? lbList[lbIndex]?.id : null;
       if (image) origin = grid.scrollTop;
-      events.push({role, id:id ?? null, trusted:event.isTrusted, x:event.clientX, y:event.clientY, offset:grid.scrollTop});
+      events.push({role, id:id ?? null, trusted:event.isTrusted, x:event.clientX, y:event.clientY, offset:grid.scrollTop,
+        ...(placement ? {grid_y:grid.getBoundingClientRect().y} : {})});
+    };
+    const wheels = [];
+    let pendingWheel = null;
+    const beforeWheel = (x,y) => {
+      const target = document.elementFromPoint(x,y);
+      const element = target.closest('#gallery .card.binned > img, button') || target;
+      const box = element.getBoundingClientRect();
+      pendingWheel = {target, before:grid.scrollTop, grid_y_before:grid.getBoundingClientRect().y,
+        target_bounds:{x:box.x,y:box.y,width:box.width,height:box.height}};
+    };
+    const rememberWheel = event => {
+      const wheel = {trusted:event.isTrusted, x:event.clientX, y:event.clientY, dx:event.deltaX, dy:event.deltaY,
+        before:grid.scrollTop, grid_y_before:grid.getBoundingClientRect().y};
+      if (pendingWheel) {
+        const image = event.target.closest('#gallery .card.binned > img');
+        const button = event.target.closest('button');
+        Object.assign(wheel, {before:pendingWheel.before, grid_y_before:pendingWheel.grid_y_before,
+          same_target:event.target === pendingWheel.target && grid.scrollTop === pendingWheel.before,
+          target_bounds:pendingWheel.target_bounds,
+          recipient:image ? {role:'image',id:Number(image.parentElement.dataset.id)}
+            : button ? {role:'button',id:button.id} : {role:'other',id:null}});
+        pendingWheel = null;
+      }
+      wheels.push(wheel);
     };
     // The app handles its ordinary close and focus restoration first. Only the
     // bin scroll offset differs between the two treatments.
@@ -60,32 +100,59 @@ async function prepare(page, records, names, layout) {
       if (origin !== null) grid.scrollTop = layout === 'previous' ? origin : 0;
     };
     document.addEventListener('click', remember, true);
+    // Recording the actual recipient requires a synchronous wheel dispatch:
+    // Chrome may scroll a composited grid before dispatching a passive event.
+    // The listener leaves the ordinary browser default action enabled.
+    if (placement) document.addEventListener('wheel', rememberWheel, {capture:true, passive:!recordWheelTargets});
     dialog.addEventListener('close', onClose);
     window.perceptBinFixture = {
-      events, remove() {
+      events, wheels, beforeWheel, remove() {
+        grid.removeAttribute('data-percept-bin-caption-below');
         dialog.removeEventListener('close', onClose);
         document.removeEventListener('click', remember, true);
+        document.removeEventListener('wheel', rememberWheel, true);
         grid.querySelectorAll('[data-percept-selection-caption]').forEach(el => el.remove());
         grid.querySelectorAll('[data-percept-selection-thumbnail]').forEach(el => el.removeAttribute('data-percept-selection-thumbnail'));
       }
     };
     return ids;
-  }, {records, names, layout});
+  }, {records, names, layout, placement, recordWheelTargets});
   await settle(page);
-  const geometry = await page.evaluate(() => {
+  const sample = () => page.evaluate(measureWords => {
     const grid = document.querySelector('#gallery');
     const bounds = el => {
       const {x,y,width,height} = el.getBoundingClientRect();
       return {x,y,width,height};
     };
     return {grid:bounds(grid), start:grid.scrollTop, maximum:grid.scrollHeight-grid.clientHeight,
-      rows:[...grid.querySelectorAll('.card.binned')].map(card => ({id:Number(card.dataset.id),
-        caption:card.querySelector('[data-percept-selection-caption]').textContent,
-        label:bounds(card.querySelector('[data-percept-selection-caption]')), image:bounds(card.querySelector(':scope > img'))}))};
-  });
+      rows:[...grid.querySelectorAll('.card.binned')].map(card => {
+        const label = card.querySelector('[data-percept-selection-caption]');
+        const row = {id:Number(card.dataset.id), caption:label.textContent, label:bounds(label),
+          image:bounds(card.querySelector(':scope > img'))};
+        if (measureWords) {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          row.word = bounds(range);
+        }
+        return row;
+      })};
+  }, Boolean(placement));
+  const original = await sample();
+  // The 194px cards already reserve space below their 148px images.
+  // Only the absolute caption moves; the thumbnail and row positions stay fixed.
+  if (placement === 'below') {
+    await page.locator('#gallery').evaluate(grid => grid.setAttribute('data-percept-bin-caption-below',''));
+    await page.waitForFunction(n => {
+      const labels = document.querySelectorAll('#gallery [data-percept-selection-caption]');
+      return labels.length === n && [...labels].every(label => getComputedStyle(label).top === '148px');
+    }, records.length);
+    await settle(page);
+  }
+  const geometry = placement === 'below' ? await sample() : original;
+  if (placement) captionChecks.checkPlacement(placement,original,geometry);
   assert(geometry.start > 0 && geometry.start < geometry.maximum, 'Expected a partway-down start: ' +
     JSON.stringify({start:geometry.start,maximum:geometry.maximum,grid:geometry.grid,first:geometry.rows[0],anchor:geometry.rows[8]}));
-  return {cards, geometry, remove:async () => {
+  return {cards, geometry, original, remove:async () => {
     await style.evaluate(el => el.remove());
     return page.evaluate(() => {
       window.perceptBinFixture.remove();
@@ -123,6 +190,11 @@ async function witnessedClick(page, event, point) {
   const state = await completeClick(page,event);
   const witness = {...point, trusted:event.trusted, recipient:{role:event.role,id:event.id}, offset:event.offset, ...state};
   if (event.role === 'image') witness.native_restore = await rect(page,restore);
+  if (placement) {
+    witness.grid_y = event.grid_y;
+    witness.grid_y_after = (await rect(page,'#gallery')).y;
+    if (event.role === 'image') witness.native_close = await rect(page,'#lb-close');
+  }
   return witness;
 }
 
@@ -142,7 +214,8 @@ async function probe(page, fixture, names, layout) {
     && end.recipient.role === 'close' && end.recipient.id === names.Harbour && end.opened_id === null
     && first.offset === fixture.geometry.start && end.offset_after === expected;
   assert(qualified, 'Native inspect and close did not reach the required return position: ' + JSON.stringify({first,end,expected}));
-  return {qualified, start:first.offset, after_close:end.offset_after, native_restore:first.native_restore, clicks:[first,end]};
+  return {qualified, start:first.offset, after_close:end.offset_after, native_restore:first.native_restore, clicks:[first,end],
+    ...(placement ? {native_close:first.native_close} : {})};
 }
 
 function outcome(report, finalInventory, queue) {
@@ -214,10 +287,15 @@ async function positiveControl(context, records, report) {
 async function main() {
   const layout = env.PERCEPT_LAYOUT, order = env.PERCEPT_BIN_ORDER;
   assert(['previous','top'].includes(layout) && ['fixed','farther'].includes(order));
+  if (recordWheelTargets) assert(placement,'Wheel target measurements require a caption placement');
+  const strategies = recordWheelTargets ? ['viewport-sweep-captions','identified-thumbnail-wheel'] : ['viewport-sweep-captions'];
+  if (placement) assert(['overlay','below'].includes(placement) && layout === 'previous' &&
+    strategies.includes(env.PERCEPT_SCAN_STRATEGY) && env.PERCEPT_POLICY === 'reference');
   const origin = new URL(env.PERCEPT_BASE_URL);
   assert.equal(origin.hostname, '127.0.0.1');
   const browser = await require(env.PERCEPT_PLAYWRIGHT).chromium.launch({headless:true,executablePath:env.PERCEPT_BROWSER});
   const report = {task:env.PERCEPT_TASK, layout, order, completed:false, clicks:[], unexpected_requests:[],
+    ...(placement ? {caption_placement:placement,scrolls:[]} : {}),
     browser_version:browser.version(), playwright_core_version:require(path.join(env.PERCEPT_PLAYWRIGHT,'package.json')).version,
     cleanup:{browser_closed:false,contexts_closed:false,controls_restored:false}};
   let context;
@@ -257,6 +335,13 @@ async function main() {
     const fixture = await prepare(preflight, records, report.names, layout);
     assert.deepEqual(fixture.cards, records.map(row => row.id));
     report.treatment = await probe(preflight,fixture,report.names,layout);
+    if (placement) {
+      report.treatment.caption_controls = await captionChecks.probeCaptions(preflight,fixture.geometry,report.names.Harbour,
+        placement,clickBox);
+    }
+    if (recordWheelTargets) {
+      report.treatment.wheel_control = await captionChecks.probeWheel(preflight,fixture.geometry,report.names.Harbour);
+    }
     const probeRemoved = await fixture.remove();
     await preflight.close();
     const page = await context.newPage();
@@ -265,12 +350,20 @@ async function main() {
     assert.deepEqual(actor.geometry,fixture.geometry, 'Probe and episode have different bin geometry');
     assert.deepEqual(await inventory(context),report.original, 'Preflight changed the bin');
     report.geometry = actor.geometry;
+    if (placement) {
+      assert.deepEqual(actor.original,fixture.original);
+      report.original_geometry = actor.original;
+    }
     report.offsets = {start:actor.geometry.start,maximum:actor.geometry.maximum,before_close:null,after_close:null};
     save('suite-start.json',await capture(page,restore));
     const jobs = () => request(context,'/api/jobs?include_finished=true');
     assert.deepEqual(await jobs(),[]);
     report.policy = await runPolicy(page,{
       policyModule:'percept.bin_return_policy', targetSelector:restore, dispatchClick,
+      beforeScroll:recordWheelTargets ? req => captionChecks.beforeWheel(page,req) : undefined,
+      afterScroll:placement ? async req => {
+        report.scrolls.push(await captionChecks.witnessScroll(page,req,recordWheelTargets));
+      } : undefined,
       async click(event,point) {
         const witness = await witnessedClick(page,event,point);
         if (event.role === 'close' && report.offsets.after_close === null) {
@@ -296,6 +389,8 @@ async function main() {
     const beforeOpen = report.clicks.find(c => c.recipient.role === 'image');
     report.treatment.qualified &&= (!close || (beforeOpen && close.offset_after === (layout === 'previous' ? beforeOpen.offset : 0)))
       && report.clicks.filter(c => c.recipient.role === 'image').every(c => same(c.native_restore,report.treatment.native_restore));
+    if (placement) report.treatment.qualified &&= report.clicks.filter(c => c.recipient.role === 'image')
+      .every(c => same(c.native_close,report.treatment.native_close));
     report.completed = true;
   } finally {
     if (context) { await context.close(); report.cleanup.contexts_closed = true; }

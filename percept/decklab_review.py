@@ -84,8 +84,9 @@ def episode(public):
     from .decklab_review_policy import run_review_policy
 
     allowed = {"condition", "task", "target", "mode"}
-    if not isinstance(public, dict) or set(public) != allowed:
-        raise ValueError("An episode accepts only the public condition, task, target and mode")
+    library_fields = {"library_title", "policy"}
+    if not isinstance(public, dict) or set(public) not in (allowed, allowed | library_fields):
+        raise ValueError("Unexpected public review episode fields")
     target = public["target"]
     labels = [target] if isinstance(target, str) else target
     if (public["condition"] not in CONDITIONS or public["mode"] not in {"click", "read"}
@@ -93,7 +94,15 @@ def episode(public):
             or not all(isinstance(label, str) and label.strip() for label in labels)):
         raise ValueError("Invalid public review task")
     step = {"label": labels[0], "aliases": labels[1:], "mode": public["mode"]}
-    result = run_review_policy(ReviewBrowser(), [step], public["condition"], seed=0)
+    row_title = None
+    if "library_title" in public:
+        title = public["library_title"]
+        if (public["policy"] not in ("label", "row") or public["mode"] != "click"
+                or not isinstance(title, str) or not title.strip() or not title.isprintable() or len(title) > 160):
+            raise ValueError("Invalid public Library search")
+        if public["policy"] == "row":
+            row_title = title
+    result = run_review_policy(ReviewBrowser(), [step], public["condition"], seed=0, row_title=row_title)
     print(json.dumps({"operation": "finish", "result": result}, ensure_ascii=True), flush=True)
 
 

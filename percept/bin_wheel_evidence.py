@@ -1,0 +1,227 @@
+"""Verify the target and effect of actual wheel input while recovering an image from the bin."""
+from dataclasses import replace
+
+from .benchmark import save
+from .benchmark_report import write_report
+from .bin_caption_evidence import PLACEMENTS, _current_box, _findings, measure as caption_measure
+from .bin_return import trial_name
+from .bin_return_policy import identified_thumbnail
+from .bin_return_seed import ORDERS
+from .matrix import measured_box
+from .step_evidence import _accepted
+
+
+SWEEP = "viewport-sweep-captions"
+IDENTIFIED = "identified-thumbnail-wheel"
+SEARCH_NAMES = {SWEEP: "Viewport sweep", IDENTIFIED: "Identified-thumbnail wheel"}
+
+
+def _native_wheel(wheel):
+    bounds = measured_box(wheel["target_bounds"])
+    point = wheel["x"], wheel["y"]
+    if (wheel["trusted"] is not True or not bounds or not bounds.contains(*point)
+            or abs(wheel["client_x"] - point[0]) >= 1 or abs(wheel["client_y"] - point[1]) >= 1):
+        raise ValueError("The native wheel recipient must contain the admitted input at its measured point")
+    return bounds
+
+
+def _paid_acquisition(steps, index, label):
+    # A view may retain text from the preceding look. Follow the uninterrupted
+    # reading back to its acquisition rather than requiring the wheel itself to charge.
+    while index > 0:
+        previous, current = steps[index - 1], steps[index]["view"]
+        if (not any(label in (r["observed_text_chunks"] or ()) for r in previous["view"]["observed_regions"])
+                or previous["action"] and previous["action"]["type"] == "pointer"):
+            if (_accepted(previous, "look") and previous["receipt"]["new_view_id"] == current["view_id"]
+                    and previous["action"]["point_css_px"] == current["fixation_css_px"]
+                    and current["budgets"]["looks_remaining"] == previous["view"]["budgets"]["looks_remaining"] - 1):
+                return index
+            break
+        index -= 1
+    raise ValueError("A current wheel-target name needs an unbroken reading from a charged look")
+
+
+def _wheel_record(steps, index, wheel, geometry, *, identified):
+    step = steps[index]
+    action, view = step["action"], step["view"]
+    point = wheel["x"], wheel["y"]
+    if (action["type"] != "scroll" or action["at_css_px"] != dict(zip(("x", "y"), point))
+            or (action["delta_x_css_px"], action["delta_y_css_px"]) != (wheel["dx"], wheel["dy"])
+            or not 0 <= wheel["before"] <= geometry["maximum"] or not 0 <= wheel["after"] <= geometry["maximum"]
+            or (step["receipt"]["status"] == "no_effect" and wheel["before"] != wheel["after"])):
+        raise ValueError("The projected scroll differs from the native wheel or the measured bin movement")
+    bounds = _native_wheel(wheel)
+    recipient = wheel["recipient"]
+    role, identity = recipient["role"], recipient["id"]
+    if identified and role != "image":
+        raise ValueError("The identified-thumbnail wheel must land on the native image")
+    label = acquisition = target_ref = None
+    if role == "image":
+        row = next((r for r in geometry["rows"] if r["id"] == identity), None)
+        context = wheel["before"], wheel["grid_y_before"]
+        grid = replace(measured_box(geometry["grid"]), y=context[1])
+        if (row is None or bounds != _current_box(row["image"], geometry, context) or not grid.contains(*point)):
+            raise ValueError("The wheel recipient or its bounds differ from the seeded thumbnail at that offset")
+        name = row["caption"]
+        target = identified_thumbnail(view, name)
+        word = _current_box(row["word"], geometry, context)
+        if (target and measured_box(target["bounds_css_px"]).contains(*point) and grid.fits(word)
+                and any(r["observed_text_chunks"] == [name] and measured_box(r["bounds_css_px"]).fits(word)
+                        for r in view["observed_regions"])):
+            label, target_ref = name, target["ref"]
+            acquisition = _paid_acquisition(steps, index, name)
+        elif identified:
+            raise ValueError("The native wheel must land on the thumbnail identified by a current projected caption")
+    elif role == "button":
+        regions = [r for r in view["observed_regions"] if measured_box(r["bounds_css_px"]).contains(*point)]
+        if len(regions) == 1:
+            region = regions[0]
+            words = region["observed_text_chunks"] or ()
+            if (region["perceived_affordance"] == "button_like" and region["pointer_permission"] == "click_and_hover"
+                    and region["geometry_quality"] != "uncertain" and len(words) == 1):
+                label, target_ref = words[0], region["ref"]
+    elif role != "other" or identity is not None:
+        raise ValueError("Unknown native wheel recipient")
+    return dict(step=index + 1, target_label=label, target_ref=target_ref, native_role=role, native_id=identity,
+                acquisition_step=acquisition, x=point[0], y=point[1], dy=wheel["dy"],
+                before=wheel["before"], after=wheel["after"], maximum=geometry["maximum"])
+
+
+def _wheel_control(summary):
+    geometry = summary["geometry"]
+    probe = summary["treatment"]["wheel_control"]
+    wheel, revealed = probe["thumbnail"], probe["newly_visible"]
+    before = geometry["start"], geometry["grid"]["y"]
+    after = wheel["after"], wheel["grid_y_after"]
+    harbour = next(r for r in geometry["rows"] if r["caption"] == "Harbour")
+    row = next((r for r in geometry["rows"] if r["id"] == revealed["id"]), None)
+    grid = measured_box(geometry["grid"])
+    if (wheel["recipient"] != dict(role="image", id=harbour["id"]) or _native_wheel(wheel) != measured_box(harbour["image"])
+            or not grid.contains(wheel["x"], wheel["y"]) or (wheel["dx"], wheel["dy"]) != (0, 288)
+            or (wheel["before"], wheel["grid_y_before"]) != before or not before[0] < after[0] <= geometry["maximum"]
+            or probe["returned_offset"] != before[0] or row is None or row["caption"] != revealed["caption"]
+            or measured_box(row["word"]).y < grid.y + grid.height
+            or _current_box(row["word"], geometry, after) != measured_box(revealed["word"])
+            or not replace(grid, y=after[1]).fits(measured_box(revealed["word"]))):
+        raise ValueError("The positive wheel control must bring a new bin caption into view and reset the origin")
+
+
+def _measure(case, summary, steps):
+    strategy = case["strategy"]
+    if strategy not in SEARCH_NAMES:
+        raise ValueError("Unexpected wheel strategy")
+    result = caption_measure(case, summary, steps, strategy=strategy)
+    _wheel_control(summary)
+    scroll_indices = [i for i, step in enumerate(steps) if step["action"] and step["action"]["type"] == "scroll"
+                      and step["receipt"]["status"] in ("applied", "no_effect")]
+    records = [_wheel_record(steps, i, wheel, summary["geometry"], identified=strategy == IDENTIFIED)
+               for i, wheel in zip(scroll_indices, summary["scrolls"], strict=True)]
+    return dict(result, wheels=records, looks_left=steps[-1]["view"]["budgets"]["looks_remaining"])
+
+
+def wheel_decision(baseline_adjacent, candidate_adjacent, baseline_farther, candidate_farther):
+    return baseline_adjacent and candidate_adjacent and not baseline_farther and candidate_farther
+
+
+def _prefix(sweep, candidate):
+    common = next((i for i, (a, b) in enumerate(zip(sweep, candidate)) if a != b), min(len(sweep), len(candidate)))
+    first_wheel = next((i for i, step in enumerate(sweep, 1) if step["action"] and step["action"]["type"] == "scroll"), None)
+    identical = common == len(sweep) == len(candidate)
+    if not identical and (common == min(len(sweep), len(candidate))
+                          or sweep[common]["view"] != candidate[common]["view"]
+                          or sweep[common]["action"] == candidate[common]["action"]):
+        raise ValueError("The searches diverged without choosing different actions in the same projected view")
+    return dict(matching_steps=common, identical_trace=identical,
+                first_different_step=None if identical else common + 1, sweep_first_wheel=first_wheel)
+
+
+def _wheel_findings(name, result):
+    search = SEARCH_NAMES[result["case"]["strategy"]]
+    findings = _findings(name, result, search=search, include_outside_wheels=False)
+    condition = findings[0]["condition"]
+    for event in result["wheels"]:
+        target = event["target_label"] or "unidentified region"
+        if event["acquisition_step"] is not None:
+            findings.append(dict(condition=condition, outcome=f"Look to read {target} for the wheel",
+                                 explanation="This paid look supplied the current thumbnail name.",
+                                 trace=[name], step=event["acquisition_step"]))
+        detail = (f"The native wheel at ({event['x']:g}, {event['y']:g}) reached a {event['native_role']}. "
+                  f"The bin offset was {event['before']:g} before input and {event['after']:g} afterward, "
+                  f"with a maximum of {event['maximum']:g} CSS pixels.")
+        findings.append(dict(condition=condition, outcome=f"Wheel over {target}", explanation=detail,
+                             trace=[name], step=event["step"]))
+    if not result["recovered"]:
+        findings.append(dict(condition=condition, outcome="Search stopped", trace=[name], step=result["end_step"],
+                             explanation=f"The terminal view had {result['looks_left']} looks left. "
+                                         f"The bin contained {result['remaining_binned']} images."))
+    return findings
+
+
+def summarize(output, measurements, *, write=True):
+    from .bin_caption_placement import cases
+
+    expected = {trial_name(c): c for c in cases("wheel-targets")}
+    trials, traces, starts = {}, {}, {}
+    environment = None
+    for case, run, summary, steps in measurements:
+        name = trial_name(case)
+        if expected.get(name) != case or name in trials:
+            raise ValueError("Unexpected or duplicate bin wheel comparison")
+        trials[name], traces[name] = _measure(case, summary, steps), steps
+        key = case["order"], case["placement"]
+        start = (summary["original_geometry"], summary["geometry"], summary["original"], summary["treatment"], steps[0]["view"])
+        if starts.setdefault(key, start) != start:
+            raise ValueError("The two wheel searches need the same qualified layout, input controls and initial view")
+        current = run["source"], run["toolchain"], summary["browser_version"], summary["playwright_core_version"]
+        if environment is not None and environment != current:
+            raise ValueError("Wheel comparisons need identical application sources and toolchains")
+        environment = current
+    if trials.keys() != expected.keys():
+        raise ValueError("The wheel decision needs both placements, orders, strategies and unchanged repeats")
+    decisions, overviews = {}, []
+    for placement in PLACEMENTS:
+        farther = f"farther-{placement}-{IDENTIFIED}"
+        repeated = farther + "-repeat"
+        if traces[farther] != traces[repeated] or any(
+                trials[farther][k] != trials[repeated][k] for k in trials[farther] if k != "case"):
+            raise ValueError("The repeated identified-thumbnail search must reproduce its full trace and verdict")
+        paths = {}
+        for order in ORDERS:
+            old_name, new_name = [f"{order}-{placement}-{strategy}" for strategy in SEARCH_NAMES]
+            old, new = trials[old_name], trials[new_name]
+            prefix = _prefix(traces[old_name], traces[new_name])
+            a, b = old["looks_after_close"], new["looks_after_close"]
+            paths[order] = dict(sweep_restored=old["recovered"], identified_restored=new["recovered"],
+                                looks_difference=None if a is None or b is None else b - a, **prefix)
+            diverged = prefix["first_different_step"]
+            if diverged is None:
+                outcome = "The two searches reproduced the same path"
+                detail = f"All {prefix['matching_steps']} projected steps matched."
+            else:
+                outcome = "First different action in the same view"
+                detail = f"The searches matched for {prefix['matching_steps']} steps. "
+                wheel_step = prefix["sweep_first_wheel"]
+                detail += (f"The viewport sweep first wheeled at step {wheel_step}." if wheel_step is not None
+                           else "The viewport sweep did not wheel.")
+            overviews.append(dict(condition=f"{'Adjacent' if order == 'fixed' else 'Farther'} Lighthouse · {placement} captions",
+                                  outcome=outcome, explanation=detail, trace=[new_name], step=diverged or new["end_step"]))
+        adjacent, distant = paths["fixed"], paths["farther"]
+        gain = wheel_decision(adjacent["sweep_restored"], adjacent["identified_restored"],
+                              distant["sweep_restored"], distant["identified_restored"])
+        demonstrated = gain and any(w["after"] != w["before"] for w in trials[farther]["wheels"])
+        decisions[placement] = dict(gained_farther_and_preserved_adjacent=demonstrated, orders=paths)
+        advice = ("Use the identified-thumbnail wheel for this layout." if demonstrated else
+                  "The identified-thumbnail wheel did not demonstrate both the farther gain and adjacent preservation.")
+        overviews.append(dict(condition=f"{placement.capitalize()} captions · both orders", outcome=advice,
+                              explanation="Each successful path inspected Harbour and restored only Lighthouse.",
+                              trace=[farther], step=trials[farther]["end_step"]))
+    findings = overviews + [f for name, result in trials.items() for f in _wheel_findings(name, result)]
+    report = dict(scene_qualification=True, policy_checks_passed=True, browser_version=environment[2],
+                  decisions=decisions, trials=trials, findings=findings)
+    if write:
+        component = output / "bin-wheel"
+        component.mkdir()
+        save(component / "projected-traces.json", traces)
+        save(component / "report.json", report)
+        write_report(output, {component.name: report})
+    return report

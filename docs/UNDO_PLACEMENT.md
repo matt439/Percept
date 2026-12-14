@@ -290,6 +290,38 @@ node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modul
 
 Open `artifacts/default-preview-release/brief/index.html` or the rebuilt `index.html`. For the lost 393 px narrow recovery, compare `replay/w393-default-narrow-coverage-ordinary.html#step-34` with `replay/w393-default-narrow-coverage-revised.html#step-26`, then follow the remaining looks. For the 375 px split, open step 1 of either full structured replay. [Fixture qualification and offline replay checks](VALIDATION.md#the-default-draft-preview-at-both-phone-widths)
 
+### Can one footer work at both text sizes if the count stays on one line?
+
+**Keep the ordinary preview with the split-count reader at default text, and the current footer with the word-following reader at 125%.** Keeping the count together made it readable on every default-text path, but the candidate still missed three recoveries at 375 px and two at 393 px. At 125%, the current footer already kept the count on one line. [Earlier ordinary-preview recovery](#reading-the-count-at-375-px) · [Open the four-condition brief](../artifacts/footer-count-settled/brief/index.html)
+
+| Width and text | Current footer recoveries | Count kept together | Count wrapping on the current footer |
+| --- | --- | --- | --- |
+| 375 px, default | 0/4 constrained, 0/2 full | 1/4 constrained, 2/2 full | `98` then `open slots` |
+| 393 px, default | 1/4 constrained, 2/2 full | 2/4 constrained, 2/2 full | `98 open` then `slots` |
+| 375 px, 125% | 4/4 constrained, 2/2 full | 4/4 constrained, 2/2 full | One line at y = 719 |
+| 393 px, 125% | 4/4 constrained, 2/2 full | 4/4 constrained, 2/2 full | One line at y = 749 |
+
+Both previews place the same status above the short **Apply** button. The candidate uses nonbreaking spaces between `98`, `open` and `slots`. Everything else in the status keeps its original wording and source order. The four conditions cross 375 and 393 CSS px with default and 125% text. All use an 852 CSS px viewport height, DPR 2, a centre start, the word-following reader, 40 looks and native plus raised Undo.
+
+Each condition gets six fresh fixtures per footer. Narrow, reference and full structured each search outward from Apply and from the top. The study checks the rendered word bounds and clipping, verifies the policy's count citations and Apply click, and records which Undo it actually clicked and whether the original editor returned. The candidate qualifies as one shared design only if all six paths recover in all four conditions.
+
+At 375 px and default text, keeping the count together let all six paths verify 98. Both narrow searches read `open` at step 18, `98` at 19 and `slots` at 20. They clicked **Apply** at 21 with 20 looks left. The outward search clicked native Undo at 26 and restored the editor. The search from the top exhausted its budget before reading Undo. Both reference searches saw **Apply** at steps 13, 15 and 17, verified the count at 20, then spent the rest of the budget without reading the button again. Both full structured controls applied at step 1 and restored through native Undo at step 2. The current footer stopped all six paths before the count.
+
+At 393 px and default text, grouping the count gained both narrow recoveries and lost the reference outward recovery. Narrow applied at step 19 with 22 looks left. The outward search clicked native Undo at 24 and the search from the top clicked raised Undo at 41. Reference read the entire count at step 19. Its last reading of **Apply** had been at step 17, and neither reference search clicked it. On the current footer the reference outward search applied at 30 and restored through native Undo at 33.
+
+At 125%, changing the spaces preserved the projected views, actions and receipts on every path at both widths. The constrained outward searches used native Undo and the constrained searches from the top used raised Undo. Both full controls used native. The count was unclipped on both footers in all four conditions. [Validation and replay checks](VALIDATION.md#keeping-the-draft-footer-count-together)
+
+To measure the comparison, rebuild the public brief from the saved evidence, and check its projected steps in a relocated copy, choose fresh output directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$runs = 'artifacts/my-footer-count'
+$brief = 'artifacts/my-footer-count-brief'
+python -m percept.footer_count run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $runs --jobs 4
+python -m percept.footer_count replay $runs --output $brief
+node percept/undo_placement_audit.cjs $brief "$deck/decklab/ui_review/node_modules/playwright-core" --study $runs
+```
+
 ## What the fixtures compare
 
 Every episode starts in the same temporary Marwyn draft preview. The policy has to support **98 open slots** with observed words, apply the draft, find Undo and restore the original editor. The four required paths cross two reading profiles (reference and narrow) with two searches (outward from Apply and top-to-bottom). At each width the standard reader uses the ordinary preview at default text. At 125%, a line-following reader uses a status with three ems of padding on either side. The runner freezes those rules, the 40-look budget, the 852-pixel height and DPR 2 before measuring either width. [Release decision rule](ROADMAP.md#choose-an-undo-placement-that-survives-text-enlargement)

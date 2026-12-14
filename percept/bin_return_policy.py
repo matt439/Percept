@@ -2,9 +2,13 @@
 import argparse
 import json
 
-from .auradream_policy import AuraBrowser
+from .auradream_policy import AuraBrowser, captioned_thumbnail
 from .core import Box
 from .demo import BASELINE, ScanPolicy, run
+
+
+CAPTION_SWEEPS = ("viewport-sweep-captions", "identified-thumbnail-wheel")
+STRATEGIES = ("coverage", "viewport-sweep", *CAPTION_SWEEPS)
 
 
 def close_from_glyph(view):
@@ -24,12 +28,33 @@ def close_from_glyph(view):
     return matches[0] if len(matches) == 1 else None
 
 
+def _named_caption(view, label):
+    names = [r for r in view["observed_regions"] if r["observed_text_chunks"] == [label]]
+    if len(names) == 1 and names[0]["geometry_quality"] != "uncertain":
+        return names[0]
+    return None
+
+
+def _thumbnail_for_caption(view, caption):
+    if caption["perceived_affordance"] == "button_like" and caption["pointer_permission"] == "click_and_hover":
+        return caption
+    if caption["perceived_affordance"] == "text_block" and caption["pointer_permission"] == "none":
+        return captioned_thumbnail(view, Box(**caption["bounds_css_px"]))
+    return None
+
+
+def identified_thumbnail(view, label):
+    """Resolve a currently read name on an image or immediately below it."""
+    caption = _named_caption(view, label)
+    return _thumbnail_for_caption(view, caption) if caption else None
+
+
 class BinReturnPolicy(ScanPolicy):
     """Scan thumbnail captions and the lightbox using only the current projection."""
 
     def __init__(self, scan_strategy="coverage"):
         super().__init__(("Harbour", "✕", "Lighthouse", "Restore"), "", "")
-        if scan_strategy not in ("coverage", "viewport-sweep"):
+        if scan_strategy not in STRATEGIES:
             raise ValueError("Unknown bin search strategy")
         self.scan_strategy = scan_strategy
         self.close_point = None
@@ -37,11 +62,34 @@ class BinReturnPolicy(ScanPolicy):
         self.gallery_points = []
         self.last_thumbnail = None
         self.end_of_list = False
+        self.inspected_tile = None
+        self.wheel_fixation = None
+        self.reacquiring_tile = False
 
     def matches_button(self, label, goal):
         return label == goal or (goal == "Restore" and label == "↶ Restore")
 
     def next(self, view):
+        if self.scan_strategy in CAPTION_SWEEPS and self.stage in (0, 2):
+            goal = self.stages[self.stage]
+            caption = _named_caption(view, goal)
+            if caption is not None:
+                thumbnail = _thumbnail_for_caption(view, caption)
+                if thumbnail:
+                    box = Box(**thumbnail["bounds_css_px"])
+                    if self.scan_strategy == "identified-thumbnail-wheel" and goal == "Harbour":
+                        self.inspected_tile = box
+                        self.wheel_fixation = tuple(view["fixation_css_px"][k] for k in ("x", "y"))
+                    point = dict(zip(("x", "y"), box.centre()))
+                    return self._action(view, "pointer", operation="click",
+                                        perceived_ref=thumbnail["ref"], point_css_px=point)
+                if (caption["perceived_affordance"] == "text_block" and caption["pointer_permission"] == "none"
+                        and view["budgets"]["looks_remaining"] and view["budgets"]["actions_remaining"] > 1):
+                    box = Box(**caption["bounds_css_px"])
+                    point = (box.centre()[0], max(0, box.y - 2 * box.height))
+                    if point not in self.visited:
+                        return self._look(view, point)
+            return self.search(view, goal)
         if self.stage == 1:
             region = close_from_glyph(view)
             if region:
@@ -50,6 +98,9 @@ class BinReturnPolicy(ScanPolicy):
         return super().next(view)
 
     def accept(self, action, receipt):
+        if self.reacquiring_tile and action["type"] == "look" and receipt["status"] != "applied":
+            self.reacquiring_tile = False
+            self.wheel_fixation = None
         if action["type"] == "scroll":
             if receipt["status"] == "applied":
                 self.begin_stage("scroll")
@@ -68,6 +119,7 @@ class BinReturnPolicy(ScanPolicy):
         self.gallery_points.clear()
         self.last_thumbnail = None
         self.end_of_list = False
+        self.reacquiring_tile = False
 
     def _fresh(self, points):
         # Nearby samples cover the same word-sized patch. Projected boxes can
@@ -79,7 +131,48 @@ class BinReturnPolicy(ScanPolicy):
         self.visited.add(point)
         return self._action(view, "look", point_css_px=dict(zip(("x", "y"), point)), dwell_ms=250)
 
+    def _wheel_tile(self, view):
+        """Find a named thumbnail in the column demonstrated by the Harbour inspection."""
+        if self.inspected_tile is None:
+            return None
+        column, _ = self.inspected_tile.centre()
+        grid = view["geometry_grid_css_px"]
+        for region in view["observed_regions"]:
+            chunks = region["observed_text_chunks"] or ()
+            if len(chunks) != 1:
+                continue
+            tile = identified_thumbnail(view, chunks[0])
+            if tile is None:
+                continue
+            box = Box(**tile["bounds_css_px"])
+            # Another name needs a tile of the demonstrated size and column.
+            # Compare projected sizes with one cell of rounding tolerance.
+            if (box.x <= column < box.x + box.width and abs(box.width - self.inspected_tile.width) <= grid
+                    and abs(box.height - self.inspected_tile.height) <= grid):
+                return box
+        return None
+
+    def _identified_wheel(self, view, tile, height):
+        if tile is not None:
+            self.reacquiring_tile = False
+            return self._action(view, "scroll", at_css_px=dict(zip(("x", "y"), tile.centre())),
+                                delta_x_css_px=0, delta_y_css_px=round(height * .20))
+        if self.wheel_fixation is not None and not self.reacquiring_tile:
+            # A remembered fixation buys only a look. Test the new view's word and
+            # thumbnail again before issuing the ordinary wheel at its current point.
+            self.reacquiring_tile = True
+            return self._look(view, self.wheel_fixation)
+        return self._action(view, "stop", report_status="confused",
+                            summary="Could not identify a current bin thumbnail for scrolling.",
+                            answer_items=[], evidence=[])
+
     def _search_gallery(self, view, width, height):
+        identified_wheel = self.scan_strategy == "identified-thumbnail-wheel"
+        tile = self._wheel_tile(view) if identified_wheel else None
+        if tile is not None:
+            self.wheel_fixation = tuple(view["fixation_css_px"][k] for k in ("x", "y"))
+        if self.reacquiring_tile:
+            return self._identified_wheel(view, tile, height)
         # Inspect the center of each image-sized shape, as in the list scene.
         # A familiar location still needs a current readable caption.
         shapes = [(Box(**r["bounds_css_px"]), r["reading_availability"]) for r in view["observed_regions"]
@@ -99,6 +192,8 @@ class BinReturnPolicy(ScanPolicy):
         if self.last_thumbnail is not None and not self.end_of_list:
             if not tiles:
                 return self._look(view, self.last_thumbnail)
+            if identified_wheel:
+                return self._identified_wheel(view, tile, height)
             return self._action(view, "scroll", at_css_px=dict(zip(("x", "y"), tiles[0].centre())),
                                 delta_x_css_px=0, delta_y_css_px=round(height * .20))
         if self.end_of_list:
@@ -137,7 +232,8 @@ class BinReturnPolicy(ScanPolicy):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=("bin-return",), default="bin-return")
-    parser.add_argument("--scan-strategy", choices=("coverage", "viewport-sweep"), default="coverage")
+    parser.add_argument("--scan-strategy", choices=STRATEGIES,
+                        default="coverage")
     parser.add_argument("--profile", choices=("reference", "full"), required=True)
     args = parser.parse_args(argv)
     # The native Restore control supplies the worker's target provenance;

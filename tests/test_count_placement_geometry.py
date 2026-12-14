@@ -71,6 +71,35 @@ def trial(arm, font=20, label_arm="short"):
 
 
 class CountPlacementGeometryTests(unittest.TestCase):
+    def test_grouped_footer_needs_one_unclipped_line_in_the_capture_and_label_probe(self):
+        orig, actual, summary, row = trial("beside-actions")
+        for proof in summary["count_placement"].values():
+            proof["arm"] = "beside-actions-together"
+            proof["actual"]["count_clip_bounds"] = proof["actual"]["status"].copy()
+            proof["footer_before_grouping"] = deepcopy(proof["actual"])
+        measured = _geometry(orig, actual, summary, row, "beside-actions-together")
+        self.assertEqual(["98 open slots"], measured["count_lines"])
+        self.assertFalse(measured["count_clipped"])
+
+        for field, value in (("lines", 2), ("clipped", True), ("bounds", box(0, 0, 10, 10))):
+            altered = deepcopy(summary)
+            altered["rendering"]["actual"]["labels"]["slots"][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "clipping bounds"):
+                _geometry(orig, actual, altered, row, "beside-actions-together")
+        # A clipping ancestor that hides part of the last word invalidates a positive browser verdict.
+        for proof in summary["count_placement"].values():
+            slots = measured["count_words"][-1]
+            clip = proof["actual"]["count_clip_bounds"]
+            clip["width"] = slots["x"] + slots["width"] - clip["x"] - 1
+        with self.assertRaisesRegex(ValueError, "clipping bounds"):
+            _geometry(orig, actual, summary, row, "beside-actions-together")
+
+        orig, actual, summary, row = trial("beside-actions", font=16)
+        for proof in summary["count_placement"].values():
+            proof["arm"] = "beside-actions-together"
+        with self.assertRaisesRegex(ValueError, "one line"):
+            _geometry(orig, actual, summary, row, "beside-actions-together", rendering="default")
+
     def test_default_font_preserves_split_count_with_each_declared_apply_label(self):
         for arm, label_arm in (("current", "ordinary"), ("beside-actions", "short")):
             args = trial(arm, font=16, label_arm=label_arm)

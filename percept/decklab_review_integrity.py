@@ -54,6 +54,12 @@ def validate_trial(path, trial, scene):
     labels = [label] if isinstance(label, str) else label
     mode = scene.get("mode") or ("click" if scene.get("effect") else "read")
     target = ReviewStep.from_public({"mode": mode, "label": labels[0], "aliases": labels[1:]})
+    if trial.get("library_policy") == "row":
+        # The row policy identifies the title separately. Its click cue can be
+        # the visible "Preview" prefix of the named button in the current view.
+        prefixes = tuple(phrase[:length] for phrase in target.phrases if phrase[0] == "preview"
+                         for length in range(1, len(phrase) + 1))
+        target = ReviewStep(mode, labels[0], prefixes)
     policy = evidence["policy"]
     for event in policy["sightings"]:
         _verify_citation(event, lookup, mode, target)

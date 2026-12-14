@@ -63,7 +63,7 @@ async function centerClick(page, selector) {
   return point;
 }
 
-async function prepareSelection(page, context, {ready, inventory, request}, captionOrder, captionLayout) {
+async function prepareSelection(page, context, {ready, inventory, request, traceSelections}, captionOrder, captionLayout, captionAction) {
   // The gallery header displays host free space. Hold just that status field
   // fixed so concurrent disposable runs cannot change the words on screen.
   const diskFreeMb = 512 * 1024;
@@ -91,6 +91,8 @@ async function prepareSelection(page, context, {ready, inventory, request}, capt
     fixture.firstId = captionOrder[0] === name[image.seed] ? image.id : other.id;
     fixture.captionLayout = captionLayout;
   }
+  if (captionAction) fixture.captionAction = true;
+  if (traceSelections) fixture.probe.policy_selections = [];
   await request(context, '/api/images/bin', {ids:original.active.map(row => row.id)});
   const start = {active:[], bin:original.active};
   assert.deepEqual(await fixture.readInventory(), start);
@@ -169,7 +171,7 @@ async function placeEntry(page, layout, installed) {
 
 async function sampleCards(page,fixture) {
   const scene = await capture(page,entry);
-  const samples = await page.locator('#gallery .card.binned').evaluateAll(cards => cards.map(card => {
+  const samples = await page.locator('#gallery .card.binned').evaluateAll((cards, action) => cards.map(card => {
     const img = card.querySelector('img');
     const caption = (card.closest('[data-percept-caption-frame]') || card).querySelector('[data-percept-selection-caption]');
     const range = document.createRange();
@@ -178,17 +180,73 @@ async function sampleCards(page,fixture) {
       const {x,y,width,height} = el.getBoundingClientRect();
       return {x,y,width,height};
     };
-    return {id:Number(card.dataset.id), caption:caption.textContent, image:bounds(img), word:bounds(range)};
-  }));
+    const sample = {id:Number(card.dataset.id), caption:caption.textContent, image:bounds(img), word:bounds(range)};
+    if (action) {
+      const style = getComputedStyle(caption);
+      sample.caption_box = bounds(caption.querySelector('[data-percept-caption-name]'));
+      sample.caption_style = {font:style.font, color:style.color, background:style.backgroundColor, padding:style.padding};
+    }
+    return sample;
+  }), Boolean(fixture.captionAction));
   if (fixture.captionOrder) samples.sort((a,b) => a.image.y-b.image.y || a.image.x-b.image.x);
   assert.equal(samples.length,2);
   for (const sample of samples) {
     sample.word_in_capture = scene.text.some(row => row.words.some(w => w.text === sample.caption && same(w.box,sample.word)));
     sample.clickable_image_in_capture = scene.controls.some(c => !c.disabled && same(c.bounds,sample.image));
+    if (fixture.captionAction) {
+      sample.caption_button = scene.controls.find(c => !c.disabled && same(c.bounds,sample.caption_box))?.bounds ?? null;
+    }
     const record = [fixture.image,fixture.other].find(row => row.id === sample.id);
     assert.equal(sample.caption,name[record.seed]);
   }
   return samples;
+}
+
+async function trustedSelectionClick(page, point) {
+  await page.evaluate(() => {
+    const key = Symbol.for('perceptSelectionInput');
+    window[key] = null;
+    document.addEventListener('click', event => {
+      const el = event.target;
+      const caption = el.closest('[data-percept-caption-name][role=button]');
+      let id = el.closest('button')?.id || '';
+      if (caption) {
+        id = 'gallery-caption:' + caption.closest('[data-percept-caption-frame]').querySelector('.card').dataset.id;
+      } else if (el.matches('#gallery .card.binned > img')) {
+        id = 'gallery-image:' + el.parentElement.dataset.id;
+      } else if (id === 'lb-restore' && els.lightbox.open && lbList[lbIndex]?.binned_at) {
+        id += ':' + lbList[lbIndex].id;
+      }
+      window[key] = {trusted:event.isTrusted, x:event.clientX, y:event.clientY, id};
+    }, {capture:true, once:true});
+  });
+  await page.mouse.click(point.x, point.y);
+  const event = await page.evaluate(() => window[Symbol.for('perceptSelectionInput')]);
+  assert(event?.trusted && Math.abs(event.x - point.x) < 1 && Math.abs(event.y - point.y) < 1,
+    'Expected a trusted click at the requested viewport point');
+  return event.id;
+}
+
+async function probeCaptionInputs(page, samples, action) {
+  const results = [];
+  for (const {id, caption, word} of samples) {
+    const point = {x:word.x + word.width / 2, y:word.y + word.height / 2};
+    const recipient = await trustedSelectionClick(page, point);
+    if (action) {
+      assert.equal(recipient, 'gallery-caption:' + id);
+      await opened(page, id);
+    }
+    const openedId = await page.evaluate(() => els.lightbox.open ? lbList[lbIndex].id : null);
+    assert.equal(openedId, action ? id : null);
+    results.push({id, caption, ...point, recipient:recipient.startsWith('gallery-caption:') ? 'caption' : 'other',
+      trusted:true, opened_id:openedId});
+    if (action) {
+      await centerClick(page, '#lb-close');
+      await page.waitForFunction(() => !els.lightbox.open);
+      await settle(page);
+    }
+  }
+  return results;
 }
 
 async function measureEntry(page,layout,installed,fixture) {
@@ -202,13 +260,19 @@ async function measureEntry(page,layout,installed,fixture) {
     const probePlacement = await placeEntry(probePage,entryLayout,entryInstalled);
     assert.deepEqual(probePlacement.treatment,placed.treatment);
     await centerClick(probePage,entry);
-    await showCards(probePage,fixture,'native');
+    await showCards(probePage,fixture,fixture.captionAction ? 'caption-below' : 'native');
     if (fixture.captionOrder) {
       const before = await sampleCards(probePage,fixture);
-      if (installed !== 'native') await captions.arrange(probePage,fixture,installed);
+      if (fixture.captionAction) {
+        if (installed === 'caption-action') await captions.activate(probePage);
+      } else if (installed !== 'native') await captions.arrange(probePage,fixture,installed);
       const after = await sampleCards(probePage,fixture);
       fixture.probe.native_entry = placed.treatment;
-      placed.treatment = captions.proof(layout,fixture.captionOrder,before,after);
+      placed.treatment = fixture.captionAction ? captions.actionProof(layout,fixture.captionOrder,before,after)
+        : captions.proof(layout,fixture.captionOrder,before,after);
+      if (fixture.captionAction) {
+        fixture.probe.caption_inputs = await probeCaptionInputs(probePage, after, installed === 'caption-action');
+      }
     }
     const samples = await sampleCards(probePage,fixture);
     fixture.probe.visible_captions = samples;
@@ -283,6 +347,16 @@ async function selectionClick(page,fixture,id,point,witnesses) {
     }
     const actual = await fixture.readInventory();
     if (same(actual,{active:[],bin:fixture.original.active})) witnesses.bin_opened ??= point;
+  } else if (fixture.probe.policy_selections && witnesses.bin_opened && /^(gallery-image|gallery-caption):\d+$/.test(id)) {
+    const [source, number] = id.split(':');
+    const image = Number(number);
+    assert([fixture.image.id, fixture.other.id].includes(image));
+    await opened(page, image);
+    const openedId = await page.evaluate(() => lbList[lbIndex].id);
+    fixture.probe.policy_selections.push({id:image, route:source === 'gallery-caption' ? 'caption' : 'thumbnail',
+      ...point, opened_id:openedId, trusted:true});
+    assert.deepEqual(await rect(page,restore),fixture.probe.native_restore, 'Restore moved from its native position');
+    if (image === fixture.image.id) witnesses.requested_opened ??= point;
   } else if (id === 'gallery-image:' + fixture.image.id && witnesses.bin_opened) {
     await opened(page,fixture.image.id);
     assert.deepEqual(await rect(page,restore),fixture.probe.native_restore, 'Restore moved from its native position');
@@ -323,4 +397,4 @@ async function cleanupSelection(page) {
   return decorationsRemoved && framesRestored;
 }
 
-module.exports = {prepareSelection,measureEntry,selectionControlAt,selectionClick,selectionEvaluate,cleanupSelection};
+module.exports = {prepareSelection,measureEntry,selectionControlAt,trustedSelectionClick,selectionClick,selectionEvaluate,cleanupSelection};

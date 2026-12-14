@@ -18,6 +18,34 @@ The final matrices are under `measured/default` and `measured/enlarged` in the e
 
 The trial traces contain projected views, actions and receipts. The worker summary carries separate browser-side checks. The structured projection still caps observed regions, and the click policy matches the requested words within a single chunk. Review a missed or high-cost cue with both sources, especially when the visible label wraps or the full structured condition also misses it. The review applies each measured font size to its word in a compound control. Earlier experiments keep their original projector settings.
 
+## Choosing the Library Preview button
+
+**Use the repeated Preview beside the deck link when the search can use the title and its row.** It opened the requested deck on the first click for all three profiles at both text sizes. The named button had five correct first clicks and one search that never clicked. For a search using the action label alone, the named button avoided wrong first clicks, but three paths stopped without opening the deck. [Open the comparison and its projected steps](../artifacts/library-preview-qualified/brief/index.html)
+
+| Search | Repeated Preview beside the link | Named Preview below the link |
+| --- | --- | --- |
+| Action label | 4/6 correct first. Both full structured searches clicked the selected deck three times before opening the requested deck. | 3/6 correct first. Narrow at both sizes and reference at 125% stopped without clicking. |
+| Title and row | 6/6 correct first. Both full structured searches opened the requested deck on step 1. | 5/6 correct first. Narrow at 125% read the title and stopped without clicking. |
+
+At both text sizes the full structured search clicked the exact point previously suggested from the saved first view. The independent browser witness recorded the requested deck's button at (532, 718) CSS px at 100% and (526, 790) at 125%. At 125%, narrow combined `Synthetic home woodland` at step 35 with `home woodland deck` at 36 and clicked the adjacent **Preview** at 37. On the named layout at that size, the button started at y = 909.375, below the 852 px viewport. Narrow saw the entire title at step 11 and used all 40 looks without a click. [Original narrow click](../artifacts/library-preview-qualified/brief/replay/original-row-narrow-125.html#step-37) · [Named narrow title reading](../artifacts/library-preview-qualified/brief/replay/named-row-narrow-125.html#step-11)
+
+### Measurements behind the Library result
+
+The task starts with **Woodland Council** selected and asks the policy to preview **Synthetic home woodland deck**. Each run records the first native click, its actual recipient and the detail pane visible afterward. A click on the already-selected deck counts as a wrong first click even if a later click opens the requested deck. A search that never clicks is a separate outcome.
+
+The original layout puts a repeated **Preview** button beside each deck link. The named layout places **Preview** followed by the deck name below its link. Both use the ranked review's pinned fixture. The named layout uses only `decklab/web/library.js` and `decklab/web/library.css` from DeckLab revision `05be3fec83a026932b5d3b2881047befd13c743d`. The comparison crosses both layouts with label and title-and-row searches, full structured, reference and narrow profiles, and 100% and 125% root text at 1280 × 852 CSS px. Both searches receive the same requested deck name and action cues. The independent browser control starts from a fresh selection.
+
+To run all 24 episodes and rebuild the decision from their saved evidence, choose fresh directories.
+
+```powershell
+$deck = 'C:/Projects/DeckLab'
+$study = 'artifacts/my-library-preview'
+python -m percept.library_preview run --decklab $deck --fixture-python "$deck/.venv/Scripts/python.exe" --output $study
+python -m percept.library_preview replay $study --output artifacts/my-library-preview-rebuilt
+```
+
+Open `brief/index.html` under the study directory or `index.html` in the rebuilt report. Each result links to the projected title readings and the first click or final stop. [Fixture qualification and replay audit](VALIDATION.md#library-preview-first-clicks)
+
 ## Reproduce
 
 Install Percept's contract dependencies and use a DeckLab checkout with the browser review's pinned Node dependencies, Python environment and local Chromium. The runner archives the pinned commit and uses DeckLab's owned disposable fixture runner without starting the ordinary DeckLab server. Percept's earlier DeckLab studies keep their own source pin.

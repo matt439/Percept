@@ -66,8 +66,8 @@ def main():
                         help="measure the native status, or wrap enlarged text in the body or below the heading")
     parser.add_argument("--apply-label", choices=("ordinary", "short"),
                         help="measure Use this draft or Apply on the existing preview button")
-    parser.add_argument("--count-placement", choices=("current", "beside-actions"),
-                        help="keep the draft status in the preview body or move it directly above Apply")
+    parser.add_argument("--count-placement", choices=("current", "beside-actions", "beside-actions-together"),
+                        help="keep the status in the body or move it above Apply with natural or nonbreaking count text")
     parser.add_argument("--draft-reader", choices=("standard", "follow-line", "split-count", "word-following"),
                         help="select a deterministic draft reader (split-count uses the ordinary default-text preview)")
     parser.add_argument("--pending-schedule", choices=("immediate", "delayed", "out-of-order"),

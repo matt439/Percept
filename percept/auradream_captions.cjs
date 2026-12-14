@@ -4,7 +4,7 @@ const {isDeepStrictEqual:same} = require('node:util');
 const {settle} = require('./auradream_capture.cjs');
 
 async function arrange(page, fixture, layout) {
-  await page.evaluate(({firstId, requestedId, layout}) => {
+  await page.evaluate(({firstId, requestedId, layout, captionAction}) => {
     const cards = [...document.querySelectorAll('#gallery .card.binned')];
     if (cards.length !== 2) throw new Error('Expected two captioned bin images');
     // Move the ordinary card together with its production image handlers.
@@ -18,7 +18,7 @@ async function arrange(page, fixture, layout) {
     for (const card of cards) {
       const caption = card.querySelector('[data-percept-selection-caption]');
       if (Number(card.dataset.id) === requestedId) caption.dataset.perceptSelectionTarget = '';
-      if (layout !== 'caption-below') continue;
+      if (layout !== 'caption-below' && layout !== 'caption-action') continue;
       // Keep the native square card and all its hit targets. Put the caption
       // in a second row under it, aligned with the original caption inset.
       const frame = document.createElement('div');
@@ -27,9 +27,62 @@ async function arrange(page, fixture, layout) {
       frame.append(card, caption);
       Object.assign(caption.style, {position:'relative', display:'table', top:'auto', left:'auto',
         marginLeft:'9px', marginTop:'-1px'});
+      if (captionAction) {
+        // Only the visible name becomes an input target. Its padded background
+        // can extend past the viewport even when the entire word fits.
+        const name = document.createElement('span');
+        name.dataset.perceptCaptionName = '';
+        name.append(caption.firstChild);
+        caption.append(name);
+      }
     }
-  }, {firstId:fixture.firstId, requestedId:fixture.image.id, layout});
+  }, {firstId:fixture.firstId, requestedId:fixture.image.id, layout, captionAction:!!fixture.captionAction});
+  if (layout === 'caption-action') await activate(page);
   await settle(page);
+}
+
+async function activate(page) {
+  // Keep the measured caption element, text node and line box. Use the same
+  // image record and ordinary lightbox entry point as the native thumbnail.
+  await page.locator('[data-percept-caption-frame]').evaluateAll(frames => {
+    for (const frame of frames) {
+      const caption = frame.querySelector('[data-percept-caption-name]');
+      const id = Number(frame.querySelector('.card').dataset.id);
+      const record = galleryRecords.find(item => item.id === id);
+      if (!record || !record.binned_at) throw Error('Caption needs a binned image record');
+      caption.setAttribute('role', 'button');
+      caption.tabIndex = 0;
+      caption.style.pointerEvents = 'auto';
+      caption.style.cursor = 'pointer';
+      caption.addEventListener('click', () => openLightbox(record, galleryRecords));
+      caption.addEventListener('keydown', event => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          if (event.key === 'Enter' && !event.repeat) caption.click();
+        }
+      });
+      caption.addEventListener('keyup', event => {
+        if (event.key === ' ') { event.preventDefault(); caption.click(); }
+      });
+    }
+  });
+}
+
+function actionProof(layout, order, before, after) {
+  const target = order.indexOf('Lighthouse');
+  const fixed = before.length === 2 && after.length === 2 && same(before.map(row => row.caption), order)
+    && before[0].image.y === before[1].image.y
+    && before[0].image.x + before[0].image.width <= before[1].image.x
+    && before.every(({caption_button, ...row}, index) => {
+      const {caption_button:actual, ...other} = after[index];
+      return caption_button === null && same(row, other) && row.word_in_capture && row.clickable_image_in_capture
+        && row.word.y >= row.image.y + row.image.height && row.word.y < row.image.y + row.image.height + 8;
+    });
+  const eligible = after.every(row => layout === 'caption-action'
+    ? same(row.caption_button, row.caption_box) : row.caption_button === null);
+  const qualified = fixed && eligible;
+  return {layout, order, before:before[target].word, after:after[target].word, before_captions:before,
+    after_captions:after, qualified, reason:qualified ? null : fixed ? 'requested-activation-absent' : 'caption-layout-mismatch'};
 }
 
 function proof(layout, order, before, after) {
@@ -66,4 +119,4 @@ async function cleanup(page) {
   });
 }
 
-module.exports = {arrange, proof, cleanup};
+module.exports = {arrange, activate, proof, actionProof, cleanup};

@@ -97,7 +97,7 @@ def get_adapter(application=DEFAULT_APPLICATION):
                               policy_files=("auradream_policy.py", "auradream_tasks.py", "browser_policy.py"),
                               evaluator_files=("auradream*.cjs", "auradream_tasks.py", "auradream_policy.py",
                                                "auradream_selection_evidence.py", "auradream_selection_fixture.py",
-                                               "auradream_caption_evidence.py",
+                                               "auradream_caption_evidence.py", "auradream_caption_search_evidence.py",
                                                "route_evidence.py", "route_fixture.py", "suite_evidence.py", "undo_evidence.py",
                                                "auradream_viewport.py"))
 

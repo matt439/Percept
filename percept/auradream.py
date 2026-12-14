@@ -34,7 +34,7 @@ def argument_parser():
     parser.add_argument("--playwright", type=Path, help="directory of the installed playwright-core package")
     parser.add_argument("--browser", type=Path, help="Chrome, Chromium or Edge executable")
     parser.add_argument("--task", choices=tuple(TASKS), required=True)
-    parser.add_argument("--layout", default="native")
+    parser.add_argument("--layout", help="layout to measure (defaults to the selected task's baseline)")
     profiles = sorted({profile for task in TASKS.values() for profile in task.profiles})
     renderings = sorted({rendering for task in (*TASKS.values(), GALLERY_RENDERING) for rendering in task.renderings})
     strategies = sorted({strategy for task in TASKS.values() for strategy in task.strategies})
@@ -191,6 +191,8 @@ def _wait_worker(worker, server, scratch, url, server_info, observed, callback):
 
 def run_episode(args, *, on_ready=None):
     task = TASKS[args.task]
+    if args.layout is None:
+        args.layout = task.baseline
     condition = getattr(args, "recovery_condition", None)
     width = getattr(args, "viewport_width", None)
     lifetime = getattr(args, "recovery_lifetime", None)
@@ -226,7 +228,7 @@ def run_episode(args, *, on_ready=None):
     return run_fixture(args, on_ready=on_ready)
 
 
-def run_fixture(args, *, on_ready=None, bin_order=None):
+def run_fixture(args, *, on_ready=None, bin_order=None, bin_caption_placement=None, record_wheel_targets=False):
     """Archive one pin, run its own fake server and dispose the owned process tree."""
     try:
         import psutil
@@ -241,6 +243,11 @@ def run_fixture(args, *, on_ready=None, bin_order=None):
     lifetime = getattr(args, "recovery_lifetime", None)
     schedule = getattr(args, "timing_schedule", None)
     worker_script = "auradream_worker.cjs"
+    if bin_caption_placement is not None and (
+            bin_order is None or bin_caption_placement not in ("overlay", "below") or args.layout != "previous"):
+        raise ValueError("Bin caption placement requires a seeded bin and the previous return position")
+    if record_wheel_targets and bin_caption_placement is None:
+        raise ValueError("A wheel target comparison requires a caption placement")
     if bin_order is not None:
         if bin_order not in ("fixed", "farther") or args.task != "bin-return":
             raise ValueError("Unexpected bin return fixture")
@@ -265,6 +272,10 @@ def run_fixture(args, *, on_ready=None, bin_order=None):
             env = _environment(scratch)
             if bin_order is not None:
                 env["PERCEPT_BIN_ORDER"] = bin_order
+            if bin_caption_placement is not None:
+                env["PERCEPT_BIN_CAPTION_PLACEMENT"] = bin_caption_placement
+            if record_wheel_targets:
+                env["PERCEPT_RECORD_WHEEL_TARGETS"] = "1"
             options = dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt" else dict(start_new_session=True)
             server = worker = None
             try:
@@ -282,7 +293,7 @@ def run_fixture(args, *, on_ready=None, bin_order=None):
                     env["USERPROFILE"] = os.environ["USERPROFILE"]
                 env.update(PERCEPT_BASE_URL=url, PERCEPT_OUTPUT=str(evidence), PERCEPT_BROWSER=str(browser),
                            PERCEPT_PLAYWRIGHT=str(module), PERCEPT_TASK=args.task, PERCEPT_LAYOUT=args.layout,
-                           PERCEPT_FIXTURE_LAYOUT="native" if args.broken_fixture else args.layout,
+                           PERCEPT_FIXTURE_LAYOUT=TASKS[args.task].baseline if args.broken_fixture else args.layout,
                            PERCEPT_POLICY=args.policy, PERCEPT_SCAN_STRATEGY=args.scan_strategy,
                            PERCEPT_RENDERING=args.rendering, PERCEPT_ROOT=str(ROOT), PERCEPT_PYTHON=sys.executable,
                            PERCEPT_SCRATCH=str(scratch))
