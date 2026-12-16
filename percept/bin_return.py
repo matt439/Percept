@@ -18,7 +18,7 @@ from .step_evidence import _accepted
 
 PROFILES = ("reference", "full")
 LAYOUTS = ("previous", "top")
-WHEEL_COMPARISONS = ("wheel-targets", "wheel-reacquisition")
+WHEEL_COMPARISONS = ("wheel-targets", "wheel-reacquisition", "wheel-second-column")
 
 
 def plan():

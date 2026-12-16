@@ -289,7 +289,7 @@ async function main() {
   assert(['previous','top'].includes(layout) && ['fixed','farther'].includes(order));
   if (recordWheelTargets) assert(placement,'Wheel target measurements require a caption placement');
   const strategies = recordWheelTargets
-    ? ['viewport-sweep-captions','identified-thumbnail-wheel','reacquire-thumbnail-wheel']
+    ? ['viewport-sweep-captions','identified-thumbnail-wheel','reacquire-thumbnail-wheel','second-column-wheel']
     : ['viewport-sweep-captions'];
   if (placement) assert(['overlay','below'].includes(placement) && layout === 'previous' &&
     strategies.includes(env.PERCEPT_SCAN_STRATEGY) && env.PERCEPT_POLICY === 'reference');

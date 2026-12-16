@@ -14,14 +14,17 @@ from .step_evidence import _accepted
 SWEEP = "viewport-sweep-captions"
 IDENTIFIED = "identified-thumbnail-wheel"
 REACQUIRE = "reacquire-thumbnail-wheel"
+SECOND_COLUMN = "second-column-wheel"
 SEARCH_NAMES = {
     SWEEP: "Viewport sweep",
     IDENTIFIED: "Identified-thumbnail wheel",
     REACQUIRE: "Tile-reacquiring wheel",
+    SECOND_COLUMN: "Second-column wheel",
 }
 COMPARISON_STRATEGIES = {
     "wheel-targets": (SWEEP, IDENTIFIED),
     "wheel-reacquisition": (IDENTIFIED, REACQUIRE),
+    "wheel-second-column": (REACQUIRE, SECOND_COLUMN),
 }
 
 
@@ -123,7 +126,7 @@ def _measure(case, summary, steps):
     _wheel_control(summary)
     scroll_indices = [i for i, step in enumerate(steps) if step["action"] and step["action"]["type"] == "scroll"
                       and step["receipt"]["status"] in ("applied", "no_effect")]
-    records = [_wheel_record(steps, i, wheel, summary["geometry"], identified=strategy in (IDENTIFIED, REACQUIRE))
+    records = [_wheel_record(steps, i, wheel, summary["geometry"], identified=strategy != SWEEP)
                for i, wheel in zip(scroll_indices, summary["scrolls"], strict=True)]
     return dict(result, wheels=records, looks_left=steps[-1]["view"]["budgets"]["looks_remaining"])
 
@@ -155,7 +158,7 @@ def _wheel_findings(name, result, steps=None):
             findings.append(dict(condition=condition, outcome=f"Look to read {target} for the wheel",
                                  explanation="This paid look supplied the current thumbnail name.",
                                  trace=[name], step=event["acquisition_step"]))
-            if (strategy == REACQUIRE and steps is not None and event["acquisition_step"] < event["step"] - 1):
+            if (strategy in (REACQUIRE, SECOND_COLUMN) and steps is not None and event["acquisition_step"] < event["step"] - 1):
                 preceding = steps[event["step"] - 2]
                 current_view = steps[event["step"] - 1]["view"]
                 if (_accepted(preceding, "look")
@@ -237,7 +240,11 @@ def summarize(output, measurements, *, comparison="wheel-targets", write=True):
                 outcome = "First different action in the same view"
                 detail = f"The searches matched for {prefix['matching_steps']} steps. "
                 wheel_step = prefix["sweep_first_wheel"]
-                baseline_label = "The viewport sweep" if comparison == "wheel-targets" else "The identified-thumbnail wheel"
+                baseline_label = {
+                    "wheel-targets": "The viewport sweep",
+                    "wheel-reacquisition": "The identified-thumbnail wheel",
+                    "wheel-second-column": "The tile-reacquiring wheel",
+                }[comparison]
                 detail += (f"{baseline_label} first wheeled at step {wheel_step}." if wheel_step is not None
                            else f"{baseline_label} did not wheel.")
             overviews.append(dict(condition=f"{'Adjacent' if order == 'fixed' else 'Farther'} Lighthouse · {placement} captions",
@@ -250,7 +257,7 @@ def summarize(output, measurements, *, comparison="wheel-targets", write=True):
             decisions[placement] = dict(gained_farther_and_preserved_adjacent=demonstrated, orders=paths)
             advice = ("Use the identified-thumbnail wheel for this layout." if demonstrated else
                       "The identified-thumbnail wheel did not demonstrate both the farther gain and adjacent preservation.")
-        else:
+        elif comparison == "wheel-reacquisition":
             gain = wheel_decision(adjacent["baseline_restored"], adjacent["candidate_restored"],
                                   distant["baseline_restored"], distant["candidate_restored"])
             base_farther = trials[f"farther-{placement}-{baseline_strategy}"]
@@ -271,6 +278,34 @@ def summarize(output, measurements, *, comparison="wheel-targets", write=True):
                 advice = "Identified a second wheel target and moved the bin farther, but did not restore the farther image."
             else:
                 advice = "The tile-reacquiring wheel did not identify a second wheel target or restore the farther image."
+        else:
+            gain = wheel_decision(adjacent["baseline_restored"], adjacent["candidate_restored"],
+                                  distant["baseline_restored"], distant["candidate_restored"])
+            base_farther = trials[f"farther-{placement}-{baseline_strategy}"]
+            cand_farther = trials[farther]
+            lighthouse_click = next((c for c in cand_farther["clicks"]
+                                     if c["role"] == "image" and c["label"] == "Lighthouse"), None)
+            opened_farther = lighthouse_click is not None and cand_farther["first_read"] is not None
+            looks_at_open = (traces[farther][lighthouse_click["step"] - 1]["view"]["budgets"]["looks_remaining"]
+                             if lighthouse_click is not None else None)
+            demonstrated = gain and any(w["after"] != w["before"] for w in cand_farther["wheels"])
+            decisions[placement] = dict(
+                gained_farther_and_preserved_adjacent=demonstrated,
+                opened_farther_lighthouse=opened_farther,
+                farther_lighthouse_read_step=cand_farther["first_read"],
+                farther_lighthouse_looks_after_close=cand_farther["looks_after_close"],
+                farther_lighthouse_open_step=lighthouse_click["step"] if lighthouse_click is not None else None,
+                farther_looks_left_at_lighthouse_open=looks_at_open,
+                farther_wheel_counts=[len(base_farther["wheels"]), len(cand_farther["wheels"])],
+                farther_final_offsets=[base_farther["wheels"][-1]["after"], cand_farther["wheels"][-1]["after"]],
+                orders=paths,
+            )
+            if demonstrated:
+                advice = "Use the second-column wheel for this layout."
+            elif opened_farther:
+                advice = "Read and opened the farther Lighthouse, but ran out of looks before native Restore."
+            else:
+                advice = "The second-column wheel did not read or restore the farther image."
         overviews.append(dict(condition=f"{placement.capitalize()} captions · both orders", outcome=advice,
                               explanation="Each successful path inspected Harbour and restored only Lighthouse.",
                               trace=[farther], step=trials[farther]["end_step"]))
@@ -278,7 +313,12 @@ def summarize(output, measurements, *, comparison="wheel-targets", write=True):
     report = dict(scene_qualification=True, policy_checks_passed=True, browser_version=environment[2],
                   decisions=decisions, trials=trials, findings=findings)
     if write:
-        component = output / ("bin-wheel" if comparison == "wheel-targets" else "bin-wheel-reacquisition")
+        component_names = {
+            "wheel-targets": "bin-wheel",
+            "wheel-reacquisition": "bin-wheel-reacquisition",
+            "wheel-second-column": "bin-wheel-second-column",
+        }
+        component = output / component_names[comparison]
         component.mkdir()
         save(component / "projected-traces.json", traces)
         save(component / "report.json", report)

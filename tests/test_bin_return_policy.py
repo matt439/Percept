@@ -358,3 +358,66 @@ class BinReturnPolicyTests(unittest.TestCase):
         still_unnamed = dict(image_b, ref="u2", bounds_css_px=dict(x=370, y=280, width=268, height=112))
         self.assertEqual(policy_b.next(dict(view_b, view_id="b2", fixation_css_px=dict(x=504, y=352),
                                             observed_regions=[still_unnamed]))["type"], "stop")
+
+    def test_second_column_wheel_records_sibling_column_sweeps_after_scroll_and_stops_at_end(self):
+        # Overlay: ignores 48px sidebar button and oversized block, records sibling thumbnail,
+        # sweeps second column after an applied scroll, opens Lighthouse if found, else reacquires.
+        policy, image, view = self._inspected_wheel("second-column-wheel")
+        sidebar = dict(image, ref="gen", observed_text_chunks=["Generate"],
+                       bounds_css_px=dict(x=50, y=440, width=200, height=48))
+        oversized = dict(image, ref="big", observed_text_chunks=["Big"],
+                         bounds_css_px=dict(x=650, y=100, width=200, height=300))
+        policy._record_sibling_column(dict(view, observed_regions=[sidebar, oversized]))
+        self.assertIsNone(policy.sibling_column_x)
+        sibling = dict(image, ref="meadow", observed_text_chunks=["Meadow"],
+                       bounds_css_px=dict(x=650, y=210, width=204, height=120))
+        policy._record_sibling_column(dict(view, observed_regions=[sibling]))
+        self.assertEqual(policy.sibling_column_x, 752.0)
+
+        # After an applied scroll, look across the second column on the current tile's framed row.
+        policy.accept(dict(type="scroll"), dict(status="applied"))
+        partial = dict(image, ref="garden", observed_text_chunks=None, reading_availability="look_again",
+                       bounds_css_px=dict(x=400, y=260, width=200, height=72))
+        look = policy.next(dict(view, view_id="after-scroll", observed_regions=[partial]))
+        self.assertEqual((look["type"], look["point_css_px"]), ("look", dict(x=752.0, y=320.0)))
+        policy.accept(look, dict(status="applied", new_view_id="right-col"))
+
+        # If Lighthouse is read in the second column, open it immediately.
+        lighthouse = dict(image, ref="lh", observed_text_chunks=["Lighthouse"],
+                          bounds_css_px=dict(x=650, y=260, width=204, height=120))
+        click = policy.next(dict(view, view_id="right-col", fixation_css_px=dict(x=752.0, y=320.0),
+                                 observed_regions=[lighthouse]))
+        self.assertEqual((click["type"], click["perceived_ref"]), ("pointer", "lh"))
+
+        # If another image is read instead, fall back to wheel reacquisition; a no_effect scroll stops cleanly.
+        policy2, image2, view2 = self._inspected_wheel("second-column-wheel")
+        policy2._record_sibling_column(dict(view2, observed_regions=[sibling]))
+        policy2.accept(dict(type="scroll"), dict(status="applied"))
+        l1 = policy2.next(dict(view2, view_id="s1", observed_regions=[partial]))
+        policy2.accept(l1, dict(status="applied", new_view_id="s2"))
+        cliffs = dict(sibling, ref="cliffs", observed_text_chunks=["Cliffs"])
+        l2 = policy2.next(dict(view2, view_id="s2", fixation_css_px=dict(x=752.0, y=320.0),
+                               observed_regions=[cliffs]))
+        self.assertEqual((l2["type"], l2["point_css_px"]), ("look", dict(x=500, y=270)))
+        policy2.accept(dict(type="scroll"), dict(status="no_effect"))
+        policy2.reacquiring_tile = False
+        read_tile = dict(image2, ref="garden-read", observed_text_chunks=["Garden"])
+        stop = policy2.next(dict(view2, view_id="s3", observed_regions=[read_tile]))
+        self.assertEqual((stop["type"], stop["summary"]), ("stop", "The bin search reached its end."))
+
+        # Below-caption mode uses box.y + inspected_tile.height for the second-column look.
+        policy_b, image_b, _, view_b = self._inspected_below("second-column-wheel")
+        sibling_b = dict(image_b, ref="meadow-b", bounds_css_px=dict(x=652, y=186, width=266, height=144))
+        policy_b._record_sibling_column(dict(view_b, observed_regions=[sibling_b]))
+        self.assertEqual(policy_b.sibling_column_x, 785.0)
+        policy_b.accept(dict(type="scroll"), dict(status="applied"))
+        unnamed_b = dict(image_b, ref="orchard-b", bounds_css_px=dict(x=370, y=240, width=268, height=124))
+        look_b = policy_b.next(dict(view_b, view_id="b1", observed_regions=[unnamed_b]))
+        self.assertEqual((look_b["type"], look_b["point_css_px"]), ("look", dict(x=785.0, y=352)))
+
+        # Single-column bin (no sibling column ever observed) degrades cleanly to reacquire-thumbnail-wheel.
+        single, img_s, view_s = self._inspected_wheel("second-column-wheel")
+        single.accept(dict(type="scroll"), dict(status="applied"))
+        self.assertIsNone(single.sibling_column_x)
+        action_s = single.next(dict(view_s, view_id="single", observed_regions=[partial]))
+        self.assertEqual(action_s["type"], "look")

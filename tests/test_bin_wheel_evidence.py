@@ -240,3 +240,73 @@ class BinWheelEvidenceTests(unittest.TestCase):
                 self.assertEqual(dec["orders"]["fixed"]["looks_difference"], 0)
             with self.assertRaisesRegex(ValueError, "first verified wheel fixed"):
                 summarize(None, make_measurements(break_first_wheel=True), comparison="wheel-reacquisition", write=False)
+
+    def test_second_column_summary_records_farther_lighthouse_open_and_enforces_first_wheel(self):
+        from unittest.mock import patch
+        from percept.bin_caption_placement import cases
+        from percept.bin_wheel_evidence import SECOND_COLUMN, summarize
+
+        def make_steps(count, *, diverged_at=None):
+            out = []
+            for idx in range(1, count + 1):
+                action = dict(type="look", view_id=f"v{idx}", action_id=f"a{idx}",
+                              point_css_px=dict(x=500, y=300), dwell_ms=250)
+                if idx == 2:
+                    action = dict(type="scroll", view_id="v2", action_id="a2",
+                                  at_css_px=dict(x=500, y=300), delta_x_css_px=0, delta_y_css_px=144)
+                elif diverged_at == idx:
+                    action["point_css_px"] = dict(x=785, y=360)
+                out.append(dict(
+                    view=dict(view_id=f"v{idx}", fixation_css_px=dict(x=500, y=300),
+                              observed_regions=[], budgets=dict(looks_remaining=40 - idx)),
+                    action=action,
+                    receipt=dict(view_id=f"v{idx}", action_id=f"a{idx}",
+                                 new_view_id=f"v{idx + 1}", status="applied"),
+                ))
+            return out
+
+        def make_measurements(*, break_first_wheel=False):
+            run_meta = dict(source=dict(pin="p"), toolchain=dict(py="3"))
+            summary = dict(original_geometry={}, geometry={}, original={}, treatment={},
+                           browser_version="159", playwright_core_version="1.65")
+            rows = []
+            for case in cases("wheel-second-column"):
+                farther = case["order"] == "farther"
+                cand = case["strategy"] == SECOND_COLUMN
+                if not farther:
+                    steps = make_steps(3)
+                elif not cand:
+                    steps = make_steps(4)
+                else:
+                    steps = make_steps(5, diverged_at=1 if break_first_wheel else 3)
+                rows.append((case, run_meta, summary, steps))
+            return rows
+
+        def fake_measure(case, summary, steps):
+            farther = case["order"] == "farther"
+            cand = case["strategy"] == SECOND_COLUMN
+            w1 = dict(step=2, target_label="Orchard", target_ref="r1", native_role="image", native_id=10,
+                      acquisition_step=1, x=500, y=300, dy=144, before=859, after=1003, maximum=1430)
+            wheels = [] if not farther else [w1]
+            clicks = [dict(role="image", identity=2, label="Lighthouse", step=4)] if (farther and cand) else []
+            return dict(case=case, recovered=not farther, clicks=clicks, close_step=1,
+                        first_read=2 if not farther else (4 if cand else None),
+                        looks_after_close=9 if not farther else (23 if cand else None),
+                        offsets=dict(after_close=859), end_step=len(steps), remaining_binned=17 if not farther else 18,
+                        harbour_read=1, outside_wheels=[], gallery=["Lighthouse"] if not farther else [],
+                        bin=[], total_looks=10, wheels=wheels, looks_left=0 if farther else 20)
+
+        with patch("percept.bin_wheel_evidence._measure", side_effect=fake_measure):
+            report = summarize(None, make_measurements(), comparison="wheel-second-column", write=False)
+            for placement in ("overlay", "below"):
+                dec = report["decisions"][placement]
+                self.assertTrue(dec["opened_farther_lighthouse"])
+                self.assertFalse(dec["gained_farther_and_preserved_adjacent"])
+                self.assertEqual(dec["farther_lighthouse_read_step"], 4)
+                self.assertEqual(dec["farther_lighthouse_looks_after_close"], 23)
+                self.assertEqual(dec["farther_lighthouse_open_step"], 4)
+                self.assertEqual(dec["farther_looks_left_at_lighthouse_open"], 36)
+                self.assertIsNone(dec["orders"]["farther"]["looks_difference"])
+                self.assertEqual(dec["orders"]["fixed"]["looks_difference"], 0)
+            with self.assertRaisesRegex(ValueError, "first verified wheel fixed"):
+                summarize(None, make_measurements(break_first_wheel=True), comparison="wheel-second-column", write=False)

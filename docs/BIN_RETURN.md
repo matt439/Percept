@@ -132,3 +132,33 @@ python -m percept.bin_caption_placement replay $out --output "$out/rebuilt"
 ```
 
 [Post-scroll wheel evidence, baseline match and replay checks](VALIDATION.md#reacquiring-a-thumbnail-to-scroll-after-the-bin-moves)
+
+## Does sweeping the bin's second column after a verified scroll recover the farther image?
+
+**It reads and opens the farther Lighthouse on both placements, but neither path restores it within 40 looks.** Looking across the observed second thumbnail column after each verified scroll kept the first wheel and both adjacent recoveries fixed, avoided the left-sidebar detour and opened Lighthouse's native lightbox on both farther paths (after 23 post-close looks with overlays and 26 with names below). Inside the lightbox, finding native **Restore** takes 20 paid looks under the current search, leaving 12 looks (overlay) and 11 looks (below) too few to reach Restore. [Open the four matched paths](../artifacts/bin-wheel-second-column-study/index.html)
+
+| Position and caption | Tile-reacquiring wheel | Second-column wheel |
+| --- | --- | --- |
+| Adjacent, overlaid | No wheel needed. Read and opened Lighthouse at step 19, restored at 40. | Same 41 steps, including the final stop. [Lighthouse click](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-1-19) |
+| Adjacent, plain name below | No wheel needed. Read Lighthouse at step 15, opened it at 16, restored at 37. | Same 38 steps. [Lighthouse click](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-3-16) |
+| Farther, overlaid | Wheeled on Orchard (27) and Garden (39, `1003 -> 1147`). Stopped at 45 without reading Lighthouse. | Same first wheel at 27. Swept right column, wheeled on Garden at 31 (`1003 -> 1147`), read and opened Lighthouse at 33 (12 looks left). Exhausted looks in the lightbox at 46. [First divergence](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-2-28) · [Lighthouse open](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-2-33) · [Stop](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-2-46) |
+| Farther, plain name below | Wheeled on Harbour (25), Orchard (28), Garden (31) and Cove (36, to 1430). Stopped at 47 without reading Lighthouse. | Same first wheel at 25. Swept right column, wheeled on Orchard at 29 (`1003 -> 1147`) and Garden at 33 (`1147 -> 1291`), read and opened Lighthouse at 35 (11 looks left). Exhausted looks in the lightbox at 47. [First divergence](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-4-26) · [Lighthouse open](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-4-35) · [Stop](../artifacts/bin-wheel-second-column-study/index.html#component-1-run-4-47) |
+
+Because the baseline never read Lighthouse on either farther path, the paired difference in looks to first post-close reading remains unset on both farther pairs. On both adjacent pairs the traces matched identically (`looks_difference = 0`).
+
+The comparison holds the 18 images, both bin orders, both caption placements, the previous-position return, the first verified wheel and the 40-look and 60-action budgets fixed. From projected views before scrolling, the candidate records the horizontal centre of the first non-overlapping thumbnail-sized sibling in the bin (`x = 785.2`). After each applied scroll, it spends one paid look across that second column on the current tile's framed row before returning to reacquire and wheel again.
+
+### Reproduce the second-column comparison
+
+Choose fresh output directories. The four matched strategy pairs cover both placements and both orders, plus two fresh repeats of the farther candidate paths.
+
+```powershell
+$aura = 'C:/Projects/AuraDream'
+$pw = 'C:/Projects/DeckLab/decklab/ui_review/node_modules/playwright-core'
+$out = 'artifacts/my-bin-wheel-second-column'
+python -m percept.bin_caption_placement preview --compare wheel-second-column
+python -m percept.bin_caption_placement run --compare wheel-second-column --auradream $aura --fixture-python "$aura/.venv/Scripts/python.exe" --playwright $pw --jobs 3 --output $out
+python -m percept.bin_caption_placement replay $out --output "$out/rebuilt"
+```
+
+[Second-column wheel evidence, baseline match and replay checks](VALIDATION.md#sweeping-the-bins-second-column-after-scrolling)

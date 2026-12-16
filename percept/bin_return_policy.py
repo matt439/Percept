@@ -7,8 +7,9 @@ from .core import Box
 from .demo import BASELINE, ScanPolicy, run
 
 
-CAPTION_SWEEPS = ("viewport-sweep-captions", "identified-thumbnail-wheel", "reacquire-thumbnail-wheel")
-WHEEL_STRATEGIES = ("identified-thumbnail-wheel", "reacquire-thumbnail-wheel")
+CAPTION_SWEEPS = ("viewport-sweep-captions", "identified-thumbnail-wheel", "reacquire-thumbnail-wheel", "second-column-wheel")
+WHEEL_STRATEGIES = ("identified-thumbnail-wheel", "reacquire-thumbnail-wheel", "second-column-wheel")
+REACQUIRE_STRATEGIES = ("reacquire-thumbnail-wheel", "second-column-wheel")
 STRATEGIES = ("coverage", "viewport-sweep", *CAPTION_SWEEPS)
 
 
@@ -71,6 +72,9 @@ class BinReturnPolicy(ScanPolicy):
         self.reacquiring_tile = False
         self.reacquire_stage = 0
         self.reacquire_blocked = False
+        self.sibling_column_x = None
+        self.post_scroll = False
+        self.sibling_points = []
 
     def matches_button(self, label, goal):
         return label == goal or (goal == "Restore" and label == "↶ Restore")
@@ -134,6 +138,8 @@ class BinReturnPolicy(ScanPolicy):
         self.reacquiring_tile = False
         self.reacquire_stage = 0
         self.reacquire_blocked = False
+        self.post_scroll = reason == "scroll"
+        self.sibling_points.clear()
 
     def _fresh(self, points):
         # Nearby samples cover the same word-sized patch. Projected boxes can
@@ -220,13 +226,52 @@ class BinReturnPolicy(ScanPolicy):
         point = (x, y)
         return (point, 1) if point != (fix_x, fix_y) and point not in self.visited else None
 
+    def _record_sibling_column(self, view):
+        if self.inspected_tile is None or self.sibling_column_x is not None:
+            return
+        grid = view["geometry_grid_css_px"]
+        for region in view["observed_regions"]:
+            if (region["perceived_affordance"] != "button_like"
+                    or region["pointer_permission"] != "click_and_hover"
+                    or region["geometry_quality"] == "uncertain"):
+                continue
+            box = Box(**region["bounds_css_px"])
+            disjoint = (box.x >= self.inspected_tile.x + self.inspected_tile.width
+                        or box.x + box.width <= self.inspected_tile.x)
+            if (disjoint and abs(box.width - self.inspected_tile.width) <= max(grid * 4, 16)
+                    and self.inspected_tile.height - grid <= box.height <= self.inspected_tile.height * 2):
+                self.sibling_column_x = box.centre()[0]
+                return
+
+    def _post_scroll_sibling_point(self, view, height):
+        fix_y = view["fixation_css_px"]["y"]
+        column, _ = self.inspected_tile.centre()
+        grid = view["geometry_grid_css_px"]
+        min_height = max(44, self.inspected_tile.height / 2)
+        y = fix_y
+        for region in view["observed_regions"]:
+            if (region["pointer_permission"] != "click_and_hover"
+                    or region["geometry_quality"] == "uncertain"):
+                continue
+            box = Box(**region["bounds_css_px"])
+            if (box.x <= column < box.x + box.width
+                    and abs(box.width - self.inspected_tile.width) <= grid
+                    and box.height >= min_height):
+                if self.caption_offset is not None:
+                    y = max(0, min(height - 1, box.y + self.inspected_tile.height))
+                else:
+                    offset = self.tile_top_offset if box.centre()[1] >= fix_y else box.height + self.tile_bottom_offset
+                    y = max(0, min(height - 1, box.y + offset))
+                break
+        return self.sibling_column_x, y
+
     def _identified_wheel(self, view, tile, height):
         if tile is not None:
             self.reacquiring_tile = False
             self.reacquire_stage = 0
             return self._action(view, "scroll", at_css_px=dict(zip(("x", "y"), tile.centre())),
                                 delta_x_css_px=0, delta_y_css_px=round(height * .20))
-        if self.scan_strategy == "reacquire-thumbnail-wheel":
+        if self.scan_strategy in REACQUIRE_STRATEGIES:
             target = self._reacquire_tile_point(view, height)
             if target is not None:
                 point, stage = target
@@ -244,10 +289,20 @@ class BinReturnPolicy(ScanPolicy):
 
     def _search_gallery(self, view, width, height):
         identified_wheel = self.scan_strategy in WHEEL_STRATEGIES
+        if self.scan_strategy == "second-column-wheel":
+            self._record_sibling_column(view)
         tile = self._wheel_tile(view) if identified_wheel else None
         if tile is not None:
             self.wheel_fixation = tuple(view["fixation_css_px"][k] for k in ("x", "y"))
         if self.reacquiring_tile:
+            return self._identified_wheel(view, tile, height)
+        if (self.scan_strategy == "second-column-wheel" and self.post_scroll and not self.end_of_list
+                and self.sibling_column_x is not None and self.inspected_tile is not None):
+            if not self.sibling_points:
+                self.sibling_points = [self._post_scroll_sibling_point(view, height)]
+            sibling = self._fresh(self.sibling_points)
+            if sibling is not None:
+                return self._look(view, sibling)
             return self._identified_wheel(view, tile, height)
         # Inspect the center of each image-sized shape, as in the list scene.
         # A familiar location still needs a current readable caption.
