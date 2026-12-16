@@ -18,6 +18,7 @@ from .step_evidence import _accepted
 
 PROFILES = ("reference", "full")
 LAYOUTS = ("previous", "top")
+WHEEL_COMPARISONS = ("wheel-targets", "wheel-reacquisition")
 
 
 def plan():
@@ -31,7 +32,7 @@ def plan():
 def trial_name(case):
     if "placement" in case:
         name = f"{case['order']}-{case['placement']}"
-        if case.get("comparison") == "wheel-targets":
+        if case.get("comparison") in WHEEL_COMPARISONS:
             name += f"-{case['strategy']}"
         return name + ("-repeat" if case["repeat"] else "")
     profile = case.get("strategy", case["profile"])
@@ -126,7 +127,7 @@ def _episode(args, case):
                                   policy=case["profile"], layout=case["layout"], max_looks=None,
                                   broken_fixture=False, output=output)
     code = auradream.run_fixture(run_args, bin_order=case["order"], bin_caption_placement=case.get("placement"),
-                                 record_wheel_targets=case.get("comparison") == "wheel-targets")
+                                 record_wheel_targets=case.get("comparison") in WHEEL_COMPARISONS)
     if code:
         raise ValueError(f"Fixture failed in {output}. Inspect its run.json and summary.json")
     return read_episode(output, case)

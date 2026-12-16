@@ -288,7 +288,9 @@ async function main() {
   const layout = env.PERCEPT_LAYOUT, order = env.PERCEPT_BIN_ORDER;
   assert(['previous','top'].includes(layout) && ['fixed','farther'].includes(order));
   if (recordWheelTargets) assert(placement,'Wheel target measurements require a caption placement');
-  const strategies = recordWheelTargets ? ['viewport-sweep-captions','identified-thumbnail-wheel'] : ['viewport-sweep-captions'];
+  const strategies = recordWheelTargets
+    ? ['viewport-sweep-captions','identified-thumbnail-wheel','reacquire-thumbnail-wheel']
+    : ['viewport-sweep-captions'];
   if (placement) assert(['overlay','below'].includes(placement) && layout === 'previous' &&
     strategies.includes(env.PERCEPT_SCAN_STRATEGY) && env.PERCEPT_POLICY === 'reference');
   const origin = new URL(env.PERCEPT_BASE_URL);

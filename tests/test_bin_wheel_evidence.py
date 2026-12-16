@@ -151,3 +151,92 @@ class BinWheelEvidenceTests(unittest.TestCase):
                 control["returned_offset"] += 1
             with self.assertRaises(ValueError):
                 _wheel_control(modified)
+
+    def test_paid_acquisition_rejects_text_retained_across_a_scroll(self):
+        steps, wheel, geometry = wheel_path("overlay", reacquired=False)
+        # Insert an applied scroll between the initial paid look and the final scroll
+        # while unlawfully keeping the same label without a new charged look.
+        mid_scroll = deepcopy(steps[1])
+        mid_scroll["view"]["view_id"] = "v2"
+        mid_scroll["action"]["view_id"] = "v2"
+        mid_scroll["action"]["action_id"] = "a2"
+        mid_scroll["receipt"].update(view_id="v2", action_id="a2", new_view_id="v3")
+        final_scroll = deepcopy(steps[1])
+        final_scroll["view"]["view_id"] = "v3"
+        final_scroll["action"]["view_id"] = "v3"
+        final_scroll["action"]["action_id"] = "a3"
+        final_scroll["receipt"].update(view_id="v3", action_id="a3", new_view_id="v4")
+        tampered = [steps[0], mid_scroll, final_scroll]
+        with self.assertRaisesRegex(ValueError, "charged look"):
+            _wheel_record(tampered, 2, wheel, geometry, identified=True)
+
+    def test_reacquisition_summary_enforces_fixed_first_wheel_and_reports_second_wheel(self):
+        from unittest.mock import patch
+        from percept.bin_caption_placement import cases
+        from percept.bin_wheel_evidence import IDENTIFIED, REACQUIRE, summarize
+
+        def make_steps(count, *, diverged_at=None, second_wheel=False):
+            out = []
+            for idx in range(1, count + 1):
+                action = dict(type="look", view_id=f"v{idx}", action_id=f"a{idx}",
+                              point_css_px=dict(x=500, y=300), dwell_ms=250)
+                if idx == 2:
+                    action = dict(type="scroll", view_id="v2", action_id="a2",
+                                  at_css_px=dict(x=500, y=300), delta_x_css_px=0, delta_y_css_px=144)
+                elif second_wheel and idx == 4:
+                    action = dict(type="scroll", view_id="v4", action_id="a4",
+                                  at_css_px=dict(x=500, y=360), delta_x_css_px=0, delta_y_css_px=144)
+                elif diverged_at == idx:
+                    action["point_css_px"] = dict(x=500, y=360)
+                out.append(dict(
+                    view=dict(view_id=f"v{idx}", fixation_css_px=dict(x=500, y=300),
+                              observed_regions=[], budgets=dict(looks_remaining=40 - idx)),
+                    action=action,
+                    receipt=dict(view_id=f"v{idx}", action_id=f"a{idx}",
+                                 new_view_id=f"v{idx + 1}", status="applied"),
+                ))
+            return out
+
+        def make_measurements(*, break_first_wheel=False):
+            run_meta = dict(source=dict(pin="p"), toolchain=dict(py="3"))
+            summary = dict(original_geometry={}, geometry={}, original={}, treatment={},
+                           browser_version="158", playwright_core_version="1.65")
+            rows = []
+            for case in cases("wheel-reacquisition"):
+                farther = case["order"] == "farther"
+                cand = case["strategy"] == REACQUIRE
+                if not farther:
+                    steps = make_steps(3)
+                elif not cand:
+                    steps = make_steps(4)
+                else:
+                    steps = make_steps(5, diverged_at=1 if break_first_wheel else 3, second_wheel=True)
+                rows.append((case, run_meta, summary, steps))
+            return rows
+
+        def fake_measure(case, summary, steps):
+            farther = case["order"] == "farther"
+            cand = case["strategy"] == REACQUIRE
+            w1 = dict(step=2, target_label="Orchard", target_ref="r1", native_role="image", native_id=10,
+                      acquisition_step=1, x=500, y=300, dy=144, before=859, after=1003, maximum=1430)
+            w2 = dict(step=4, target_label="Garden", target_ref="r2", native_role="image", native_id=12,
+                      acquisition_step=3, x=500, y=360, dy=144, before=1003, after=1147, maximum=1430)
+            wheels = [] if not farther else ([w1, w2] if cand else [w1])
+            return dict(case=case, recovered=not farther, clicks=[], close_step=1,
+                        first_read=2 if not farther else None, looks_after_close=9 if not farther else None,
+                        offsets=dict(after_close=859), end_step=len(steps), remaining_binned=17 if not farther else 18,
+                        harbour_read=1, outside_wheels=[], gallery=["Lighthouse"] if not farther else [],
+                        bin=[], total_looks=10, wheels=wheels, looks_left=0 if farther else 20)
+
+        with patch("percept.bin_wheel_evidence._measure", side_effect=fake_measure):
+            report = summarize(None, make_measurements(), comparison="wheel-reacquisition", write=False)
+            for placement in ("overlay", "below"):
+                dec = report["decisions"][placement]
+                self.assertTrue(dec["identified_second_wheel"])
+                self.assertFalse(dec["gained_farther_and_preserved_adjacent"])
+                self.assertEqual(dec["farther_wheel_counts"], [1, 2])
+                self.assertEqual(dec["farther_final_offsets"], [1003, 1147])
+                self.assertIsNone(dec["orders"]["farther"]["looks_difference"])
+                self.assertEqual(dec["orders"]["fixed"]["looks_difference"], 0)
+            with self.assertRaisesRegex(ValueError, "first verified wheel fixed"):
+                summarize(None, make_measurements(break_first_wheel=True), comparison="wheel-reacquisition", write=False)

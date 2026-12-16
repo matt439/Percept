@@ -24,6 +24,11 @@ def cases(comparison="placements"):
                    for order, placement in layouts for strategy in ("viewport-sweep-captions", "identified-thumbnail-wheel")]
         return designs + [dict(case, repeat=True) for case in designs
                           if case["order"] == "farther" and case["strategy"] == "identified-thumbnail-wheel"]
+    if comparison == "wheel-reacquisition":
+        designs = [dict(order=order, placement=placement, **fixed, strategy=strategy, comparison=comparison)
+                   for order, placement in layouts for strategy in ("identified-thumbnail-wheel", "reacquire-thumbnail-wheel")]
+        return designs + [dict(case, repeat=True) for case in designs
+                          if case["order"] == "farther" and case["strategy"] == "reacquire-thumbnail-wheel"]
     raise ValueError(f"Unknown bin comparison {comparison!r}")
 
 
@@ -35,11 +40,15 @@ def plan(comparison="placements"):
         result.update(comparison=comparison,
                       priority="For each placement, gain the farther selective restoration with a current identified "
                                "wheel target and preserve the adjacent recovery.")
+    elif comparison == "wheel-reacquisition":
+        result.update(comparison=comparison,
+                      priority="For each placement, keep the first verified wheel fixed, reacquire a post-scroll "
+                               "thumbnail to gain the farther selective restoration, and preserve the adjacent recovery.")
     return result
 
 
 def input_hashes(comparison="placements"):
-    extra = ("bin_wheel_evidence.py",) if comparison == "wheel-targets" else ()
+    extra = ("bin_wheel_evidence.py",) if comparison in ("wheel-targets", "wheel-reacquisition") else ()
     return frozen_inputs(("bin_caption_placement.py", "bin_caption_evidence.py", "bin_caption_geometry.cjs",
                           "benchmark.py", "matrix.py", *extra))
 
@@ -54,11 +63,12 @@ def evidence_hashes(study, comparison="placements"):
 
 
 def export_report(output, measurements, comparison):
-    if comparison == "wheel-targets":
+    if comparison in ("wheel-targets", "wheel-reacquisition"):
         from .bin_wheel_evidence import summarize
+        summarize(output, measurements, comparison=comparison)
     else:
         from .bin_caption_evidence import summarize
-    summarize(output, measurements)
+        summarize(output, measurements)
 
 
 def run(args):
@@ -99,7 +109,7 @@ def main(argv=None):
     preview = commands.add_parser("preview", help="list the matched paths and repeats")
     measure = commands.add_parser("run", help="measure the selected paths in fresh browser fixtures")
     for command in (preview, measure):
-        command.add_argument("--compare", choices=("placements", "wheel-targets"), default="placements")
+        command.add_argument("--compare", choices=("placements", "wheel-targets", "wheel-reacquisition"), default="placements")
     measure.add_argument("--auradream", type=Path, required=True)
     measure.add_argument("--fixture-python", type=Path, default=Path(sys.executable))
     measure.add_argument("--playwright", type=Path, required=True)
@@ -112,7 +122,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "preview":
-            if args.compare == "wheel-targets":
+            if args.compare in ("wheel-targets", "wheel-reacquisition"):
                 print("4 matched strategy pairs and 2 farther-order repeats, 10 fresh fixtures")
             else:
                 print("2 matched orders and 2 overlay repeats, 6 fresh fixtures")

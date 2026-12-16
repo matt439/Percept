@@ -7,7 +7,8 @@ from .core import Box
 from .demo import BASELINE, ScanPolicy, run
 
 
-CAPTION_SWEEPS = ("viewport-sweep-captions", "identified-thumbnail-wheel")
+CAPTION_SWEEPS = ("viewport-sweep-captions", "identified-thumbnail-wheel", "reacquire-thumbnail-wheel")
+WHEEL_STRATEGIES = ("identified-thumbnail-wheel", "reacquire-thumbnail-wheel")
 STRATEGIES = ("coverage", "viewport-sweep", *CAPTION_SWEEPS)
 
 
@@ -64,7 +65,12 @@ class BinReturnPolicy(ScanPolicy):
         self.end_of_list = False
         self.inspected_tile = None
         self.wheel_fixation = None
+        self.tile_top_offset = None
+        self.tile_bottom_offset = None
+        self.caption_offset = None
         self.reacquiring_tile = False
+        self.reacquire_stage = 0
+        self.reacquire_blocked = False
 
     def matches_button(self, label, goal):
         return label == goal or (goal == "Restore" and label == "↶ Restore")
@@ -77,9 +83,14 @@ class BinReturnPolicy(ScanPolicy):
                 thumbnail = _thumbnail_for_caption(view, caption)
                 if thumbnail:
                     box = Box(**thumbnail["bounds_css_px"])
-                    if self.scan_strategy == "identified-thumbnail-wheel" and goal == "Harbour":
+                    if self.scan_strategy in WHEEL_STRATEGIES and goal == "Harbour":
                         self.inspected_tile = box
                         self.wheel_fixation = tuple(view["fixation_css_px"][k] for k in ("x", "y"))
+                        fix_y = view["fixation_css_px"]["y"]
+                        self.tile_top_offset = fix_y - box.y
+                        self.tile_bottom_offset = fix_y - (box.y + box.height)
+                        self.caption_offset = (fix_y - caption["bounds_css_px"]["y"]
+                                               if caption["perceived_affordance"] == "text_block" else None)
                     point = dict(zip(("x", "y"), box.centre()))
                     return self._action(view, "pointer", operation="click",
                                         perceived_ref=thumbnail["ref"], point_css_px=point)
@@ -101,6 +112,7 @@ class BinReturnPolicy(ScanPolicy):
         if self.reacquiring_tile and action["type"] == "look" and receipt["status"] != "applied":
             self.reacquiring_tile = False
             self.wheel_fixation = None
+            self.reacquire_blocked = True
         if action["type"] == "scroll":
             if receipt["status"] == "applied":
                 self.begin_stage("scroll")
@@ -120,6 +132,8 @@ class BinReturnPolicy(ScanPolicy):
         self.last_thumbnail = None
         self.end_of_list = False
         self.reacquiring_tile = False
+        self.reacquire_stage = 0
+        self.reacquire_blocked = False
 
     def _fresh(self, points):
         # Nearby samples cover the same word-sized patch. Projected boxes can
@@ -152,12 +166,74 @@ class BinReturnPolicy(ScanPolicy):
                 return box
         return None
 
+    def _reacquire_tile_point(self, view, height):
+        """Spend a look on a current column tile to reacquire its name and demonstrated shape."""
+        if (self.inspected_tile is None or self.reacquire_blocked or self.reacquire_stage >= 2
+                or view["budgets"]["looks_remaining"] <= 0 or view["budgets"]["actions_remaining"] <= 1):
+            return None
+        column, _ = self.inspected_tile.centre()
+        grid = view["geometry_grid_css_px"]
+        fix_x, fix_y = view["fixation_css_px"]["x"], view["fixation_css_px"]["y"]
+        if self.caption_offset is not None:
+            captions = []
+            for region in view["observed_regions"]:
+                chunks = region["observed_text_chunks"] or ()
+                if (region["perceived_affordance"] == "text_block" and region["pointer_permission"] == "none"
+                        and region["geometry_quality"] != "uncertain" and len(chunks) == 1):
+                    cbox = Box(**region["bounds_css_px"])
+                    if (self.inspected_tile.x - grid <= cbox.x
+                            and cbox.x + cbox.width <= self.inspected_tile.x + self.inspected_tile.width + grid):
+                        captions.append(cbox)
+            if len(captions) == 1:
+                x = fix_x if self.inspected_tile.x <= fix_x < self.inspected_tile.x + self.inspected_tile.width else column
+                y = max(0, min(height - 1, captions[0].y + self.caption_offset))
+                point = (x, y)
+                if point != (fix_x, fix_y) and point not in self.visited:
+                    return point, 2
+        if self.reacquire_stage >= 1:
+            return None
+        min_height = max(44, self.inspected_tile.height / 2)
+        matches = []
+        for region in view["observed_regions"]:
+            if (region["perceived_affordance"] != "button_like"
+                    or region["pointer_permission"] != "click_and_hover"
+                    or region["geometry_quality"] == "uncertain"):
+                continue
+            box = Box(**region["bounds_css_px"])
+            if (box.x <= column < box.x + box.width
+                    and abs(box.width - self.inspected_tile.width) <= grid
+                    and box.height >= min_height):
+                matches.append((region, box))
+        if len(matches) != 1:
+            return None
+        region, box = matches[0]
+        x = fix_x if box.x <= fix_x < box.x + box.width else column
+        if self.caption_offset is not None:
+            if region["observed_text_chunks"] or box.height > self.inspected_tile.height * 2:
+                return None
+            y = max(0, min(height - 1, box.y + self.inspected_tile.height))
+        else:
+            if box.height >= self.inspected_tile.height - grid:
+                return None
+            offset = self.tile_top_offset if box.centre()[1] >= fix_y else box.height + self.tile_bottom_offset
+            y = max(0, min(height - 1, box.y + offset))
+        point = (x, y)
+        return (point, 1) if point != (fix_x, fix_y) and point not in self.visited else None
+
     def _identified_wheel(self, view, tile, height):
         if tile is not None:
             self.reacquiring_tile = False
+            self.reacquire_stage = 0
             return self._action(view, "scroll", at_css_px=dict(zip(("x", "y"), tile.centre())),
                                 delta_x_css_px=0, delta_y_css_px=round(height * .20))
-        if self.wheel_fixation is not None and not self.reacquiring_tile:
+        if self.scan_strategy == "reacquire-thumbnail-wheel":
+            target = self._reacquire_tile_point(view, height)
+            if target is not None:
+                point, stage = target
+                self.reacquiring_tile = True
+                self.reacquire_stage = stage
+                return self._look(view, point)
+        if self.wheel_fixation is not None and not self.reacquiring_tile and not self.reacquire_blocked:
             # A remembered fixation buys only a look. Test the new view's word and
             # thumbnail again before issuing the ordinary wheel at its current point.
             self.reacquiring_tile = True
@@ -167,7 +243,7 @@ class BinReturnPolicy(ScanPolicy):
                             answer_items=[], evidence=[])
 
     def _search_gallery(self, view, width, height):
-        identified_wheel = self.scan_strategy == "identified-thumbnail-wheel"
+        identified_wheel = self.scan_strategy in WHEEL_STRATEGIES
         tile = self._wheel_tile(view) if identified_wheel else None
         if tile is not None:
             self.wheel_fixation = tuple(view["fixation_css_px"][k] for k in ("x", "y"))

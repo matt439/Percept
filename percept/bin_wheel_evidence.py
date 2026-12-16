@@ -13,7 +13,16 @@ from .step_evidence import _accepted
 
 SWEEP = "viewport-sweep-captions"
 IDENTIFIED = "identified-thumbnail-wheel"
-SEARCH_NAMES = {SWEEP: "Viewport sweep", IDENTIFIED: "Identified-thumbnail wheel"}
+REACQUIRE = "reacquire-thumbnail-wheel"
+SEARCH_NAMES = {
+    SWEEP: "Viewport sweep",
+    IDENTIFIED: "Identified-thumbnail wheel",
+    REACQUIRE: "Tile-reacquiring wheel",
+}
+COMPARISON_STRATEGIES = {
+    "wheel-targets": (SWEEP, IDENTIFIED),
+    "wheel-reacquisition": (IDENTIFIED, REACQUIRE),
+}
 
 
 def _native_wheel(wheel):
@@ -31,7 +40,7 @@ def _paid_acquisition(steps, index, label):
     while index > 0:
         previous, current = steps[index - 1], steps[index]["view"]
         if (not any(label in (r["observed_text_chunks"] or ()) for r in previous["view"]["observed_regions"])
-                or previous["action"] and previous["action"]["type"] == "pointer"):
+                or previous["action"] and previous["action"]["type"] in ("pointer", "scroll")):
             if (_accepted(previous, "look") and previous["receipt"]["new_view_id"] == current["view_id"]
                     and previous["action"]["point_css_px"] == current["fixation_css_px"]
                     and current["budgets"]["looks_remaining"] == previous["view"]["budgets"]["looks_remaining"] - 1):
@@ -114,7 +123,7 @@ def _measure(case, summary, steps):
     _wheel_control(summary)
     scroll_indices = [i for i, step in enumerate(steps) if step["action"] and step["action"]["type"] == "scroll"
                       and step["receipt"]["status"] in ("applied", "no_effect")]
-    records = [_wheel_record(steps, i, wheel, summary["geometry"], identified=strategy == IDENTIFIED)
+    records = [_wheel_record(steps, i, wheel, summary["geometry"], identified=strategy in (IDENTIFIED, REACQUIRE))
                for i, wheel in zip(scroll_indices, summary["scrolls"], strict=True)]
     return dict(result, wheels=records, looks_left=steps[-1]["view"]["budgets"]["looks_remaining"])
 
@@ -135,8 +144,9 @@ def _prefix(sweep, candidate):
                 first_different_step=None if identical else common + 1, sweep_first_wheel=first_wheel)
 
 
-def _wheel_findings(name, result):
-    search = SEARCH_NAMES[result["case"]["strategy"]]
+def _wheel_findings(name, result, steps=None):
+    strategy = result["case"]["strategy"]
+    search = SEARCH_NAMES[strategy]
     findings = _findings(name, result, search=search, include_outside_wheels=False)
     condition = findings[0]["condition"]
     for event in result["wheels"]:
@@ -145,6 +155,16 @@ def _wheel_findings(name, result):
             findings.append(dict(condition=condition, outcome=f"Look to read {target} for the wheel",
                                  explanation="This paid look supplied the current thumbnail name.",
                                  trace=[name], step=event["acquisition_step"]))
+            if (strategy == REACQUIRE and steps is not None and event["acquisition_step"] < event["step"] - 1):
+                preceding = steps[event["step"] - 2]
+                current_view = steps[event["step"] - 1]["view"]
+                if (_accepted(preceding, "look")
+                        and preceding["receipt"]["new_view_id"] == current_view["view_id"]
+                        and preceding["action"]["point_css_px"] == current_view["fixation_css_px"]
+                        and current_view["budgets"]["looks_remaining"] == preceding["view"]["budgets"]["looks_remaining"] - 1):
+                    findings.append(dict(condition=condition, outcome=f"Look to frame {target} for the wheel",
+                                         explanation="This paid look reacquired the thumbnail's demonstrated shape.",
+                                         trace=[name], step=event["step"] - 1))
         detail = (f"The native wheel at ({event['x']:g}, {event['y']:g}) reached a {event['native_role']}. "
                   f"The bin offset was {event['before']:g} before input and {event['after']:g} afterward, "
                   f"with a maximum of {event['maximum']:g} CSS pixels.")
@@ -157,10 +177,13 @@ def _wheel_findings(name, result):
     return findings
 
 
-def summarize(output, measurements, *, write=True):
+def summarize(output, measurements, *, comparison="wheel-targets", write=True):
     from .bin_caption_placement import cases
 
-    expected = {trial_name(c): c for c in cases("wheel-targets")}
+    if comparison not in COMPARISON_STRATEGIES:
+        raise ValueError(f"Unknown wheel comparison {comparison!r}")
+    baseline_strategy, candidate_strategy = COMPARISON_STRATEGIES[comparison]
+    expected = {trial_name(c): c for c in cases(comparison)}
     trials, traces, starts = {}, {}, {}
     environment = None
     for case, run, summary, steps in measurements:
@@ -180,19 +203,32 @@ def summarize(output, measurements, *, write=True):
         raise ValueError("The wheel decision needs both placements, orders, strategies and unchanged repeats")
     decisions, overviews = {}, []
     for placement in PLACEMENTS:
-        farther = f"farther-{placement}-{IDENTIFIED}"
+        farther = f"farther-{placement}-{candidate_strategy}"
         repeated = farther + "-repeat"
         if traces[farther] != traces[repeated] or any(
                 trials[farther][k] != trials[repeated][k] for k in trials[farther] if k != "case"):
-            raise ValueError("The repeated identified-thumbnail search must reproduce its full trace and verdict")
+            raise ValueError("The repeated candidate wheel search must reproduce its full trace and verdict")
         paths = {}
         for order in ORDERS:
-            old_name, new_name = [f"{order}-{placement}-{strategy}" for strategy in SEARCH_NAMES]
+            old_name = f"{order}-{placement}-{baseline_strategy}"
+            new_name = f"{order}-{placement}-{candidate_strategy}"
             old, new = trials[old_name], trials[new_name]
             prefix = _prefix(traces[old_name], traces[new_name])
             a, b = old["looks_after_close"], new["looks_after_close"]
-            paths[order] = dict(sweep_restored=old["recovered"], identified_restored=new["recovered"],
-                                looks_difference=None if a is None or b is None else b - a, **prefix)
+            if comparison == "wheel-targets":
+                paths[order] = dict(sweep_restored=old["recovered"], identified_restored=new["recovered"],
+                                    looks_difference=None if a is None or b is None else b - a, **prefix)
+            else:
+                if order == "farther":
+                    if (not old["wheels"] or prefix["matching_steps"] < old["wheels"][0]["step"]
+                            or not new["wheels"] or new["wheels"][0] != old["wheels"][0]):
+                        raise ValueError("The post-scroll comparison must keep the first verified wheel fixed")
+                paths[order] = dict(baseline_restored=old["recovered"], candidate_restored=new["recovered"],
+                                    looks_difference=None if a is None or b is None else b - a,
+                                    matching_steps=prefix["matching_steps"],
+                                    identical_trace=prefix["identical_trace"],
+                                    first_different_step=prefix["first_different_step"],
+                                    baseline_first_wheel=prefix["sweep_first_wheel"])
             diverged = prefix["first_different_step"]
             if diverged is None:
                 outcome = "The two searches reproduced the same path"
@@ -201,25 +237,48 @@ def summarize(output, measurements, *, write=True):
                 outcome = "First different action in the same view"
                 detail = f"The searches matched for {prefix['matching_steps']} steps. "
                 wheel_step = prefix["sweep_first_wheel"]
-                detail += (f"The viewport sweep first wheeled at step {wheel_step}." if wheel_step is not None
-                           else "The viewport sweep did not wheel.")
+                baseline_label = "The viewport sweep" if comparison == "wheel-targets" else "The identified-thumbnail wheel"
+                detail += (f"{baseline_label} first wheeled at step {wheel_step}." if wheel_step is not None
+                           else f"{baseline_label} did not wheel.")
             overviews.append(dict(condition=f"{'Adjacent' if order == 'fixed' else 'Farther'} Lighthouse · {placement} captions",
                                   outcome=outcome, explanation=detail, trace=[new_name], step=diverged or new["end_step"]))
         adjacent, distant = paths["fixed"], paths["farther"]
-        gain = wheel_decision(adjacent["sweep_restored"], adjacent["identified_restored"],
-                              distant["sweep_restored"], distant["identified_restored"])
-        demonstrated = gain and any(w["after"] != w["before"] for w in trials[farther]["wheels"])
-        decisions[placement] = dict(gained_farther_and_preserved_adjacent=demonstrated, orders=paths)
-        advice = ("Use the identified-thumbnail wheel for this layout." if demonstrated else
-                  "The identified-thumbnail wheel did not demonstrate both the farther gain and adjacent preservation.")
+        if comparison == "wheel-targets":
+            gain = wheel_decision(adjacent["sweep_restored"], adjacent["identified_restored"],
+                                  distant["sweep_restored"], distant["identified_restored"])
+            demonstrated = gain and any(w["after"] != w["before"] for w in trials[farther]["wheels"])
+            decisions[placement] = dict(gained_farther_and_preserved_adjacent=demonstrated, orders=paths)
+            advice = ("Use the identified-thumbnail wheel for this layout." if demonstrated else
+                      "The identified-thumbnail wheel did not demonstrate both the farther gain and adjacent preservation.")
+        else:
+            gain = wheel_decision(adjacent["baseline_restored"], adjacent["candidate_restored"],
+                                  distant["baseline_restored"], distant["candidate_restored"])
+            base_farther = trials[f"farther-{placement}-{baseline_strategy}"]
+            cand_farther = trials[farther]
+            second_wheel = (len(cand_farther["wheels"]) >= 2
+                            and cand_farther["wheels"][1]["after"] > cand_farther["wheels"][1]["before"])
+            demonstrated = gain and second_wheel
+            decisions[placement] = dict(
+                gained_farther_and_preserved_adjacent=demonstrated,
+                identified_second_wheel=second_wheel,
+                farther_wheel_counts=[len(base_farther["wheels"]), len(cand_farther["wheels"])],
+                farther_final_offsets=[base_farther["wheels"][-1]["after"], cand_farther["wheels"][-1]["after"]],
+                orders=paths,
+            )
+            if demonstrated:
+                advice = "Use the tile-reacquiring wheel for this layout."
+            elif second_wheel:
+                advice = "Identified a second wheel target and moved the bin farther, but did not restore the farther image."
+            else:
+                advice = "The tile-reacquiring wheel did not identify a second wheel target or restore the farther image."
         overviews.append(dict(condition=f"{placement.capitalize()} captions · both orders", outcome=advice,
                               explanation="Each successful path inspected Harbour and restored only Lighthouse.",
                               trace=[farther], step=trials[farther]["end_step"]))
-    findings = overviews + [f for name, result in trials.items() for f in _wheel_findings(name, result)]
+    findings = overviews + [f for name, result in trials.items() for f in _wheel_findings(name, result, traces[name])]
     report = dict(scene_qualification=True, policy_checks_passed=True, browser_version=environment[2],
                   decisions=decisions, trials=trials, findings=findings)
     if write:
-        component = output / "bin-wheel"
+        component = output / ("bin-wheel" if comparison == "wheel-targets" else "bin-wheel-reacquisition")
         component.mkdir()
         save(component / "projected-traces.json", traces)
         save(component / "report.json", report)

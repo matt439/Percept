@@ -102,3 +102,33 @@ python -m percept.bin_caption_placement replay $out --output "$out/rebuilt"
 ```
 
 [Wheel input, inventory and replay checks](VALIDATION.md#scrolling-on-an-identified-bin-thumbnail)
+
+## Can the search identify a second thumbnail to scroll after the bin moves?
+
+**Yes for identifying another wheel target, and no for restoring the farther image.** Spending a look on the current column tile let both farther searches reacquire a verified thumbnail and scroll farther while keeping the first wheel and both adjacent recoveries fixed. With overlaid captions, the search framed **Garden** and wheeled from 1003 to 1147 CSS pixels. With plain names below, it reacquired **Orchard**, **Garden** and **Cove** in sequence and wheeled all the way to the bin's 1430-pixel maximum. Both farther paths still exhausted their 40 looks without sweeping the right column where Lighthouse sat, leaving all 18 images binned. [Open the four matched paths](../artifacts/bin-wheel-reacquisition-study/index.html)
+
+| Position and caption | Identified-thumbnail wheel | Tile-reacquiring wheel |
+| --- | --- | --- |
+| Adjacent, overlaid | No wheel needed. Read and opened Lighthouse at step 19, restored at 40. | Same 41 steps, including the final stop. [Lighthouse click](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-1-19) |
+| Adjacent, plain name below | No wheel needed. Read Lighthouse at step 15, opened it at 16, restored at 37. | Same 38 steps. [Lighthouse click](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-3-16) |
+| Farther, overlaid | Wheeled on Orchard at 27 (`859 -> 1003`). Stopped at 38 on partial Garden with 6 looks left. | Same first wheel at 27. Framed Garden at 38 and wheeled on it at 39 (`1003 -> 1147`, 5 looks left). Exhausted looks at 45. [Garden look](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-2-38) · [Garden wheel](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-2-39) · [Stop](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-2-45) |
+| Farther, plain name below | Wheeled on Harbour at 25 (`859 -> 1003`). Stopped at 28 on unnamed Orchard with 16 looks left. | Same first wheel at 25. Reacquired and wheeled on Orchard at 28 (`1003 -> 1147`), Garden at 31 (`1147 -> 1291`) and Cove at 36 (`1291 -> 1430`, 10 looks left). Exhausted looks at 47. [Orchard wheel](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-4-28) · [Cove wheel](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-4-36) · [Stop](../artifacts/bin-wheel-reacquisition-study/index.html#component-1-run-4-47) |
+
+At offset 1147, **Lighthouse** was already inside the bin viewport in the right column (`x = 652.5–926`), and it remained visible at 1291 and 1430. Neither farther search looked into that column after scrolling. After each wheel, the search stayed fixated on the left-column thumbnail while the three peripheral-cue slots filled with earlier DOM controls in the left sidebar. The overlay search spent its last five looks reading Cove and left-sidebar controls; the below-caption search spent its last ten looks on left-sidebar controls and unnamed River. Because neither farther path read Lighthouse, the paired difference in looks to first post-close reading remains unset on both farther pairs.
+
+The comparison holds the 18 images, both bin orders, both caption placements, the previous-position return, the first verified wheel and the reference sweep's 40-look and 60-action budgets fixed. From the Harbour inspection view, the candidate records its vertical framing relative to the inspected tile (and below-thumbnail caption when plain text). When it needs to scroll and sees a unique column-matching thumbnail that is vertically clipped or unnamed, it spends a paid look to reacquire its name and demonstrated shape before issuing any wheel.
+
+### Reproduce the post-scroll reacquisition comparison
+
+Choose fresh output directories. The four matched strategy pairs cover both placements and both orders, plus two fresh repeats of the farther candidate paths.
+
+```powershell
+$aura = 'C:/Projects/AuraDream'
+$pw = 'C:/Projects/DeckLab/decklab/ui_review/node_modules/playwright-core'
+$out = 'artifacts/my-bin-wheel-reacquisition'
+python -m percept.bin_caption_placement preview --compare wheel-reacquisition
+python -m percept.bin_caption_placement run --compare wheel-reacquisition --auradream $aura --fixture-python "$aura/.venv/Scripts/python.exe" --playwright $pw --jobs 3 --output $out
+python -m percept.bin_caption_placement replay $out --output "$out/rebuilt"
+```
+
+[Post-scroll wheel evidence, baseline match and replay checks](VALIDATION.md#reacquiring-a-thumbnail-to-scroll-after-the-bin-moves)

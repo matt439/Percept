@@ -227,3 +227,134 @@ class BinReturnPolicyTests(unittest.TestCase):
         for status in ("stale", "no_effect", "rejected"):
             policy.accept({"type": "pointer"}, {"status": status})
         self.assertEqual(policy.stage, 0)
+
+    def _inspected_below(self, strategy="reacquire-thumbnail-wheel", *, tile_height=112, fix_y=292, cap_y=332):
+        image = dict(ref="harbour-img", perceived_affordance="button_like", pointer_permission="click_and_hover",
+                     geometry_quality="rounded", observed_text_chunks=None, reading_availability="look_again",
+                     bounds_css_px=dict(x=370, y=cap_y - tile_height, width=268, height=tile_height))
+        caption = dict(ref="harbour-word", perceived_affordance="text_block", pointer_permission="none",
+                       geometry_quality="rounded", observed_text_chunks=["Harbour"], reading_availability="readable_now",
+                       bounds_css_px=dict(x=472, y=cap_y, width=64, height=20))
+        view = dict(view_id="initial", observed_regions=[image, caption], peripheral_cues=[], geometry_grid_css_px=4,
+                    fixation_css_px=dict(x=504, y=fix_y), viewport_css_px=dict(width=960, height=720),
+                    budgets=dict(actions_remaining=40, looks_remaining=22))
+        policy = BinReturnPolicy(strategy)
+        open_image = policy.next(view)
+        self.assertEqual(open_image["perceived_ref"], "harbour-img")
+        policy.accept(open_image, dict(status="applied"))
+        policy.accept(dict(type="pointer", point_css_px=dict(x=800, y=30)), dict(status="applied"))
+        return policy, image, caption, view
+
+    def test_reacquire_wheel_reframes_clipped_overlaid_tile_and_scrolls(self):
+        for clipped in ("bottom", "top"):
+            with self.subTest(clipped=clipped):
+                policy, image, view = self._inspected_wheel("reacquire-thumbnail-wheel")
+                # Fixation at (505, 270) is offset horizontally from tile centre 500;
+                # reacquisition must preserve fixation.x so clipped width stays matched.
+                policy.wheel_fixation = (505, 270)
+                policy.tile_top_offset = 60
+                policy.tile_bottom_offset = -60
+                if clipped == "bottom":
+                    partial = dict(image, ref="garden-part", observed_text_chunks=["Garden"],
+                                   bounds_css_px=dict(x=400, y=260, width=200, height=72))
+                    expected_y = 320
+                    full_y = 260
+                else:
+                    partial = dict(image, ref="garden-part", observed_text_chunks=["Garden"],
+                                   bounds_css_px=dict(x=400, y=180, width=200, height=72))
+                    expected_y = 192
+                    full_y = 132
+                post_scroll = dict(view, view_id="post", fixation_css_px=dict(x=505, y=270),
+                                   observed_regions=[partial])
+                look = policy.next(post_scroll)
+                self.assertEqual((look["type"], look["point_css_px"]), ("look", dict(x=505, y=expected_y)))
+                policy.accept(look, dict(status="applied", new_view_id="framed"))
+                full = dict(partial, ref="garden-full",
+                            bounds_css_px=dict(x=400, y=full_y, width=200, height=120))
+                wheel = policy.next(dict(post_scroll, view_id="framed",
+                                         fixation_css_px=dict(x=505, y=expected_y), observed_regions=[full]))
+                self.assertEqual((wheel["view_id"], wheel["type"], wheel["at_css_px"], wheel["delta_y_css_px"]),
+                                 ("framed", "scroll", dict(x=500, y=full_y + 60), 144))
+
+    def test_reacquire_wheel_uncovers_below_caption_in_one_or_two_looks(self):
+        # 1-look path: box.y + inspected_tile.height reveals both caption and matching shape.
+        policy, image, caption, view = self._inspected_below()
+        unnamed = dict(image, ref="orchard-unnamed", bounds_css_px=dict(x=370, y=240, width=268, height=124))
+        post_scroll = dict(view, view_id="post", fixation_css_px=dict(x=504, y=302), observed_regions=[unnamed])
+        policy.visited.add((504, 302))
+        look = policy.next(post_scroll)
+        self.assertEqual((look["type"], look["point_css_px"]), ("look", dict(x=504, y=352)))
+        policy.accept(look, dict(status="applied", new_view_id="named"))
+        named_img = dict(image, ref="orchard-img", bounds_css_px=dict(x=370, y=280, width=268, height=112))
+        named_cap = dict(caption, ref="orchard-word", observed_text_chunks=["Orchard"],
+                         bounds_css_px=dict(x=472, y=392, width=64, height=20))
+        wheel = policy.next(dict(post_scroll, view_id="named", fixation_css_px=dict(x=504, y=352),
+                                 observed_regions=[named_img, named_cap]))
+        self.assertEqual((wheel["view_id"], wheel["type"], wheel["at_css_px"], wheel["delta_y_css_px"]),
+                         ("named", "scroll", dict(x=504, y=336), 144))
+
+        # 2-look path: first look exposes caption with clipped tile; second frames via caption_offset.
+        policy2, image2, caption2, view2 = self._inspected_below(tile_height=120, fix_y=270, cap_y=333)
+        unnamed2 = dict(image2, ref="meadow-unnamed", bounds_css_px=dict(x=370, y=240, width=268, height=90))
+        post2 = dict(view2, view_id="p1", fixation_css_px=dict(x=504, y=285), observed_regions=[unnamed2])
+        policy2.visited.add((504, 285))
+        look1 = policy2.next(post2)
+        self.assertEqual((look1["type"], look1["point_css_px"]), ("look", dict(x=504, y=360)))
+        policy2.accept(look1, dict(status="applied", new_view_id="p2"))
+        clipped_img = dict(image2, ref="meadow-clip", bounds_css_px=dict(x=370, y=288, width=268, height=72))
+        meadow_cap = dict(caption2, ref="meadow-word", observed_text_chunks=["Meadow"],
+                          bounds_css_px=dict(x=472, y=363, width=64, height=20))
+        look2 = policy2.next(dict(post2, view_id="p2", fixation_css_px=dict(x=504, y=360),
+                                  observed_regions=[clipped_img, meadow_cap]))
+        self.assertEqual((look2["type"], look2["point_css_px"]), ("look", dict(x=504, y=300)))
+        policy2.accept(look2, dict(status="applied", new_view_id="p3"))
+        full_img = dict(image2, ref="meadow-full", bounds_css_px=dict(x=370, y=240, width=268, height=120))
+        wheel2 = policy2.next(dict(post2, view_id="p3", fixation_css_px=dict(x=504, y=300),
+                                   observed_regions=[full_img, meadow_cap]))
+        self.assertEqual((wheel2["view_id"], wheel2["type"], wheel2["at_css_px"], wheel2["delta_y_css_px"]),
+                         ("p3", "scroll", dict(x=504, y=300), 144))
+
+    def test_reacquire_wheel_rejects_invalid_targets_stale_receipts_and_never_loops(self):
+        for kind in ("unread", "uncertain", "duplicate", "wrong-column", "toolbar-height", "oversized", "no-budget"):
+            with self.subTest(kind=kind):
+                policy, image, view = self._inspected_wheel("reacquire-thumbnail-wheel")
+                generate = dict(image, ref="elsewhere", observed_text_chunks=["Generate"],
+                                bounds_css_px=dict(x=82, y=440, width=205, height=48))
+                look = policy.next(dict(view, view_id="outside", observed_regions=[generate]))
+                policy.accept(look, dict(status="applied", new_view_id="new"))
+                updates = {
+                    "unread": dict(observed_text_chunks=None, reading_availability="look_again"),
+                    "uncertain": dict(geometry_quality="uncertain"),
+                    "duplicate": {},
+                    "wrong-column": dict(bounds_css_px=dict(x=0, y=210, width=200, height=120)),
+                    "toolbar-height": dict(bounds_css_px=dict(x=400, y=210, width=200, height=48)),
+                    "oversized": dict(bounds_css_px=dict(x=400, y=205, width=300, height=400)),
+                    "no-budget": {},
+                }
+                current = dict(image, ref="fresh", observed_text_chunks=["Other"])
+                current.update(updates[kind])
+                regions = [current, dict(current, ref="also-fresh")] if kind == "duplicate" else [current]
+                now = dict(view, view_id="new", observed_regions=regions)
+                if kind == "no-budget":
+                    now.update(budgets=dict(actions_remaining=2, looks_remaining=0))
+                self.assertEqual(policy.next(now)["type"], "stop")
+
+        # Stale receipt during reacquisition must block further looks and stop.
+        policy, image, view = self._inspected_wheel("reacquire-thumbnail-wheel")
+        partial = dict(image, ref="part", observed_text_chunks=["Garden"],
+                       bounds_css_px=dict(x=400, y=260, width=200, height=72))
+        look = policy.next(dict(view, view_id="v1", observed_regions=[partial]))
+        self.assertEqual(look["type"], "look")
+        policy.accept(look, dict(status="stale"))
+        self.assertEqual(policy.next(dict(view, view_id="v2", observed_regions=[partial]))["type"], "stop")
+
+        # Missing caption after 1 look in below mode stops without a second blind look.
+        policy_b, image_b, _, view_b = self._inspected_below()
+        unnamed = dict(image_b, ref="u1", bounds_css_px=dict(x=370, y=240, width=268, height=124))
+        policy_b.visited.add((504, 302))
+        look_b = policy_b.next(dict(view_b, view_id="b1", fixation_css_px=dict(x=504, y=302), observed_regions=[unnamed]))
+        self.assertEqual(look_b["type"], "look")
+        policy_b.accept(look_b, dict(status="applied", new_view_id="b2"))
+        still_unnamed = dict(image_b, ref="u2", bounds_css_px=dict(x=370, y=280, width=268, height=112))
+        self.assertEqual(policy_b.next(dict(view_b, view_id="b2", fixation_css_px=dict(x=504, y=352),
+                                            observed_regions=[still_unnamed]))["type"], "stop")

@@ -22,6 +22,21 @@ class BinCaptionPlacementTests(unittest.TestCase):
         self.assertCountEqual([trial_name(c) for c in planned if c["repeat"]],
                               [f"farther-{placement}-identified-thumbnail-wheel-repeat" for placement in ("overlay", "below")])
 
+    def test_wheel_reacquisition_matches_strategies_per_layout_and_preserves_distinct_repeats(self):
+        planned = cases("wheel-reacquisition")
+        names = [trial_name(case) for case in planned]
+        self.assertEqual(len(set(names)), 10)
+        for order in ("fixed", "farther"):
+            for placement in ("overlay", "below"):
+                pair = [c for c in planned if c["order"] == order and c["placement"] == placement and not c["repeat"]]
+                self.assertCountEqual([c["strategy"] for c in pair],
+                                      ["identified-thumbnail-wheel", "reacquire-thumbnail-wheel"])
+                self.assertEqual({(c["comparison"], c["profile"], c["layout"]) for c in pair},
+                                 {("wheel-reacquisition", "reference", "previous")})
+        self.assertCountEqual([trial_name(c) for c in planned if c["repeat"]],
+                              [f"farther-{placement}-reacquire-thumbnail-wheel-repeat" for placement in ("overlay", "below")])
+        self.assertEqual(plan("wheel-reacquisition")["comparison"], "wheel-reacquisition")
+
     def test_both_layouts_share_the_same_return_and_sweep(self):
         planned = cases()
         self.assertEqual({(c["layout"], c["profile"], c["strategy"]) for c in planned},
