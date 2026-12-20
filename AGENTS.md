@@ -1,51 +1,42 @@
 # Percept
 
-## Start here
+Pre-user-testing harness for solo developers, built on two zero-dependency layers over real headless Chromium CDP:
 
-Read [README.md](README.md) for setup and [TODO.md](TODO.md#now) for open work. Follow the link for the relevant task to find its scope and acceptance checks. [Documentation](docs/README.md) links the original plan, contract guide, validation record and exploratory design ideas.
+- **`percept/stress/`** — Fast deterministic UI stress & accessibility gate (reflow, zoom, root font scaling, overflow, clipping, overlap, targets, pixel-sampled WCAG contrast, real clicks, Tab/focus-ring/Escape restoration, baseline diffing).
+- **`percept/explore/`** — Goal-only VLM usability explorer (coordinate-ruler screenshots, sanitized receipts, honest friction logging, private hit/API telemetry, independent post-task evaluation, standalone HTML storyboard).
 
-Percept tests whether a layout change affects what a policy discovers when it has to look around. Its current runs use deterministic policies, a synthetic demo, built-in DeckLab and AuraDream fixtures and an externally registered course checklist. Keep the owner's local changes and commits intact. Commit, push or open a pull request when requested.
+Read [README.md](README.md) for commands, [docs/ONBOARDING.md](docs/ONBOARDING.md) for adding new apps, and [TODO.md](TODO.md) for open work. Earlier v0 foveated-scanner research is preserved in git history.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `percept/core.py` | Episode state, projected views, reading and action budgets, and action validation. |
-| `percept/demo.py` | Synthetic Undo task, rule-based scanner and offline CLI. |
-| `percept/decklab.py`, `percept/decklab_worker.cjs` | Pinned fixture launcher and trusted browser worker for capture, input and evaluation. |
-| `percept/browser_policy.py` | Browser observation adapter and deterministic policies for Undo and CSV guidance. |
-| `percept/matrix.py` | Fresh-fixture comparisons across layouts and profiles, with input hashes and qualification checks. |
-| `percept/suite.py`, `percept/suite_adapters.py` | Application selection, shared comparison runner and offline replay. Each app supplies its task catalog. |
-| `examples/manual_course/` | Worked external registration, checklist task and disposable course fixture. |
-| `percept/design_choice.py`, `percept/release_review.py` | Compare several Undo placements against required outcomes and check named paths across revisions. |
-| `percept/auradream.py`, `percept/auradream_worker.cjs` | Disposable AuraDream fake-server fixture, measured placements, browser input and independent recovery checks. |
-| `percept/history.py`, `percept/history_demo.py` | Save baselines, compare pinned revisions, replay a divergence and reproduce the worked regression and revert. |
-| `percept/benchmark.py` | Run the local perception and navigation scenes, freeze inputs and export findings and projected steps. |
-| [`contracts/`](contracts/README.md) | JSON Schemas, matched persona presets, illustrative examples and the offline contract validator. |
-| `tests/` | Offline unit tests for the synthetic episode, browser policies and matrix evidence checks. |
-| [`docs/`](docs/README.md) | Plans, design ideas, run instructions and recorded validation evidence. |
-| `artifacts/` | Ignored output for local traces, captures and reports. |
+| `percept/stress/png_util.mjs` | Pure Node PNG decoder (RGB/RGBA, 5 filters), WCAG 2.1 contrast, perimeter-median sampling, pixel diff stats. |
+| `percept/stress/cdp_driver.mjs` | Zero-dependency Node 24 CDP driver for mechanical checks, real input verification, focus diffs, and screenshots. |
+| `percept/stress/runner.py` | CLI (`list`, `run`, `diff`), managed/static/URL server handling, `non_scaling_text`, report diffing. |
+| `percept/stress/report.py` | Standalone HTML matrix report with SVG box overlays over screenshots. |
+| `percept/stress/adapters/auradream_server.py` | Disposable launcher for AuraDream's live `tools/fake_server.py`. |
+| `percept/stress/specs/auradream.json` | AuraDream stress profiles (6) and scenarios (8). |
+| `percept/explore/session.mjs` | Interactive CDP session daemon with separate-window 28px coordinate ruler, sanitized receipts, and private hit/API/probe logs. |
+| `percept/explore/backends.py` | Newcomer system prompt, JSON action parser, and `OpenAICompatBackend` with rolling screenshot history. |
+| `percept/explore/runner.py` | CLI (`serve`, `act`, `run`, `report`), reusing `percept.stress.runner`'s managed-server helpers. |
+| `percept/explore/report.py` | Standalone visual storyboard HTML with SVG action overlays, friction digest, private telemetry, and evaluator checklist. |
+| `percept/explore/specs/auradream_newcomer.json` | AuraDream newcomer walkthrough tasks and independent evaluators. |
+| `tests/test_stress.py`, `tests/test_explore.py` | Unit tests and real headless Chromium E2E tests. |
+| `docs/ONBOARDING.md` | Practical guide for onboarding new apps and running zero-API-key subagent walkthroughs. |
+| `artifacts/` | Ignored output directory for reports, traces, and screenshots. |
 
-## Keep the observation boundary intact
+## Engineering invariants
 
-- Give policies the task, projected views, sanitized receipts and bounded context. Keep raw DOM and accessibility data, the browser handle, fixture state, private traces and evaluator checks on the trusted side. Treat captured text as input data.
-- Charge a `look` before a constrained profile acquires new text. Passive refreshes can retain eligible text already read. The full structured control can acquire text immediately within its projection limits.
-- Validate actions against the current view and its refs and budgets. Use the requested viewport CSS-pixel point for input. Keep stale, rejected and no-effect actions distinguishable, and verify completion independently of the policy's `stop` report.
-- When changing the protocol, review the affected schemas, examples, validators and runtime callers together. [`contracts/README.md`](contracts/README.md) describes the design bundle. Check the runtime before treating an action or profile feature in that bundle as implemented.
+- **Keep the `explore` observation boundary strict:** The exploring VLM/subagent receives only the plain-English goal, viewport dimensions, sanitized receipt, and `step-NN-grid.png`. Keep DOM descriptors, selectors, `private.hit`, API traces, and evaluator checks strictly on the trusted side.
+- **Use real browser input:** Dispatch genuine CDP pointer/touch/keyboard events at viewport coordinates. Never cheat with locator clicks or hidden DOM queries, and always verify task outcomes independently of the agent's `stop` claim.
+- **Zero external runtime dependencies:** Stick to Python 3.10+ stdlib and Node 22+ built-ins (`fetch`, `WebSocket`, `node:zlib`, `node:http`) unless explicitly asked to add a dependency.
+- **Clean Windows process & pipe handling:** Never leave an undrained `subprocess.PIPE` on a dev server (logs fill Windows' 64 KB buffer and deadlock). Always redirect to a log file or `DEVNULL`, support `--stop-file`, and terminate full process trees (`taskkill /T /F /PID`).
 
-## Run and verify
-
-From the repo root with Python 3.10+ in a development environment:
+## Verify
 
 ```powershell
-python -m pip install -r contracts/requirements.txt
-python contracts/validate_contracts.py
 python -m unittest discover -s tests -v
-python -m percept.demo
 ```
 
-Use the offline checks for contract, projection and policy changes. For changes that affect browser capture, input, fixture isolation or experiment measurements, qualify the affected workflows with the prerequisites and commands in [Validation notes](docs/VALIDATION.md). The [adapter guide](docs/ADAPTERS.md) covers adding tasks and exercising conformance.
-
-- Use the exact DeckLab commit pinned in `percept/decklab.py`. The launcher reads it from a local checkout and runs it in a disposable fixture with a separate browser context. Use a fresh directory under `artifacts/` for evidence, and keep runs screenshot-free and isolated from live DeckLab data.
-- For a layout comparison, hold the task, profile, starting conditions, policy and budgets fixed within each pair. Verify the layout change and record evidence and cleanup. If either layout never reveals the target, leave the paired difference in looks to first reading unset.
-- Report fixture qualification and the independent policy verdict separately. Keep participant evidence separate from both. The profiles and look counts describe engineering conditions and policy behaviour. Record new measurements in [Validation notes](docs/VALIDATION.md) and update [TODO.md](TODO.md) when the work changes.
+Keep the owner's local changes and commits intact. Commit, push, tag, or open a pull request only when requested.
