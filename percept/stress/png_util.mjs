@@ -1,6 +1,29 @@
-import { inflateSync } from 'node:zlib';
+import * as zlib from 'node:zlib';
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const MAX_INFLATED_BYTES = 256 * 1024 * 1024; // 256 MiB defensive cap
+
+let crcTable = null;
+function computeCrc32(buf) {
+  if (typeof zlib.crc32 === 'function') {
+    return zlib.crc32(buf) >>> 0;
+  }
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
 
 function paethPredictor(a, b, c) {
   const p = a + b - c;
@@ -22,37 +45,66 @@ export function decodePng(input) {
   }
 
   let offset = 8;
+  let sawIhdr = false;
+  let sawIend = false;
   let width = 0;
   let height = 0;
   let bitDepth = 0;
   let colorType = 0;
+  let compression = 0;
+  let filterMethod = 0;
   let interlace = 0;
   const idatChunks = [];
 
-  while (offset + 8 <= buf.length) {
+  while (offset < buf.length) {
+    if (offset + 8 > buf.length) {
+      throw new Error('Truncated PNG chunk header');
+    }
     const length = buf.readUInt32BE(offset);
-    const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
+    const typeBuf = buf.subarray(offset + 4, offset + 8);
+    const type = typeBuf.toString('ascii');
     const dataStart = offset + 8;
     const dataEnd = dataStart + length;
     if (dataEnd + 4 > buf.length) {
       throw new Error(`Truncated PNG chunk: ${type}`);
     }
     const chunk = buf.subarray(dataStart, dataEnd);
+    const expectedCrc = buf.readUInt32BE(dataEnd);
+    const actualCrc = computeCrc32(buf.subarray(offset + 4, dataEnd));
+    if (actualCrc !== expectedCrc) {
+      throw new Error(`PNG CRC mismatch in chunk ${type}`);
+    }
+
+    if (!sawIhdr && type !== 'IHDR') {
+      throw new Error(`PNG must start with IHDR chunk (got ${type})`);
+    }
     if (type === 'IHDR') {
+      if (sawIhdr) throw new Error('Duplicate PNG IHDR chunk');
+      if (chunk.length !== 13) throw new Error(`Invalid PNG IHDR length: ${chunk.length}`);
+      sawIhdr = true;
       width = chunk.readUInt32BE(0);
       height = chunk.readUInt32BE(4);
       bitDepth = chunk[8];
       colorType = chunk[9];
+      compression = chunk[10];
+      filterMethod = chunk[11];
       interlace = chunk[12];
     } else if (type === 'IDAT') {
       idatChunks.push(chunk);
     } else if (type === 'IEND') {
+      if (chunk.length !== 0) throw new Error(`Invalid PNG IEND length: ${chunk.length}`);
+      sawIend = true;
+      offset = dataEnd + 4;
       break;
     }
     offset = dataEnd + 4;
   }
 
-  if (!width || !height) throw new Error('PNG missing IHDR dimensions');
+  if (!sawIhdr || !width || !height) throw new Error('PNG missing IHDR dimensions');
+  if (!sawIend) throw new Error('PNG missing IEND chunk');
+  if (idatChunks.length === 0) throw new Error('PNG missing IDAT chunk');
+  if (compression !== 0) throw new Error(`Unsupported PNG compression method: ${compression}`);
+  if (filterMethod !== 0) throw new Error(`Unsupported PNG filter method: ${filterMethod}`);
   if (bitDepth !== 8) throw new Error(`Unsupported PNG bit depth: ${bitDepth}`);
   if (colorType !== 2 && colorType !== 6) {
     throw new Error(`Unsupported PNG color type: ${colorType} (expected 2=RGB or 6=RGBA)`);
@@ -61,15 +113,29 @@ export function decodePng(input) {
 
   const channels = colorType === 6 ? 4 : 3;
   const stride = width * channels;
-  const raw = inflateSync(Buffer.concat(idatChunks));
-  if (raw.length < height * (1 + stride)) {
+  const rowSize = 1 + stride;
+  const expectedLen = height * rowSize;
+  if (!Number.isSafeInteger(expectedLen) || expectedLen <= 0 || expectedLen > MAX_INFLATED_BYTES) {
+    throw new Error(`PNG dimensions exceed safety limits: ${width}x${height}`);
+  }
+
+  let raw;
+  try {
+    raw = zlib.inflateSync(Buffer.concat(idatChunks), { maxOutputLength: expectedLen });
+  } catch (err) {
+    throw new Error(`PNG inflate failed: ${err?.message || err}`);
+  }
+  if (raw.length < expectedLen) {
     throw new Error('Inflated PNG data shorter than expected');
+  }
+  if (raw.length > expectedLen) {
+    throw new Error('Inflated PNG data longer than expected');
   }
 
   const unfiltered = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (1 + stride)];
-    const srcOffset = y * (1 + stride) + 1;
+    const filter = raw[y * rowSize];
+    const srcOffset = y * rowSize + 1;
     const dstOffset = y * stride;
     const prevOffset = dstOffset - stride;
 
@@ -144,12 +210,6 @@ export function compositeOver(fgRgba, bgRgb) {
   ];
 }
 
-function medianChannel(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-}
-
 function rgbDistance(r, g, b, ref) {
   const dr = r - ref[0];
   const dg = g - ref[1];
@@ -163,71 +223,130 @@ function readPixel(png, x, y) {
 }
 
 /**
+ * Pick the actual pixel at median relative luminance from the dominant quantized RGB bucket
+ * so gradient/seam sampling never synthesizes a non-existent blended color.
+ */
+function pickDominantClusterPixel(pixels) {
+  const buckets = new Map();
+  for (const px of pixels) {
+    const key = ((px[0] >> 4) << 8) | ((px[1] >> 4) << 4) | (px[2] >> 4);
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(px);
+  }
+  let best = pixels;
+  let bestCount = -1;
+  for (const list of buckets.values()) {
+    if (list.length > bestCount) {
+      bestCount = list.length;
+      best = list;
+    }
+  }
+  const ranked = best
+    .map(px => ({ px, lum: relativeLuminance(px[0], px[1], px[2]) }))
+    .sort((a, b) => a.lum - b.lum);
+  return ranked[ranked.length >> 1].px;
+}
+
+/**
  * Sample rendered background pixels around a CSS text box and compute WCAG contrast.
+ * dprOrScale may be a numeric DPR or { scaleX, scaleY }.
  * fgRgba is [r, g, b, alpha] where alpha is in 0..1 (including inherited opacity).
  */
-export function sampleBackgroundContrast(png, rectCss, dpr, fgRgba) {
-  const scale = dpr || 1;
-  const x0 = Math.max(0, Math.floor(rectCss.x * scale));
-  const y0 = Math.max(0, Math.floor(rectCss.y * scale));
-  const x1 = Math.min(png.width - 1, Math.ceil((rectCss.x + rectCss.width) * scale) - 1);
-  const y1 = Math.min(png.height - 1, Math.ceil((rectCss.y + rectCss.height) * scale) - 1);
+export function sampleBackgroundContrast(png, rectCss, dprOrScale, fgRgba) {
+  if (!rectCss || !Number.isFinite(rectCss.x) || !Number.isFinite(rectCss.y)
+      || !Number.isFinite(rectCss.width) || !Number.isFinite(rectCss.height)
+      || rectCss.width <= 0 || rectCss.height <= 0) {
+    return null;
+  }
+  const scaleX = typeof dprOrScale === 'object' && dprOrScale !== null
+    ? (dprOrScale.scaleX || 1)
+    : (dprOrScale || 1);
+  const scaleY = typeof dprOrScale === 'object' && dprOrScale !== null
+    ? (dprOrScale.scaleY || 1)
+    : (dprOrScale || 1);
+
+  const x0 = Math.max(0, Math.floor(rectCss.x * scaleX));
+  const y0 = Math.max(0, Math.floor(rectCss.y * scaleY));
+  const x1 = Math.min(png.width - 1, Math.ceil((rectCss.x + rectCss.width) * scaleX) - 1);
+  const y1 = Math.min(png.height - 1, Math.ceil((rectCss.y + rectCss.height) * scaleY) - 1);
 
   if (x1 < x0 || y1 < y0) {
     return null;
   }
 
-  const ring = Math.max(2, Math.round(2 * scale));
-  const pad = Math.max(1, Math.round(1 * scale));
-  const outerX0 = Math.max(0, x0 - ring - pad);
-  const outerY0 = Math.max(0, y0 - ring - pad);
-  const outerX1 = Math.min(png.width - 1, x1 + ring + pad);
-  const outerY1 = Math.min(png.height - 1, y1 + ring + pad);
-  const innerX0 = Math.max(0, x0 - pad);
-  const innerY0 = Math.max(0, y0 - pad);
-  const innerX1 = Math.min(png.width - 1, x1 + pad);
-  const innerY1 = Math.min(png.height - 1, y1 + pad);
+  const ringX = Math.max(2, Math.round(2 * scaleX));
+  const ringY = Math.max(2, Math.round(2 * scaleY));
+  const padX = Math.max(1, Math.round(1 * scaleX));
+  const padY = Math.max(1, Math.round(1 * scaleY));
+  const outerX0 = Math.max(0, x0 - ringX - padX);
+  const outerY0 = Math.max(0, y0 - ringY - padY);
+  const outerX1 = Math.min(png.width - 1, x1 + ringX + padX);
+  const outerY1 = Math.min(png.height - 1, y1 + ringY + padY);
+  const innerX0 = Math.max(0, x0 - padX);
+  const innerY0 = Math.max(0, y0 - padY);
+  const innerX1 = Math.min(png.width - 1, x1 + padX);
+  const innerY1 = Math.min(png.height - 1, y1 + padY);
 
+  // Sample all 4 perimeter strips independently so no edge is skipped on large boxes.
   const allPixels = [];
-  const bgPixels = [];
-  const stepX = Math.max(1, Math.floor((outerX1 - outerX0 + 1) / 40));
-  const stepY = Math.max(1, Math.floor((outerY1 - outerY0 + 1) / 20));
+  const stepTopX = Math.max(1, Math.floor((outerX1 - outerX0 + 1) / 40));
+  const stepSideY = Math.max(1, Math.floor((Math.max(1, innerY1 - innerY0 + 1)) / 20));
+  const stepBandY = Math.max(1, Math.floor(ringY / 2));
+  const stepBandX = Math.max(1, Math.floor(ringX / 2));
 
-  for (let y = outerY0; y <= outerY1; y += stepY) {
-    for (let x = outerX0; x <= outerX1; x += stepX) {
-      const inInner = x >= innerX0 && x <= innerX1 && y >= innerY0 && y <= innerY1;
-      if (inInner) continue;
-      const px = readPixel(png, x, y);
-      allPixels.push(px);
-      if (rgbDistance(px[0], px[1], px[2], fgRgba) >= 28) {
-        bgPixels.push(px);
-      }
+  // Top strip
+  for (let y = outerY0; y < innerY0; y += stepBandY) {
+    for (let x = outerX0; x <= outerX1; x += stepTopX) {
+      allPixels.push(readPixel(png, x, y));
+    }
+    if (outerX1 > outerX0) allPixels.push(readPixel(png, outerX1, y));
+  }
+  // Bottom strip
+  for (let y = innerY1 + 1; y <= outerY1; y += stepBandY) {
+    for (let x = outerX0; x <= outerX1; x += stepTopX) {
+      allPixels.push(readPixel(png, x, y));
+    }
+    if (outerX1 > outerX0) allPixels.push(readPixel(png, outerX1, y));
+  }
+  // Left strip
+  for (let y = innerY0; y <= innerY1; y += stepSideY) {
+    for (let x = outerX0; x < innerX0; x += stepBandX) {
+      allPixels.push(readPixel(png, x, y));
+    }
+  }
+  // Right strip
+  for (let y = innerY0; y <= innerY1; y += stepSideY) {
+    for (let x = innerX1 + 1; x <= outerX1; x += stepBandX) {
+      allPixels.push(readPixel(png, x, y));
     }
   }
 
-  // Fallback to interior pixels if perimeter is empty or yields too few non-fg samples.
-  if (bgPixels.length < 4) {
+  // Fallback to interior pixels if perimeter is empty (e.g., flush against viewport edges).
+  if (allPixels.length < 4) {
     const intStepX = Math.max(1, Math.floor((x1 - x0 + 1) / 30));
     const intStepY = Math.max(1, Math.floor((y1 - y0 + 1) / 15));
     for (let y = y0; y <= y1; y += intStepY) {
       for (let x = x0; x <= x1; x += intStepX) {
-        const px = readPixel(png, x, y);
-        allPixels.push(px);
-        if (rgbDistance(px[0], px[1], px[2], fgRgba) >= 28) {
-          bgPixels.push(px);
-        }
+        allPixels.push(readPixel(png, x, y));
       }
     }
   }
 
-  const chosen = bgPixels.length >= 4 ? bgPixels : allPixels;
-  if (!chosen.length) return null;
+  if (!allPixels.length) return null;
 
-  const bgRgb = [
-    medianChannel(chosen.map(p => p[0])),
-    medianChannel(chosen.map(p => p[1])),
-    medianChannel(chosen.map(p => p[2])),
-  ];
+  // Estimate dominant color first so low-contrast backgrounds close to fg are not stripped out
+  // by a handful of contrasting border/outlier pixels.
+  const dominantAll = pickDominantClusterPixel(allPixels);
+  const fgApprox = compositeOver(fgRgba, dominantAll);
+  const bgPixels = allPixels.filter(px => rgbDistance(px[0], px[1], px[2], fgApprox) >= 28);
+  const useFiltered = bgPixels.length >= 4 && bgPixels.length >= allPixels.length * 0.35;
+  const chosen = useFiltered ? bgPixels : allPixels;
+
+  const bgRgb = pickDominantClusterPixel(chosen);
   const fgEffectiveRgb = compositeOver(fgRgba, bgRgb);
   const contrast = wcagContrast(fgEffectiveRgb, bgRgb);
   return {
@@ -239,7 +358,7 @@ export function sampleBackgroundContrast(png, rectCss, dpr, fgRgba) {
 }
 
 /**
- * Compare two decoded RGBA PNGs of the same dimensions.
+ * Compare two decoded RGBA PNGs of the same dimensions (including alpha channel).
  */
 export function pixelDiffStats(pngA, pngB, threshold = 15) {
   if (pngA.width !== pngB.width || pngA.height !== pngB.height) {
@@ -259,7 +378,8 @@ export function pixelDiffStats(pngA, pngB, threshold = 15) {
     const dr = Math.abs(pngA.data[i] - pngB.data[i]);
     const dg = Math.abs(pngA.data[i + 1] - pngB.data[i + 1]);
     const db = Math.abs(pngA.data[i + 2] - pngB.data[i + 2]);
-    const delta = Math.max(dr, dg, db);
+    const da = Math.abs(pngA.data[i + 3] - pngB.data[i + 3]);
+    const delta = Math.max(dr, dg, db, da);
     if (delta > maxChannelDelta) maxChannelDelta = delta;
     if (delta >= threshold) changedPixels++;
   }

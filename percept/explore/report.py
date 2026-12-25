@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 import html
-import json
 from typing import Any
+
+from percept.shared.html_util import SHARED_BASE_CSS, SHARED_JS_HELPERS, embed_json_script
+
+
+def _slim_summary_for_html(summary: dict[str, Any]) -> dict[str, Any]:
+    """Keep inline HTML payload responsive by dropping oversized probe blobs when > 4 KB."""
+    tasks_out = []
+    for task in summary.get("tasks") or []:
+        if not isinstance(task, dict):
+            tasks_out.append(task)
+            continue
+        steps_out = []
+        for step in task.get("steps") or []:
+            if not isinstance(step, dict):
+                steps_out.append(step)
+                continue
+            priv = step.get("private")
+            if isinstance(priv, dict) and "probe" in priv and priv["probe"] is not None:
+                probe_txt = str(priv["probe"])
+                if len(probe_txt) > 4096:
+                    step = {**step, "private": {**priv, "probe": probe_txt[:4096] + "…(truncated)"}}
+            steps_out.append(step)
+        tasks_out.append({**task, "steps": steps_out})
+    return {**summary, "tasks": tasks_out}
 
 
 def render_explore_html(summary: dict[str, Any]) -> str:
-    title = html.escape(str(summary.get("title", "First-Time User Walkthrough")))
-    data_json = json.dumps(summary, ensure_ascii=False).replace("</", "<\\/")
+    raw_title = summary.get("title") or "First-Time User Walkthrough"
+    title = html.escape(str(raw_title))
+    data_json = embed_json_script(_slim_summary_for_html(summary))
 
     return f"""<!doctype html>
 <html lang="en">
@@ -18,54 +42,7 @@ def render_explore_html(summary: dict[str, Any]) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>
-  :root {{
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-2: #1f2430;
-    --border: #2c3342;
-    --text: #e6eaf2;
-    --muted: #98a2b3;
-    --pass: #22c55e;
-    --warn: #f59e0b;
-    --fail: #ef4444;
-    --accent: #60a5fa;
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0;
-    padding: 24px;
-    font: 14px/1.48 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-  }}
-  header {{
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 16px;
-  }}
-  h1 {{ margin: 0; font-size: 20px; }}
-  .meta {{ color: var(--muted); font-size: 12px; }}
-  .cards {{
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 18px;
-  }}
-  .card {{
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 14px;
-    min-width: 120px;
-  }}
-  .card .num {{ font-size: 22px; font-weight: 700; }}
-  .card .lbl {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
-  .pass {{ color: var(--pass); }}
-  .warn {{ color: var(--warn); }}
-  .fail {{ color: var(--fail); }}
+{SHARED_BASE_CSS}
   .friction-digest {{
     background: var(--panel);
     border: 1px solid var(--border);
@@ -109,16 +86,7 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     gap: 8px;
   }}
   .tab.active {{ border-color: var(--accent); background: #1e283b; }}
-  .badge {{
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 6px;
-    border-radius: 4px;
-    text-transform: uppercase;
-  }}
-  .badge-pass {{ background: rgba(34,197,94,.16); color: var(--pass); }}
-  .badge-fail {{ background: rgba(239,68,68,.18); color: var(--fail); }}
-  .badge-warn {{ background: rgba(245,158,11,.18); color: var(--warn); }}
+  .tab:focus-visible, .nav-btn:focus-visible, .pill:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
   .task-box {{
     background: var(--panel);
     border: 1px solid var(--border);
@@ -167,6 +135,17 @@ def render_explore_html(summary: dict[str, Any]) -> str:
   .pill.has-confusion {{ border-color: var(--warn); color: var(--warn); }}
   .pill.has-confusion.active {{ background: var(--warn); color: #161004; }}
   .pill.no-effect {{ text-decoration: line-through; }}
+  .shot-controls {{ display: flex; gap: 6px; margin-bottom: 8px; }}
+  .shot-toggle {{
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }}
+  .shot-toggle.active {{ border-color: var(--accent); color: var(--accent); }}
   .stage {{
     display: grid;
     grid-template-columns: minmax(320px, 1.35fr) minmax(300px, 1fr);
@@ -175,21 +154,6 @@ def render_explore_html(summary: dict[str, Any]) -> str:
   }}
   @media (max-width: 980px) {{
     .stage {{ grid-template-columns: 1fr; }}
-  }}
-  .shot-wrap {{
-    position: relative;
-    background: #080a0d;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-  }}
-  .shot-wrap img {{ display: block; width: 100%; height: auto; }}
-  .shot-wrap svg {{
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
   }}
   .info-card {{
     background: var(--panel-2);
@@ -203,6 +167,11 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     border-left: 4px solid var(--warn);
     background: rgba(245,158,11,.08);
   }}
+  .info-card.page-errors {{
+    border-color: rgba(239,68,68,.55);
+    border-left: 4px solid var(--fail);
+    background: rgba(239,68,68,.08);
+  }}
   .info-card h3 {{
     margin: 0 0 4px;
     font-size: 11px;
@@ -211,6 +180,7 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     color: var(--muted);
   }}
   .info-card.confusion h3 {{ color: var(--warn); }}
+  .info-card.page-errors h3 {{ color: var(--fail); }}
   .mono {{
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
     font-size: 12px;
@@ -237,45 +207,70 @@ def render_explore_html(summary: dict[str, Any]) -> str:
 </header>
 <section class="cards" id="cards"></section>
 <section class="friction-digest" id="friction-digest" hidden></section>
-<nav class="tabs" id="tabs"></nav>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Walkthrough tasks"></nav>
 <main class="task-box" id="task-box"></main>
 <script id="study-data" type="application/json">{data_json}</script>
 <script>
 (() => {{
-  const study = JSON.parse(document.getElementById('study-data').textContent);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
+  const study = JSON.parse(document.getElementById('study-data').textContent) || {{}};
+{SHARED_JS_HELPERS}
+  const tasks = Array.isArray(study.tasks) ? study.tasks : [];
 
   document.getElementById('meta').textContent = `Generated ${{study.timestamp || ''}}`;
 
   const cnt = study.counts || {{}};
-  document.getElementById('cards').innerHTML = [
-    ['Tasks', cnt.tasks ?? 0, ''],
-    ['Verified Pass', cnt.verified_pass ?? 0, 'pass'],
-    ['Claimed / Failed', cnt.claimed_but_failed ?? 0, cnt.claimed_but_failed ? 'fail' : ''],
-    ['Stuck / Budget', cnt.stuck_or_budget ?? 0, cnt.stuck_or_budget ? 'warn' : ''],
-    ['Total Steps', cnt.total_steps ?? 0, ''],
-    ['No-Effect Actions', cnt.no_effect_steps ?? 0, cnt.no_effect_steps ? 'warn' : ''],
-    ['Confusion Notes', cnt.confusion_notes ?? 0, cnt.confusion_notes ? 'warn' : ''],
-  ].map(([lbl, num, cls]) => `<div class="card"><div class="num ${{cls}}">${{num}}</div><div class="lbl">${{lbl}}</div></div>`).join('');
+  const summaryCards = [
+    ['Tasks', safeNum(cnt.tasks, tasks.length), ''],
+    ['Verified Pass', safeNum(cnt.verified_pass), 'pass'],
+    ['Claimed / Failed', safeNum(cnt.claimed_but_failed), cnt.claimed_but_failed ? 'fail' : ''],
+    ['Stuck / Budget', safeNum(cnt.stuck_or_budget), cnt.stuck_or_budget ? 'warn' : ''],
+    ['Total Steps', safeNum(cnt.total_steps), ''],
+    ['No-Effect Actions', safeNum(cnt.no_effect_steps), cnt.no_effect_steps ? 'warn' : ''],
+    ['Confusion Notes', safeNum(cnt.confusion_notes), cnt.confusion_notes ? 'warn' : ''],
+  ];
+  if (cnt.unverified) summaryCards.push(['Unverified', safeNum(cnt.unverified), 'warn']);
+  if (cnt.eval_errors) summaryCards.push(['Eval Errors', safeNum(cnt.eval_errors), 'error']);
+  if (cnt.task_errors) summaryCards.push(['Task Errors', safeNum(cnt.task_errors), 'error']);
+  document.getElementById('cards').innerHTML = summaryCards
+    .map(([lbl, num, cls]) => `<div class="card"><div class="num ${{cls}}">${{num}}</div><div class="lbl">${{esc(lbl)}}</div></div>`).join('');
 
   let curTask = 0;
   let curStep = 0;
+  let shotMode = 'before';
 
-  const notes = study.confusion_notes || [];
+  function taskBadge(t) {{
+    if (t.claimed_status === 'error' || t.error) return ['ERROR', 'badge-error'];
+    if (t.evaluation?.error) return ['EVAL ERROR', 'badge-error'];
+    const v = t.evaluation?.verified;
+    if (v === true) return ['PASS', 'badge-pass'];
+    if (v === null || v === undefined) return ['UNVERIFIED', 'badge-warn'];
+    if (t.claimed_status === 'complete') return ['FALSE PASS', 'badge-fail'];
+    if (t.claimed_status === 'budget_exhausted') return ['BUDGET', 'badge-warn'];
+    if (t.claimed_status === 'stuck') return ['STUCK', 'badge-warn'];
+    return ['FAIL', 'badge-warn'];
+  }}
+
+  const notes = Array.isArray(study.confusion_notes) ? study.confusion_notes : [];
   if (notes.length) {{
     const digest = document.getElementById('friction-digest');
     digest.hidden = false;
-    digest.innerHTML = `<h2>All Friction & Confusion Notes (${{notes.length}})</h2>` + notes.map(n =>
+    digest.innerHTML = `<h2>All Friction &amp; Confusion Notes (${{notes.length}})</h2>` + notes.map(n =>
       `<div class="friction-item">`
-      + `<button class="friction-link" data-task="${{esc(n.task_id)}}" data-step="${{n.step}}">${{esc(n.task_title)}} · step ${{n.step}}</button>: `
+      + `<button type="button" class="friction-link" data-dir="${{esc(n.task_dir || '')}}" data-task="${{esc(n.task_id)}}" data-step="${{safeNum(n.step, 1)}}">${{esc(n.task_title || n.task_id)}} · step ${{safeNum(n.step, 1)}}</button>: `
       + `${{esc(n.text)}}</div>`
     ).join('');
     digest.querySelectorAll('.friction-link').forEach(btn => {{
       btn.addEventListener('click', () => {{
-        const ti = study.tasks.findIndex(t => t.task_id === btn.dataset.task);
+        let ti = -1;
+        if (btn.dataset.dir) ti = tasks.findIndex(t => (t._dir || '') === btn.dataset.dir);
+        if (ti < 0) ti = tasks.findIndex(t => t.task_id === btn.dataset.task);
         if (ti >= 0) {{
           curTask = ti;
-          curStep = Math.max(0, Number(btn.dataset.step) - 1);
+          const tSteps = Array.isArray(tasks[ti].steps) ? tasks[ti].steps : [];
+          const wantStep = Number(btn.dataset.step);
+          const si = tSteps.findIndex(s => Number(s.step) === wantStep);
+          curStep = si >= 0 ? si : Math.max(0, Math.min(tSteps.length - 1, wantStep - 1));
+          shotMode = 'before';
           render();
           document.getElementById('task-box').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
         }}
@@ -283,33 +278,42 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     }});
   }}
 
-  function taskBadge(t) {{
-    const v = t.evaluation?.verified;
-    if (v === true) return ['PASS', 'badge-pass'];
-    if (t.claimed_status === 'complete') return ['FALSE PASS', 'badge-fail'];
-    return [t.claimed_status === 'stuck' ? 'STUCK' : 'FAIL', 'badge-warn'];
-  }}
-
   function actionSvg(action, vw, vh) {{
     if (!action) return '';
     if (action.type === 'click' || action.type === 'double_click') {{
+      const x = Number(action.x), y = Number(action.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return '';
       const color = '#ef4444';
-      return `<circle cx="${{action.x}}" cy="${{action.y}}" r="18" fill="${{color}}28" stroke="${{color}}" stroke-width="2.5"/>`
-        + `<circle cx="${{action.x}}" cy="${{action.y}}" r="4" fill="${{color}}"/>`
-        + `<line x1="${{action.x - 24}}" y1="${{action.y}}" x2="${{action.x + 24}}" y2="${{action.y}}" stroke="${{color}}" stroke-width="1.5"/>`
-        + `<line x1="${{action.x}}" y1="${{action.y - 24}}" x2="${{action.x}}" y2="${{action.y + 24}}" stroke="${{color}}" stroke-width="1.5"/>`;
+      const extra = action.type === 'double_click'
+        ? `<circle cx="${{x}}" cy="${{y}}" r="26" fill="none" stroke="${{color}}" stroke-width="2" stroke-dasharray="4 3"/>`
+        : '';
+      return extra
+        + `<circle cx="${{x}}" cy="${{y}}" r="18" fill="${{color}}28" stroke="${{color}}" stroke-width="2.5"/>`
+        + `<circle cx="${{x}}" cy="${{y}}" r="4" fill="${{color}}"/>`
+        + `<line x1="${{x - 24}}" y1="${{y}}" x2="${{x + 24}}" y2="${{y}}" stroke="${{color}}" stroke-width="1.5"/>`
+        + `<line x1="${{x}}" y1="${{y - 24}}" x2="${{x}}" y2="${{y + 24}}" stroke="${{color}}" stroke-width="1.5"/>`;
     }}
     if (action.type === 'hover') {{
+      const x = Number(action.x), y = Number(action.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return '';
       const color = '#f59e0b';
-      return `<circle cx="${{action.x}}" cy="${{action.y}}" r="20" fill="${{color}}22" stroke="${{color}}" stroke-width="2.5" stroke-dasharray="5 4"/>`
-        + `<circle cx="${{action.x}}" cy="${{action.y}}" r="3.5" fill="${{color}}"/>`;
+      return `<circle cx="${{x}}" cy="${{y}}" r="20" fill="${{color}}22" stroke="${{color}}" stroke-width="2.5" stroke-dasharray="5 4"/>`
+        + `<circle cx="${{x}}" cy="${{y}}" r="3.5" fill="${{color}}"/>`;
     }}
     if (action.type === 'scroll') {{
-      const x = action.x ?? vw / 2;
-      const y = action.y ?? vh / 2;
-      const dy = Math.sign(action.dy || 1) * Math.min(120, Math.max(40, Math.abs(action.dy || 200) / 4));
-      return `<line x1="${{x}}" y1="${{y}}" x2="${{x}}" y2="${{y + dy}}" stroke="#60a5fa" stroke-width="4" stroke-linecap="round"/>`
-        + `<circle cx="${{x}}" cy="${{y + dy}}" r="6" fill="#60a5fa"/>`;
+      const rawX = action.x === undefined ? vw / 2 : Number(action.x);
+      const rawY = action.y === undefined ? vh / 2 : Number(action.y);
+      const rawDy = Number(action.dy);
+      if (!Number.isFinite(rawX) || !Number.isFinite(rawY) || !Number.isFinite(rawDy)) return '';
+      const x = Math.max(6, Math.min(vw - 6, rawX));
+      const y = Math.max(6, Math.min(vh - 6, rawY));
+      if (rawDy === 0) {{
+        return `<circle cx="${{x}}" cy="${{y}}" r="8" fill="#60a5fa33" stroke="#60a5fa" stroke-width="2"/>`;
+      }}
+      const delta = Math.sign(rawDy) * Math.min(120, Math.max(40, Math.abs(rawDy) / 4));
+      const y2 = Math.max(6, Math.min(vh - 6, y + delta));
+      return `<line x1="${{x}}" y1="${{y}}" x2="${{x}}" y2="${{y2}}" stroke="#60a5fa" stroke-width="4" stroke-linecap="round"/>`
+        + `<circle cx="${{x}}" cy="${{y2}}" r="6" fill="#60a5fa"/>`;
     }}
     return '';
   }}
@@ -325,8 +329,7 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     return JSON.stringify(a);
   }}
 
-  function render() {{
-    const tasks = study.tasks || [];
+  function render(focusTargetSelector = null) {{
     const tabsEl = document.getElementById('tabs');
     if (!tasks.length) {{
       tabsEl.innerHTML = '';
@@ -335,49 +338,84 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     }}
     tabsEl.innerHTML = tasks.map((t, i) => {{
       const [label, cls] = taskBadge(t);
-      return `<button class="tab ${{i === curTask ? 'active' : ''}}" data-i="${{i}}">`
+      const peCount = Array.isArray(t.page_errors) ? t.page_errors.length : 0;
+      const peBadge = peCount ? ` <span class="badge badge-fail" title="${{peCount}} page error(s)">${{peCount}} err</span>` : '';
+      const active = i === curTask;
+      return `<button type="button" role="tab" aria-selected="${{active ? 'true' : 'false'}}" class="tab ${{active ? 'active' : ''}}" data-i="${{i}}">`
         + `<span>${{esc(t.task_title || t.task_id)}}</span>`
-        + `<span class="badge ${{cls}}">${{label}}</span></button>`;
+        + `<span class="badge ${{cls}}">${{esc(label)}}</span>${{peBadge}}</button>`;
     }}).join('');
     tabsEl.querySelectorAll('.tab').forEach(btn => {{
-      btn.addEventListener('click', () => {{ curTask = Number(btn.dataset.i); curStep = 0; render(); }});
+      btn.addEventListener('click', () => {{
+        curTask = Number(btn.dataset.i);
+        curStep = 0;
+        shotMode = 'before';
+        render(`.tab[data-i="${{curTask}}"]`);
+      }});
     }});
 
     const t = tasks[curTask];
-    const steps = t.steps || [];
+    const steps = Array.isArray(t.steps) ? t.steps : [];
     const step = steps[curStep];
-    const vw = t.viewport?.width || 1280;
-    const vh = t.viewport?.height || 852;
+    const vw = Math.max(1, safeNum(t.viewport?.width, 1280));
+    const vh = Math.max(1, safeNum(t.viewport?.height, 852));
     const [badgeLbl, badgeCls] = taskBadge(t);
-    const checks = t.evaluation?.checks || {{}};
+    const checks = (t.evaluation?.checks && typeof t.evaluation.checks === 'object') ? t.evaluation.checks : {{}};
     const checkItems = Object.entries(checks).map(([k, v]) =>
       `<li><span class="${{v ? 'pass' : 'fail'}}">${{v ? '✓' : '✗'}}</span> <span class="mono">${{esc(k)}}</span>: ${{esc(String(v))}}</li>`
     ).join('');
+    const pageErrors = Array.isArray(t.page_errors) ? t.page_errors : [];
+    const pageErrorsHtml = pageErrors.length
+      ? `<div class="info-card page-errors"><h3>Page Errors (${{pageErrors.length}})</h3><div class="mono">${{pageErrors.map(esc).join('<br>')}}</div></div>`
+      : '';
 
     const pills = steps.map((s, idx) => {{
       const cls = ['pill'];
       if (idx === curStep) cls.push('active');
       if (s.confusion && s.confusion.trim()) cls.push('has-confusion');
       if (s.action?.type !== 'stop' && s.action?.type !== 'wait' && s.receipt?.screen_changed === false) cls.push('no-effect');
-      return `<button class="${{cls.join(' ')}}" data-s="${{idx}}">${{s.step}}</button>`;
+      return `<button type="button" class="${{cls.join(' ')}}" data-s="${{idx}}" aria-label="Step ${{safeNum(s.step, idx + 1)}}" ${{idx === curStep ? 'aria-current="step"' : ''}}>${{safeNum(s.step, idx + 1)}}</button>`;
     }}).join('');
 
-    let stageHtml = '<p>No steps recorded.</p>';
+    let stageHtml = t.error
+      ? `<div class="info-card page-errors"><h3>Task Error</h3><div class="mono">${{esc(t.error)}}</div></div>`
+      : '<p>No steps recorded.</p>';
     if (step) {{
-      const imgPath = `${{t._dir || t.task_id}}/${{step.screenshot_before}}`;
-      const netLines = (step.private?.network || []).map(n => `${{n.method}} ${{n.path}} → ${{n.status}}`);
+      const taskFolder = t._dir || t.task_id;
+      const beforeSrc = step.screenshot_before ? safeImageSrc(`${{taskFolder}}/${{step.screenshot_before}}`) : null;
+      const afterSrc = (step.screenshot_after && step.screenshot_after !== step.screenshot_before)
+        ? safeImageSrc(`${{taskFolder}}/${{step.screenshot_after}}`)
+        : null;
+      const showAfter = shotMode === 'after' && Boolean(afterSrc);
+      const activeSrc = showAfter ? afterSrc : beforeSrc;
+      const toggleHtml = (beforeSrc && afterSrc)
+        ? `<div class="shot-controls">`
+          + `<button type="button" class="shot-toggle ${{!showAfter ? 'active' : ''}}" data-mode="before">Before Action</button>`
+          + `<button type="button" class="shot-toggle ${{showAfter ? 'active' : ''}}" data-mode="after">After Action</button>`
+          + `</div>`
+        : '';
+
+      const shotHtml = activeSrc
+        ? `${{toggleHtml}}<div class="shot-wrap"><img src="${{esc(activeSrc)}}" alt="Step ${{safeNum(step.step, curStep + 1)}} ${{showAfter ? 'after' : 'before'}} action" onerror="this.nextElementSibling.style.display='none'"><svg viewBox="0 0 ${{vw}} ${{vh}}" preserveAspectRatio="none">${{showAfter ? '' : actionSvg(step.action, vw, vh)}}</svg></div>`
+        : '<div class="shot-missing">Screenshot unavailable for this step.</div>';
+
+      const netLines = (step.private?.network || []).map(n => `${{n.method}} ${{n.path}} → ${{n.status}}${{n.error ? ' (' + n.error + ')' : ''}}`);
       const receipt = step.receipt || {{}};
+      const appliedWarn = receipt.action_applied === false
+        ? `<span class="fail"> · action_applied: false</span>`
+        : '';
+      const verifiedVal = t.evaluation?.verified;
+      const verifiedCls = verifiedVal === true ? 'pass' : (verifiedVal === null || verifiedVal === undefined ? 'warn' : 'fail');
+
       stageHtml = `<div class="stage">
         <div>
-          <div class="shot-wrap">
-            <img src="${{esc(imgPath)}}" alt="Step ${{step.step}} before action">
-            <svg viewBox="0 0 ${{vw}} ${{vh}}" preserveAspectRatio="none">${{actionSvg(step.action, vw, vh)}}</svg>
-          </div>
+          ${{shotHtml}}
           <div style="margin-top:8px;font-size:12px;color:var(--muted)">
-            Showing screen <strong>before</strong> step ${{step.step}}: <span class="action-pill">${{esc(formatAction(step.action))}}</span>
+            Showing screen <strong>${{showAfter ? 'after' : 'before'}}</strong> step ${{safeNum(step.step, curStep + 1)}}: <span class="action-pill">${{esc(formatAction(step.action))}}</span>
           </div>
         </div>
         <div>
+          ${{pageErrorsHtml}}
           <div class="info-card">
             <h3>What the newcomer saw</h3>
             <div>${{esc(step.observation || '(none)')}}</div>
@@ -388,10 +426,10 @@ def render_explore_html(summary: dict[str, Any]) -> str:
             <div>${{esc(step.thought || '(none)')}}</div>
           </div>
           <div class="info-card">
-            <h3>Action & Outcome</h3>
+            <h3>Action &amp; Outcome</h3>
             <div><span class="action-pill">${{esc(formatAction(step.action))}}</span></div>
             <div style="margin-top:6px;font-size:12px;color:var(--muted)">
-              screen_changed: <strong class="${{receipt.screen_changed ? 'pass' : 'warn'}}">${{String(receipt.screen_changed)}}</strong> (${{receipt.change_pct ?? 0}}%) · focused_input: ${{String(receipt.focused_input)}}
+              screen_changed: <strong class="${{receipt.screen_changed ? 'pass' : 'warn'}}">${{esc(String(receipt.screen_changed))}}</strong> (${{safeNum(receipt.change_pct)}}%) · focused_input: ${{esc(String(receipt.focused_input))}}${{appliedWarn}}
             </div>
             ${{step.private?.hit ? `<div style="margin-top:6px;font-size:12px"><span style="color:var(--muted)">Trusted hit target:</span> <span class="mono">${{esc(step.private.hit)}}</span></div>` : ''}}
             ${{netLines.length ? `<div style="margin-top:6px;font-size:12px"><span style="color:var(--muted)">API calls:</span><div class="mono">${{netLines.map(esc).join('<br>')}}</div></div>` : ''}}
@@ -399,7 +437,7 @@ def render_explore_html(summary: dict[str, Any]) -> str:
           </div>
           <div class="info-card">
             <h3>Independent Evaluator (claimed: ${{esc(t.claimed_status)}})</h3>
-            <div class="mono" style="margin-bottom:4px">verified: <strong class="${{t.evaluation?.verified ? 'pass' : 'fail'}}">${{esc(String(t.evaluation?.verified))}}</strong></div>
+            <div class="mono" style="margin-bottom:4px">verified: <strong class="${{verifiedCls}}">${{esc(String(verifiedVal))}}</strong></div>
             ${{t.claimed_summary ? `<div style="font-size:12px;color:var(--muted);margin-bottom:4px">Summary: ${{esc(t.claimed_summary)}}</div>` : ''}}
             ${{checkItems ? `<ul class="checks">${{checkItems}}</ul>` : ''}}
             ${{t.evaluation?.error ? `<div class="fail" style="font-size:12px">Evaluator error: ${{esc(t.evaluation.error)}}</div>` : ''}}
@@ -411,25 +449,51 @@ def render_explore_html(summary: dict[str, Any]) -> str:
     document.getElementById('task-box').innerHTML = `
       <div class="goal-bar">
         <div class="goal-text">Goal: ${{esc(t.goal)}}</div>
-        <div><span class="badge ${{badgeCls}}">${{badgeLbl}}</span> <span class="meta">${{steps.length}} / ${{t.max_steps}} steps</span></div>
+        <div><span class="badge ${{badgeCls}}">${{esc(badgeLbl)}}</span> <span class="meta">${{steps.length}} / ${{safeNum(t.max_steps)}} steps</span></div>
       </div>
       <div class="nav-row">
-        <button class="nav-btn" id="prev-btn" ${{curStep <= 0 ? 'disabled' : ''}}>← Prev</button>
-        <button class="nav-btn" id="next-btn" ${{curStep >= steps.length - 1 ? 'disabled' : ''}}>Next →</button>
+        <button type="button" class="nav-btn" id="prev-btn" ${{curStep <= 0 ? 'disabled' : ''}}>← Prev</button>
+        <button type="button" class="nav-btn" id="next-btn" ${{curStep >= steps.length - 1 ? 'disabled' : ''}}>Next →</button>
         <div class="step-pills">${{pills}}</div>
       </div>
       ${{stageHtml}}`;
 
-    document.getElementById('prev-btn')?.addEventListener('click', () => {{ if (curStep > 0) {{ curStep--; render(); }} }});
-    document.getElementById('next-btn')?.addEventListener('click', () => {{ if (curStep < steps.length - 1) {{ curStep++; render(); }} }});
-    document.querySelectorAll('.pill').forEach(p => p.addEventListener('click', () => {{ curStep = Number(p.dataset.s); render(); }}));
+    document.getElementById('prev-btn')?.addEventListener('click', () => {{
+      if (curStep > 0) {{ curStep--; shotMode = 'before'; render('#prev-btn'); }}
+    }});
+    document.getElementById('next-btn')?.addEventListener('click', () => {{
+      if (curStep < steps.length - 1) {{ curStep++; shotMode = 'before'; render('#next-btn'); }}
+    }});
+    document.querySelectorAll('.pill').forEach(p => p.addEventListener('click', () => {{
+      curStep = Number(p.dataset.s);
+      shotMode = 'before';
+      render(`.pill[data-s="${{curStep}}"]`);
+    }}));
+    document.querySelectorAll('.shot-toggle').forEach(btn => btn.addEventListener('click', () => {{
+      shotMode = btn.dataset.mode;
+      render(`.shot-toggle[data-mode="${{shotMode}}"]`);
+    }}));
+
+    if (focusTargetSelector) {{
+      document.querySelector(focusTargetSelector)?.focus?.({{ preventScroll: true }});
+    }}
   }}
 
   window.addEventListener('keydown', e => {{
-    if (e.key === 'ArrowLeft' && curStep > 0) {{ curStep--; render(); }}
-    else if (e.key === 'ArrowRight') {{
-      const len = (study.tasks[curTask]?.steps || []).length;
-      if (curStep < len - 1) {{ curStep++; render(); }}
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+    if (e.key === 'ArrowLeft' && curStep > 0) {{
+      curStep--;
+      shotMode = 'before';
+      render();
+    }} else if (e.key === 'ArrowRight') {{
+      const len = (tasks[curTask]?.steps || []).length;
+      if (curStep < len - 1) {{
+        curStep++;
+        shotMode = 'before';
+        render();
+      }}
     }}
   }});
 

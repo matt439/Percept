@@ -3,32 +3,52 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import time
 from typing import Any
 import urllib.error
 import urllib.request
 
-from percept.stress.runner import _managed_server, _serve_static, _terminate_proc
+from percept.shared.process import (
+    atomic_write_json,
+    find_node_exe,
+    loopback_urlopen,
+    managed_server as _managed_server,
+    popen_platform_kwargs,
+    resolve_server_ctx,
+    serve_static as _serve_static,
+    terminate_proc as _terminate_proc,
+    validate_explore_spec,
+    validate_safe_id,
+    wait_ready_file,
+)
 
 from .backends import OpenAICompatBackend, parse_agent_response
 from .report import render_explore_html
 
 SESSION_SCRIPT = Path(__file__).with_name("session.mjs")
 
+__all__ = [
+    "SESSION_SCRIPT",
+    "_managed_server",
+    "_serve_static",
+    "_terminate_proc",
+    "load_explore_spec",
+    "build_study_report",
+    "cmd_serve",
+    "cmd_act",
+    "cmd_run",
+    "cmd_report",
+    "main",
+]
+
 
 def load_explore_spec(path: str | Path) -> dict[str, Any]:
     spec = json.loads(Path(path).resolve(strict=True).read_text(encoding="utf-8"))
-    if not isinstance(spec.get("tasks"), list) or not spec["tasks"]:
-        raise ValueError("Explore spec must define a non-empty 'tasks' list")
-    return spec
+    return validate_explore_spec(spec)
 
 
 def _find_task(spec: dict[str, Any], task_id: str) -> dict[str, Any]:
@@ -39,7 +59,7 @@ def _find_task(spec: dict[str, Any], task_id: str) -> dict[str, Any]:
     raise ValueError(f"Unknown task {task_id!r}. Available: {known}")
 
 
-def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 30.0) -> dict[str, Any]:
+def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 90.0) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -47,66 +67,83 @@ def _post_json(url: str, payload: dict[str, Any], timeout_s: float = 30.0) -> di
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with loopback_urlopen(req, timeout=timeout_s) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", errors="replace")[:500]
         raise RuntimeError(f"Session returned HTTP {err.code}: {body}") from err
 
 
-def _wait_session_ready(ready_file: Path, proc: subprocess.Popen[Any], log_path: Path, timeout_s: float = 35.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if ready_file.exists():
-            return json.loads(ready_file.read_text(encoding="utf-8"))
-        if proc.poll() is not None:
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:] if log_path.exists() else ""
-            raise RuntimeError(f"session.mjs exited early (code {proc.returncode}).\nLOG:\n{tail}")
-        time.sleep(0.1)
-    tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:] if log_path.exists() else ""
-    raise TimeoutError(f"session.mjs did not write {ready_file} within {timeout_s}s.\nLOG:\n{tail}")
+def _resolve_max_steps(cli_max: int | None, task: dict[str, Any], spec: dict[str, Any]) -> int:
+    if cli_max is not None:
+        if cli_max < 1:
+            raise ValueError("--max-steps must be >= 1")
+        return cli_max
+    if task.get("max_steps") is not None:
+        return int(task["max_steps"])
+    if spec.get("max_steps") is not None:
+        return int(spec["max_steps"])
+    return 16
+
+
+def _clean_stale_session_artifacts(out_dir: Path) -> None:
+    (out_dir / "trace.json").unlink(missing_ok=True)
+    (out_dir / "session-ready.json").unlink(missing_ok=True)
+    for png in out_dir.glob("step-*.png"):
+        png.unlink(missing_ok=True)
 
 
 def _start_session_proc(config: dict[str, Any], out_dir: Path) -> tuple[subprocess.Popen[Any], dict[str, Any], Any]:
-    node = shutil.which("node")
-    if not node:
-        raise RuntimeError("Node.js (v22+) is required on PATH to run session.mjs")
+    node = find_node_exe(min_major=22)
     out_dir.mkdir(parents=True, exist_ok=True)
+    _clean_stale_session_artifacts(out_dir)
+
     cfg_path = out_dir / "_session_config.json"
     ready_file = out_dir / "session-ready.json"
     log_path = out_dir / "_session.log"
-    ready_file.unlink(missing_ok=True)
     config = {**config, "output_dir": str(out_dir), "ready_file": str(ready_file)}
     cfg_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
-    kwargs: dict[str, Any] = {}
-    if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-
-    log_handle = log_path.open("w", encoding="utf-8", errors="replace")
-    proc = subprocess.Popen(
-        [node, str(SESSION_SCRIPT), "--config", str(cfg_path)],
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-        **kwargs,
-    )
+    log_handle = None
+    proc: subprocess.Popen[Any] | None = None
     try:
-        ready = _wait_session_ready(ready_file, proc, log_path)
-    except Exception:
+        log_handle = log_path.open("wb")
+        proc = subprocess.Popen(
+            [node, str(SESSION_SCRIPT), "--config", str(cfg_path)],
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            **popen_platform_kwargs(new_session=True),
+        )
+        ready = wait_ready_file(
+            ready_file,
+            proc,
+            log_path,
+            timeout_s=35.0,
+            label="session.mjs",
+            require_key="url",
+        )
+    except BaseException:
         _terminate_proc(proc)
-        log_handle.close()
+        if log_handle is not None:
+            try:
+                log_handle.close()
+            except OSError:
+                pass
         raise
     return proc, ready, log_handle
 
 
-def _server_ctx(spec: dict[str, Any], *, spec_dir: Path | None, url: str | None, static_dir: str | None):
-    if url:
-        return nullcontext(url)
-    if static_dir:
-        return _serve_static(Path(static_dir))
-    if spec.get("server"):
-        return _managed_server(spec["server"], base_dir=spec_dir)
-    raise ValueError("Supply --url, --static-dir, or define 'server' in the spec")
+def _graceful_shutdown_session(ready_url: str | None, proc: subprocess.Popen[Any] | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    if ready_url:
+        try:
+            _post_json(f"{ready_url}/shutdown", {}, timeout_s=3.0)
+            proc.wait(timeout=6.0)
+            return
+        except (Exception, subprocess.TimeoutExpired):
+            pass
+    _terminate_proc(proc)
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -114,33 +151,34 @@ def cmd_serve(args: argparse.Namespace) -> int:
     spec = load_explore_spec(spec_path)
     task = _find_task(spec, args.task)
     out_dir = Path(args.output).resolve()
-    viewport = spec.get("viewport") or {"width": 1280, "height": 852}
-    max_steps = args.max_steps or task.get("max_steps") or spec.get("max_steps") or 16
+    viewport = task.get("viewport") or spec.get("viewport") or {"width": 1280, "height": 852}
+    max_steps = _resolve_max_steps(args.max_steps, task, spec)
+    ctx = resolve_server_ctx(spec, spec_dir=spec_path.parent, url=args.url, static_dir=args.static_dir)
 
-    with _server_ctx(spec, spec_dir=spec_path.parent, url=args.url, static_dir=args.static_dir) as base_url:
-        proc, ready, log_handle = _start_session_proc(
-            {
-                "base_url": base_url,
-                "viewport": viewport,
-                "task": task,
-                "max_steps": max_steps,
-                "browser": args.browser,
-            },
-            out_dir,
-        )
+    session_cfg: dict[str, Any] = {
+        "viewport": viewport,
+        "task": task,
+        "max_steps": max_steps,
+        "browser": args.browser,
+    }
+    if spec.get("api_prefixes") is not None:
+        session_cfg["api_prefixes"] = spec["api_prefixes"]
+    if spec.get("track_origins") is not None:
+        session_cfg["track_origins"] = spec["track_origins"]
+
+    trace_path = out_dir / "trace.json"
+    with ctx as base_url:
+        session_cfg["base_url"] = base_url
+        proc, ready, log_handle = _start_session_proc(session_cfg, out_dir)
         print(json.dumps(ready, indent=2), flush=True)
         try:
             proc.wait()
         except KeyboardInterrupt:
-            try:
-                _post_json(f"{ready['url']}/shutdown", {}, timeout_s=3)
-            except Exception:
-                pass
-            _terminate_proc(proc)
+            _graceful_shutdown_session(ready.get("url"), proc)
         finally:
             _terminate_proc(proc)
             log_handle.close()
-    return 0 if (out_dir / "trace.json").exists() else 1
+    return 0 if trace_path.exists() else 1
 
 
 def cmd_act(args: argparse.Namespace) -> int:
@@ -151,15 +189,16 @@ def cmd_act(args: argparse.Namespace) -> int:
     elif args.action_json:
         raw = args.action_json
     else:
-        raw = sys.stdin.read()
+        raw = sys.stdin.buffer.read().decode("utf-8")
     parsed = parse_agent_response(raw)
-    reply = _post_json(f"{ready['url']}/act", parsed, timeout_s=40.0)
+    reply = _post_json(f"{ready['url']}/act", parsed, timeout_s=args.timeout)
     print(json.dumps(reply, indent=2))
     return 0
 
 
 def build_study_report(study_dir: str | Path, *, title: str = "First-Time User Walkthrough") -> dict[str, Any]:
     root = Path(study_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
     traces: list[dict[str, Any]] = []
     for trace_path in sorted(root.glob("*/trace.json")):
         data = json.loads(trace_path.read_text(encoding="utf-8"))
@@ -170,16 +209,27 @@ def build_study_report(study_dir: str | Path, *, title: str = "First-Time User W
     verified_pass = 0
     claimed_but_failed = 0
     stuck_or_budget = 0
+    eval_errors = 0
+    unverified = 0
+    task_errors = 0
     total_steps = 0
     no_effect_steps = 0
     confusion_notes: list[dict[str, Any]] = []
 
     for trace in traces:
         ev = trace.get("evaluation") or {}
-        verified = ev.get("verified") is True
+        if not isinstance(ev, dict):
+            ev = {"verified": False, "checks": {}, "error": "Invalid evaluation object"}
         claimed = trace.get("claimed_status")
-        if verified:
+        raw_verified = ev.get("verified")
+        if claimed == "error" or trace.get("error"):
+            task_errors += 1
+        elif ev.get("error"):
+            eval_errors += 1
+        elif raw_verified is True:
             verified_pass += 1
+        elif raw_verified is None:
+            unverified += 1
         elif claimed == "complete":
             claimed_but_failed += 1
         else:
@@ -195,6 +245,7 @@ def build_study_report(study_dir: str | Path, *, title: str = "First-Time User W
             if conf:
                 confusion_notes.append({
                     "task_id": trace["task_id"],
+                    "task_dir": trace["_dir"],
                     "task_title": trace.get("task_title", trace["task_id"]),
                     "step": step["step"],
                     "text": conf,
@@ -210,6 +261,9 @@ def build_study_report(study_dir: str | Path, *, title: str = "First-Time User W
             "verified_pass": verified_pass,
             "claimed_but_failed": claimed_but_failed,
             "stuck_or_budget": stuck_or_budget,
+            "eval_errors": eval_errors,
+            "unverified": unverified,
+            "task_errors": task_errors,
             "total_steps": total_steps,
             "no_effect_steps": no_effect_steps,
             "confusion_notes": len(confusion_notes),
@@ -217,7 +271,7 @@ def build_study_report(study_dir: str | Path, *, title: str = "First-Time User W
         "confusion_notes": confusion_notes,
         "tasks": traces,
     }
-    (root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(root / "summary.json", summary)
     (root / "index.html").write_text(render_explore_html(summary), encoding="utf-8")
     return summary
 
@@ -225,38 +279,56 @@ def build_study_report(study_dir: str | Path, *, title: str = "First-Time User W
 def cmd_run(args: argparse.Namespace) -> int:
     spec_path = Path(args.spec).resolve(strict=True)
     spec = load_explore_spec(spec_path)
-    selected = spec["tasks"]
+    selected = list(spec["tasks"])
     if args.task:
+        available = {t["id"] for t in selected}
+        unknown = sorted(set(args.task) - available)
+        if unknown:
+            raise ValueError(f"Unknown --task ID(s): {', '.join(unknown)}")
         wanted = set(args.task)
         selected = [t for t in selected if t["id"] in wanted]
     if not selected:
         raise ValueError("No matching tasks selected")
+    if args.max_steps is not None and args.max_steps < 1:
+        raise ValueError("--max-steps must be >= 1")
 
     study_dir = Path(args.output).resolve()
     study_dir.mkdir(parents=True, exist_ok=True)
-    viewport = spec.get("viewport") or {"width": 1280, "height": 852}
+    ctx = resolve_server_ctx(spec, spec_dir=spec_path.parent, url=args.url, static_dir=args.static_dir)
+    had_error = False
 
-    with _server_ctx(spec, spec_dir=spec_path.parent, url=args.url, static_dir=args.static_dir) as base_url:
+    with ctx as base_url:
         for task in selected:
-            task_dir = study_dir / task["id"]
-            max_steps = args.max_steps or task.get("max_steps") or spec.get("max_steps") or 16
-            backend = OpenAICompatBackend(
-                args.endpoint,
-                args.model,
-                api_key_env=args.api_key_env,
-                temperature=args.temperature,
-            )
-            proc, ready, log_handle = _start_session_proc(
-                {
+            tid = validate_safe_id(task["id"], "task.id")
+            task_dir = study_dir / tid
+            viewport = task.get("viewport") or spec.get("viewport") or {"width": 1280, "height": 852}
+            max_steps = _resolve_max_steps(args.max_steps, task, spec)
+            proc: subprocess.Popen[Any] | None = None
+            log_handle = None
+            ready_url: str | None = None
+            completed_cleanly = False
+
+            try:
+                backend = OpenAICompatBackend(
+                    args.endpoint,
+                    args.model,
+                    api_key_env=args.api_key_env,
+                    temperature=args.temperature,
+                )
+                session_cfg: dict[str, Any] = {
                     "base_url": base_url,
                     "viewport": viewport,
                     "task": task,
                     "max_steps": max_steps,
                     "browser": args.browser,
-                },
-                task_dir,
-            )
-            try:
+                }
+                if spec.get("api_prefixes") is not None:
+                    session_cfg["api_prefixes"] = spec["api_prefixes"]
+                if spec.get("track_origins") is not None:
+                    session_cfg["track_origins"] = spec["track_origins"]
+
+                proc, ready, log_handle = _start_session_proc(session_cfg, task_dir)
+                ready_url = ready.get("url")
                 screenshot_grid = ready["screenshot_grid"]
                 receipt = None
                 done = False
@@ -267,20 +339,48 @@ def cmd_run(args: argparse.Namespace) -> int:
                         screenshot_grid=screenshot_grid,
                         receipt=receipt,
                     )
-                    reply = _post_json(f"{ready['url']}/act", decision, timeout_s=40.0)
+                    reply = _post_json(f"{ready['url']}/act", decision, timeout_s=args.timeout)
                     receipt = reply["receipt"]
                     done = bool(reply.get("done"))
                     if not done:
-                        screenshot_grid = receipt["screenshot_grid"]
+                        screenshot_grid = reply.get("screenshot_grid") or receipt.get("screenshot_grid")
+                        if not screenshot_grid:
+                            raise RuntimeError("Session /act response missing screenshot_grid")
                 proc.wait(timeout=10)
+                completed_cleanly = True
+            except Exception as exc:
+                had_error = True
+                print(f"[ERROR] Task {tid!r} failed: {exc}", file=sys.stderr)
+                trace_path = task_dir / "trace.json"
+                if not trace_path.exists():
+                    atomic_write_json(trace_path, {
+                        "schema": "percept.explore.trace.v1",
+                        "task_id": tid,
+                        "task_title": task.get("title", tid),
+                        "goal": task["goal"],
+                        "viewport": {"width": viewport.get("width", 1280), "height": viewport.get("height", 852)},
+                        "max_steps": max_steps,
+                        "claimed_status": "error",
+                        "claimed_summary": "",
+                        "error": str(exc)[:800],
+                        "evaluation": {"verified": False, "checks": {}, "error": str(exc)[:500]},
+                        "page_errors": [],
+                        "steps": [],
+                    })
             finally:
+                if not completed_cleanly:
+                    _graceful_shutdown_session(ready_url, proc)
                 _terminate_proc(proc)
-                log_handle.close()
+                if log_handle is not None:
+                    try:
+                        log_handle.close()
+                    except OSError:
+                        pass
 
-    summary = build_study_report(study_dir, title=spec.get("title", "First-Time User Walkthrough"))
+    summary = build_study_report(study_dir, title=spec.get("title") or "First-Time User Walkthrough")
     print(json.dumps(summary["counts"], indent=2))
     print(f"Report: {study_dir / 'index.html'}")
-    return 0
+    return 1 if had_error else 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -298,13 +398,15 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--spec", required=True)
     p_serve.add_argument("--task", required=True)
     p_serve.add_argument("--output", required=True)
-    p_serve.add_argument("--url")
-    p_serve.add_argument("--static-dir")
+    serve_src = p_serve.add_mutually_exclusive_group()
+    serve_src.add_argument("--url")
+    serve_src.add_argument("--static-dir")
     p_serve.add_argument("--browser")
     p_serve.add_argument("--max-steps", type=int)
 
     p_act = sub.add_parser("act", help="Submit one JSON action to a running explore session")
     p_act.add_argument("--dir", required=True)
+    p_act.add_argument("--timeout", type=float, default=90.0)
     grp = p_act.add_mutually_exclusive_group()
     grp.add_argument("--action-json")
     grp.add_argument("--action-file")
@@ -317,9 +419,11 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--model", required=True)
     p_run.add_argument("--api-key-env")
     p_run.add_argument("--temperature", type=float, default=0.2)
+    p_run.add_argument("--timeout", type=float, default=90.0)
     p_run.add_argument("--task", action="append")
-    p_run.add_argument("--url")
-    p_run.add_argument("--static-dir")
+    run_src = p_run.add_mutually_exclusive_group()
+    run_src.add_argument("--url")
+    run_src.add_argument("--static-dir")
     p_run.add_argument("--browser")
     p_run.add_argument("--max-steps", type=int)
 

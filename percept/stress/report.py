@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import html
-import json
 from typing import Any
+
+from percept.shared.html_util import SHARED_BASE_CSS, SHARED_JS_HELPERS, embed_json_script
+
+
+def _slim_report_for_html(report: dict[str, Any]) -> dict[str, Any]:
+    """Strip unused font_samples from inline HTML JSON while leaving report.json untouched."""
+    slim_cells = []
+    for cell in report.get("cells") or []:
+        if isinstance(cell, dict):
+            slim_cells.append({k: v for k, v in cell.items() if k != "font_samples"})
+        else:
+            slim_cells.append(cell)
+    return {**report, "cells": slim_cells}
 
 
 def render_html(report: dict[str, Any]) -> str:
-    title = html.escape(str(report.get("title", "UI Stress Gate")))
-    data_json = json.dumps(report, ensure_ascii=False).replace("</", "<\\/")
+    raw_title = report.get("title") or "UI Stress Gate"
+    title = html.escape(str(raw_title))
+    data_json = embed_json_script(_slim_report_for_html(report))
 
     return f"""<!doctype html>
 <html lang="en">
@@ -18,56 +31,7 @@ def render_html(report: dict[str, Any]) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>
-  :root {{
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-2: #1f2430;
-    --border: #2c3342;
-    --text: #e6eaf2;
-    --muted: #98a2b3;
-    --pass: #22c55e;
-    --warn: #f59e0b;
-    --fail: #ef4444;
-    --error: #a855f7;
-    --accent: #60a5fa;
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0;
-    font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    padding: 24px;
-  }}
-  header {{
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 18px;
-  }}
-  h1 {{ margin: 0; font-size: 20px; }}
-  .meta {{ color: var(--muted); font-size: 12px; }}
-  .cards {{
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 18px;
-  }}
-  .card {{
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 14px;
-    min-width: 110px;
-  }}
-  .card .num {{ font-size: 22px; font-weight: 700; }}
-  .card .lbl {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
-  .pass {{ color: var(--pass); }}
-  .warn {{ color: var(--warn); }}
-  .fail {{ color: var(--fail); }}
-  .error {{ color: var(--error); }}
+{SHARED_BASE_CSS}
   .cats {{
     display: flex;
     flex-wrap: wrap;
@@ -81,6 +45,12 @@ def render_html(report: dict[str, Any]) -> str:
     padding: 4px 10px;
     font-size: 12px;
     color: var(--text);
+    cursor: pointer;
+    font-family: inherit;
+  }}
+  .chip.active {{
+    border-color: var(--accent);
+    background: #1e283b;
   }}
   .diff-box {{
     background: var(--panel);
@@ -88,6 +58,20 @@ def render_html(report: dict[str, Any]) -> str:
     border-radius: 8px;
     padding: 14px;
     margin-bottom: 18px;
+  }}
+  .diff-box details {{ margin-top: 8px; }}
+  .diff-box summary {{ cursor: pointer; font-weight: 600; font-size: 13px; }}
+  .diff-list {{ list-style: none; padding: 0; margin: 6px 0 0; }}
+  .diff-list li {{ padding: 4px 0; border-top: 1px solid var(--border); font-size: 12px; }}
+  .diff-list li:first-child {{ border-top: 0; }}
+  .diff-jump {{
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
   }}
   .matrix-wrap {{
     overflow-x: auto;
@@ -104,26 +88,23 @@ def render_html(report: dict[str, Any]) -> str:
     vertical-align: top;
   }}
   th {{ background: var(--panel-2); font-size: 12px; white-space: nowrap; }}
-  td.cell-btn {{
+  td.cell-wrap {{ padding: 0; min-width: 118px; }}
+  button.cell-trigger {{
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    text-align: left;
+    padding: 8px 10px;
     cursor: pointer;
-    min-width: 115px;
+    font: inherit;
     transition: background .12s ease;
   }}
-  td.cell-btn:hover {{ background: #232a38; }}
-  td.cell-btn.active {{ outline: 2px solid var(--accent); outline-offset: -2px; }}
+  button.cell-trigger:hover {{ background: #232a38; }}
+  button.cell-trigger:focus-visible {{ outline: 2px solid var(--accent); outline-offset: -2px; }}
+  button.cell-trigger.active {{ outline: 2px solid var(--accent); outline-offset: -2px; background: #1e283b; }}
   td.na {{ color: var(--muted); text-align: center; font-size: 12px; }}
-  .badge {{
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 4px;
-    text-transform: uppercase;
-  }}
-  .badge-pass {{ background: rgba(34,197,94,.16); color: var(--pass); }}
-  .badge-warn {{ background: rgba(245,158,11,.16); color: var(--warn); }}
-  .badge-fail {{ background: rgba(239,68,68,.18); color: var(--fail); }}
-  .badge-error {{ background: rgba(168,85,247,.2); color: var(--error); }}
   .counts {{ font-size: 11px; color: var(--muted); margin-top: 4px; }}
   #detail {{
     background: var(--panel);
@@ -140,21 +121,21 @@ def render_html(report: dict[str, Any]) -> str:
   @media (max-width: 960px) {{
     .detail-grid {{ grid-template-columns: 1fr; }}
   }}
-  .shot-wrap {{
-    position: relative;
-    background: #080a0d;
+  .shot-controls {{
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }}
+  .shot-toggle {{
+    background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
+    color: var(--text);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
   }}
-  .shot-wrap img {{ display: block; width: 100%; height: auto; }}
-  .shot-wrap svg {{
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }}
+  .shot-toggle.active {{ border-color: var(--accent); color: var(--accent); }}
   .metrics {{
     display: flex;
     flex-wrap: wrap;
@@ -175,7 +156,18 @@ def render_html(report: dict[str, Any]) -> str:
   }}
   .finding.sev-fail {{ border-left-color: var(--fail); }}
   .finding.sev-warn {{ border-left-color: var(--warn); }}
+  .finding.highlighted {{ outline: 2px solid var(--accent); }}
   .finding-head {{ display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }}
+  .finding-num {{
+    display: inline-block;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-size: 11px;
+    border-radius: 4px;
+    padding: 0 5px;
+    margin-right: 5px;
+  }}
   .finding-el {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--accent); margin: 3px 0; word-break: break-word; }}
   .finding-msg {{ color: var(--text); font-size: 12px; }}
   .swatch {{
@@ -202,73 +194,191 @@ def render_html(report: dict[str, Any]) -> str:
 <script id="report-data" type="application/json">{data_json}</script>
 <script>
 (() => {{
-  const report = JSON.parse(document.getElementById('report-data').textContent);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
+  const report = JSON.parse(document.getElementById('report-data').textContent) || {{}};
+{SHARED_JS_HELPERS}
+  const cellKeyOf = (sid, pid) => JSON.stringify([String(sid ?? ''), String(pid ?? '')]);
+  const cells = Array.isArray(report.cells) ? report.cells : [];
+  const profiles = Array.isArray(report.profiles) ? report.profiles : [];
+  const scenarios = Array.isArray(report.scenarios) ? report.scenarios : [];
 
   document.getElementById('meta').textContent =
     `${{report.app || ''}} · ${{report.browser_version || 'Chromium'}} · ${{report.timestamp || ''}}`;
 
-  const sc = report.summary.cells;
+  const sc = report.summary?.cells || {{ total: cells.length, pass: 0, warn: 0, fail: 0, error: 0 }};
   document.getElementById('summary-cards').innerHTML = [
-    ['Total Cells', sc.total, ''],
-    ['Pass', sc.pass, 'pass'],
-    ['Warn', sc.warn, 'warn'],
-    ['Fail', sc.fail, 'fail'],
-    ['Error', sc.error, 'error'],
-  ].map(([lbl, num, cls]) => `<div class="card"><div class="num ${{cls}}">${{num}}</div><div class="lbl">${{lbl}}</div></div>`).join('');
+    ['Total Cells', safeNum(sc.total), ''],
+    ['Pass', safeNum(sc.pass), 'pass'],
+    ['Warn', safeNum(sc.warn), 'warn'],
+    ['Fail', safeNum(sc.fail), 'fail'],
+    ['Error', safeNum(sc.error), 'error'],
+  ].map(([lbl, num, cls]) => `<div class="card"><div class="num ${{cls}}">${{num}}</div><div class="lbl">${{esc(lbl)}}</div></div>`).join('');
 
-  const byKind = report.summary.findings_by_kind || {{}};
-  document.getElementById('cat-chips').innerHTML = Object.entries(byKind)
-    .map(([k, v]) => `<span class="chip"><strong>${{esc(k)}}</strong>: ${{v}}</span>`).join('');
-
-  if (report.diff) {{
-    const box = document.getElementById('diff-box');
-    const dc = report.diff.counts;
-    box.hidden = false;
-    box.innerHTML = `<strong>Baseline Diff:</strong> `
-      + `<span class="fail">${{dc.regressions}} regressions</span> · `
-      + `<span class="pass">${{dc.fixed}} fixed</span> · `
-      + `<span class="warn">${{dc.new_warnings}} new warnings</span> · `
-      + `<span style="color:var(--muted)">${{dc.unchanged_fails}} unchanged fails</span>`;
-  }}
+  let activeKindFilter = null;
+  let activeCellKey = null;
+  let shotMode = 'before';
 
   const cellMap = new Map();
-  for (const c of report.cells) cellMap.set(`${{c.scenario_id}}||${{c.profile_id}}`, c);
+  for (const c of cells) cellMap.set(cellKeyOf(c.scenario_id, c.profile_id), c);
+
+  const byKind = report.summary?.findings_by_kind || {{}};
+  const chipsEl = document.getElementById('cat-chips');
+  function renderChips() {{
+    const entries = Object.entries(byKind);
+    if (!entries.length) {{ chipsEl.innerHTML = ''; return; }}
+    chipsEl.innerHTML = entries
+      .map(([k, v]) => `<button type="button" class="chip ${{activeKindFilter === k ? 'active' : ''}}" data-kind="${{esc(k)}}" aria-pressed="${{activeKindFilter === k ? 'true' : 'false'}}"><strong>${{esc(k)}}</strong>: ${{safeNum(v)}}</button>`)
+      .join('')
+      + (activeKindFilter ? `<button type="button" class="chip" id="clear-kind">Clear filter</button>` : '');
+    chipsEl.querySelectorAll('.chip[data-kind]').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        const k = btn.dataset.kind;
+        activeKindFilter = activeKindFilter === k ? null : k;
+        renderChips();
+        renderMatrix();
+        if (activeCellKey) showCell(cellMap.get(activeCellKey));
+      }});
+    }});
+    document.getElementById('clear-kind')?.addEventListener('click', () => {{
+      activeKindFilter = null;
+      renderChips();
+      renderMatrix();
+      if (activeCellKey) showCell(cellMap.get(activeCellKey));
+    }});
+  }}
+
+  function renderDiff() {{
+    if (!report.diff) return;
+    const box = document.getElementById('diff-box');
+    const dc = report.diff.counts || {{}};
+    box.hidden = false;
+
+    const sectionHtml = (label, cls, items, openByDefault) => {{
+      if (!Array.isArray(items) || !items.length) return '';
+      const rows = items.map(it => {{
+        const key = cellKeyOf(it.scenario_id, it.profile_id);
+        const detail = it.kind ? `${{esc(it.kind)}}: ${{esc(it.message || it.element || '')}}` : esc(it.error || it.status || '');
+        return `<li><button type="button" class="diff-jump" data-key="${{esc(key)}}">${{esc(it.scenario_id)}} × ${{esc(it.profile_id)}}</button> — ${{detail}}</li>`;
+      }}).join('');
+      return `<details ${{openByDefault ? 'open' : ''}}><summary class="${{cls}}">${{esc(label)}} (${{items.length}})</summary><ul class="diff-list">${{rows}}</ul></details>`;
+    }};
+
+    box.innerHTML = `<div><strong>Baseline Diff:</strong> `
+      + `<span class="fail">${{safeNum(dc.regressions)}} regressions</span> · `
+      + `<span class="pass">${{safeNum(dc.fixed)}} fixed</span> · `
+      + `<span class="warn">${{safeNum(dc.new_warnings)}} new warnings</span> · `
+      + `<span style="color:var(--muted)">${{safeNum(dc.unchanged_fails)}} unchanged fails</span>`
+      + (dc.added_cells ? ` · <span style="color:var(--accent)">${{safeNum(dc.added_cells)}} added cells</span>` : '')
+      + (dc.removed_cells ? ` · <span style="color:var(--muted)">${{safeNum(dc.removed_cells)}} removed cells</span>` : '')
+      + (dc.errored_cells ? ` · <span class="error">${{safeNum(dc.errored_cells)}} errored cells</span>` : '')
+      + `</div>`
+      + sectionHtml('Regressions', 'fail', report.diff.regressions, true)
+      + sectionHtml('Fixed', 'pass', report.diff.fixed, false)
+      + sectionHtml('New Warnings', 'warn', report.diff.new_warnings, false)
+      + sectionHtml('Added Cells', '', report.diff.added_cells, false)
+      + sectionHtml('Removed Cells', '', report.diff.removed_cells, false)
+      + sectionHtml('Errored Cells (not counted as fixed)', 'error', report.diff.errored_cells, true);
+
+    box.querySelectorAll('.diff-jump').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        const c = cellMap.get(btn.dataset.key);
+        if (c) {{
+          activeCellKey = btn.dataset.key;
+          shotMode = 'before';
+          renderMatrix();
+          showCell(c);
+          document.getElementById('detail').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+        }}
+      }});
+    }});
+  }}
 
   const table = document.getElementById('matrix');
-  let head = '<tr><th>Scenario</th>' + report.profiles.map(p =>
-    `<th>${{esc(p.label || p.id)}}<div class="counts">${{p.width}}×${{p.height}}${{p.zoom && p.zoom !== 1 ? ' · ' + Math.round(p.zoom*100) + '% zoom' : ''}}${{p.root_font_scale && p.root_font_scale !== 100 ? ' · ' + p.root_font_scale + '% text' : ''}}</div></th>`
-  ).join('') + '</tr>';
+  function renderMatrix() {{
+    const head = '<tr><th>Scenario</th>' + profiles.map(p =>
+      `<th>${{esc(p.label || p.id)}}<div class="counts">${{safeNum(p.width)}}×${{safeNum(p.height)}}${{p.zoom && p.zoom !== 1 ? ' · ' + Math.round(safeNum(p.zoom, 1)*100) + '% zoom' : ''}}${{p.root_font_scale && p.root_font_scale !== 100 ? ' · ' + safeNum(p.root_font_scale, 100) + '% text' : ''}}</div></th>`
+    ).join('') + '</tr>';
 
-  let body = '';
-  for (const s of report.scenarios) {{
-    body += `<tr><th>${{esc(s.title || s.id)}}<div class="counts">${{esc(s.id)}}</div></th>`;
-    for (const p of report.profiles) {{
-      const c = cellMap.get(`${{s.id}}||${{p.id}}`);
-      if (!c) {{
-        body += '<td class="na">—</td>';
-        continue;
+    let body = '';
+    for (const s of scenarios) {{
+      body += `<tr><th>${{esc(s.title || s.id)}}<div class="counts">${{esc(s.id)}}</div></th>`;
+      for (const p of profiles) {{
+        const key = cellKeyOf(s.id, p.id);
+        const c = cellMap.get(key);
+        if (!c) {{
+          body += '<td class="na">—</td>';
+          continue;
+        }}
+        const fs = Array.isArray(c.findings) ? c.findings : [];
+        const fails = fs.filter(f => f.severity === 'fail').length;
+        const warns = fs.filter(f => f.severity === 'warn').length;
+        const hasMatch = !activeKindFilter || fs.some(f => f.kind === activeKindFilter);
+        const isActive = key === activeCellKey;
+        const status = String(c.status || 'error');
+        body += `<td class="cell-wrap" style="${{hasMatch ? '' : 'opacity:.35'}}">`
+          + `<button type="button" class="cell-trigger ${{isActive ? 'active' : ''}}" data-key="${{esc(key)}}" aria-pressed="${{isActive ? 'true' : 'false'}}">`
+          + `<span class="badge badge-${{esc(status)}}">${{esc(status)}}</span>`
+          + `<div class="counts">${{fails}} fail · ${{warns}} warn · ${{safeNum(c.duration_ms)}}ms</div></button></td>`;
       }}
-      const fails = c.findings.filter(f => f.severity === 'fail').length;
-      const warns = c.findings.filter(f => f.severity === 'warn').length;
-      body += `<td class="cell-btn" data-key="${{esc(s.id + '||' + p.id)}}">`
-        + `<span class="badge badge-${{esc(c.status)}}">${{esc(c.status)}}</span>`
-        + `<div class="counts">${{fails}} fail · ${{warns}} warn · ${{c.duration_ms}}ms</div></td>`;
+      body += '</tr>';
     }}
-    body += '</tr>';
+    table.innerHTML = `<thead>${{head}}</thead><tbody>${{body}}</tbody>`;
+
+    table.querySelectorAll('button.cell-trigger').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        activeCellKey = btn.dataset.key;
+        shotMode = 'before';
+        renderMatrix();
+        showCell(cellMap.get(activeCellKey));
+      }});
+    }});
   }}
-  table.innerHTML = `<thead>${{head}}</thead><tbody>${{body}}</tbody>`;
+
+  function buildOverlaySvg(findingsWithIdx, vw, vh, mode) {{
+    const items = [];
+    for (const {{ f, num }} of findingsWithIdx) {{
+      const b = f.box;
+      if (!b || !Number.isFinite(Number(b.width)) || !Number.isFinite(Number(b.height))) continue;
+      if (Number(b.width) <= 0 || Number(b.height) <= 0) continue;
+      const isPost = Boolean(f.post_scroll);
+      if (mode === 'after' && !isPost) continue;
+      if (mode === 'before' && isPost && shotHasAfter) continue;
+      const color = f.severity === 'fail' ? '#ef4444' : '#f59e0b';
+      const x = safeNum(b.x), y = safeNum(b.y), w = Math.max(2, safeNum(b.width)), h = Math.max(2, safeNum(b.height));
+      const offRight = x >= vw, offLeft = x + w <= 0, offBottom = y >= vh, offTop = y + h <= 0;
+      if (offRight || offLeft || offBottom || offTop) {{
+        // Edge-pinned indicator for offscreen/below-fold findings.
+        const px = Math.max(6, Math.min(vw - 14, x + w / 2));
+        const py = Math.max(6, Math.min(vh - 14, y + h / 2));
+        items.push(`<circle cx="${{px}}" cy="${{py}}" r="7" fill="${{color}}" stroke="#0f1115" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. [offscreen] ' + f.kind + ': ' + f.message)}}</title></circle>`);
+      }} else {{
+        items.push(`<rect x="${{x}}" y="${{y}}" width="${{w}}" height="${{h}}" fill="${{color}}22" stroke="${{color}}" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. ' + f.kind + ': ' + f.message)}}</title></rect>`);
+      }}
+    }}
+    return items.join('');
+  }}
+
+  let shotHasAfter = false;
 
   function showCell(c) {{
     const detail = document.getElementById('detail');
-    if (!c) {{ detail.innerHTML = '<p>No cell selected.</p>'; return; }}
-    const vp = c.viewport;
+    if (!c) {{ detail.innerHTML = '<p style="color:var(--muted)">No cells available.</p>'; return; }}
+    const vp = c.viewport || {{ width: 1280, height: 800, dpr: 1 }};
+    const vw = Math.max(1, safeNum(vp.width, 1280));
+    const vh = Math.max(1, safeNum(vp.height, 800));
+    const allFindings = Array.isArray(c.findings) ? c.findings : [];
+    const indexed = allFindings.map((f, i) => ({{ f, num: i + 1 }}));
+    const visibleFindings = activeKindFilter ? indexed.filter(x => x.f.kind === activeKindFilter) : indexed;
+
     const metrics = [
-      `viewport: ${{vp.width}}×${{vp.height}} (dpr ${{vp.dpr}})`,
+      `viewport: ${{vw}}×${{vh}} (dpr ${{safeNum(vp.dpr, 1)}})`,
       `scope: ${{c.scope || 'n/a'}}`,
-      `controls: ${{c.controls_count}}`,
-      `overflow: ${{c.overflow_px}}px`,
+      `controls: ${{safeNum(c.controls_count)}}`,
+      `overflow: ${{safeNum(c.overflow_px)}}px`,
+      `contrast_checked: ${{safeNum(c.contrast_checked)}}`,
     ];
+    if (c.contrast_truncated) metrics.push(`contrast_truncated: ${{safeNum(c.contrast_candidates_total)}} total`);
+    if (c.contrast_unparsed) metrics.push(`contrast_unparsed: ${{safeNum(c.contrast_unparsed)}}`);
+    if (c.non_scaling_skipped_reason) metrics.push(`scaling_skipped: ${{c.non_scaling_skipped_reason}}`);
     if (c.action) {{
       metrics.push(`above_fold: ${{c.action.above_fold}}`);
       metrics.push(`scroll_screens: ${{c.action.scroll_screens}}`);
@@ -281,49 +391,56 @@ def render_html(report: dict[str, Any]) -> str:
       metrics.push(`focus_restored: ${{c.keyboard.focus_restored}}`);
     }}
 
-    const rects = c.findings.filter(f => f.box && f.box.width > 0 && f.box.height > 0).map((f, idx) => {{
-      const color = f.severity === 'fail' ? '#ef4444' : '#f59e0b';
-      const b = f.box;
-      return `<rect x="${{b.x}}" y="${{b.y}}" width="${{Math.max(2, b.width)}}" height="${{Math.max(2, b.height)}}" fill="${{color}}22" stroke="${{color}}" stroke-width="2"><title>${{esc((idx+1) + '. ' + f.kind + ': ' + f.message)}}</title></rect>`;
-    }}).join('');
+    const beforeSrc = safeImageSrc(c.screenshot);
+    const afterSrc = safeImageSrc(c.screenshot_after);
+    shotHasAfter = Boolean(afterSrc);
+    const activeSrc = (shotMode === 'after' && afterSrc) ? afterSrc : beforeSrc;
+    const toggleHtml = (beforeSrc && afterSrc)
+      ? `<div class="shot-controls">`
+        + `<button type="button" class="shot-toggle ${{shotMode === 'before' ? 'active' : ''}}" data-mode="before">Audit Frame</button>`
+        + `<button type="button" class="shot-toggle ${{shotMode === 'after' ? 'active' : ''}}" data-mode="after">Post-Scroll Frame</button>`
+        + `</div>`
+      : '';
 
-    const shotHtml = c.screenshot
-      ? `<div class="shot-wrap"><img src="${{esc(c.screenshot)}}" alt="Viewport capture"><svg viewBox="0 0 ${{vp.width}} ${{vp.height}}" preserveAspectRatio="none">${{rects}}</svg></div>`
-      : '<div style="color:var(--muted);padding:16px;border:1px dashed var(--border);border-radius:6px">No screenshot saved for this cell.</div>';
+    const rects = buildOverlaySvg(visibleFindings, vw, vh, shotMode);
+    const shotHtml = activeSrc
+      ? `${{toggleHtml}}<div class="shot-wrap"><img src="${{esc(activeSrc)}}" alt="Viewport capture" onerror="this.nextElementSibling.style.display='none'"><svg viewBox="0 0 ${{vw}} ${{vh}}" preserveAspectRatio="none">${{rects}}</svg></div>`
+      : '<div class="shot-missing">No screenshot saved for this cell.</div>';
 
-    const findingsHtml = c.findings.length
-      ? c.findings.map(f => {{
-          const swatches = (f.fg && f.bg)
-            ? ` <span class="swatch" style="background:rgb(${{f.fg.join(',')}})"></span>on<span class="swatch" style="background:rgb(${{f.bg.join(',')}})"></span>`
+    const findingsHtml = visibleFindings.length
+      ? visibleFindings.map(({{ f, num }}) => {{
+          const fgCss = safeRgb(f.fg);
+          const bgCss = safeRgb(f.bg);
+          const swatches = (fgCss && bgCss)
+            ? ` <span class="swatch" style="background:${{fgCss}}"></span>on<span class="swatch" style="background:${{bgCss}}"></span>`
             : '';
+          const postTag = f.post_scroll ? ' <span class="counts">[post-scroll]</span>' : '';
           return `<div class="finding sev-${{esc(f.severity)}}">`
-            + `<div class="finding-head"><span>${{esc(f.kind)}}</span><span class="${{esc(f.severity)}}">${{esc(f.severity)}}</span></div>`
+            + `<div class="finding-head"><span><span class="finding-num">${{num}}</span>${{esc(f.kind)}}${{postTag}}</span><span class="${{esc(f.severity)}}">${{esc(f.severity)}}</span></div>`
             + `<div class="finding-el">${{esc(f.element)}}</div>`
             + `<div class="finding-msg">${{esc(f.message)}}${{swatches}}</div>`
             + `</div>`;
         }}).join('')
-      : '<div class="pass">Zero findings in this cell.</div>';
+      : `<div class="pass">${{activeKindFilter ? 'No matching findings for this filter.' : 'Zero findings in this cell.'}}</div>`;
 
-    detail.innerHTML = `<h2 style="margin:0 0 6px;font-size:16px">${{esc(c.scenario_title)}} × ${{esc(c.profile_label)}}</h2>`
+    detail.innerHTML = `<h2 style="margin:0 0 6px;font-size:16px">${{esc(c.scenario_title || c.scenario_id)}} × ${{esc(c.profile_label || c.profile_id)}}</h2>`
       + `<div class="metrics">${{metrics.map(m => `<span>${{esc(m)}}</span>`).join('')}}</div>`
       + `<div class="detail-grid"><div>${{shotHtml}}</div><div>${{findingsHtml}}</div></div>`;
-  }}
 
-  const btns = [...table.querySelectorAll('td.cell-btn')];
-  for (const btn of btns) {{
-    btn.addEventListener('click', () => {{
-      btns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      showCell(cellMap.get(btn.dataset.key));
+    detail.querySelectorAll('.shot-toggle').forEach(btn => {{
+      btn.addEventListener('click', () => {{
+        shotMode = btn.dataset.mode;
+        showCell(c);
+      }});
     }});
   }}
-  const initial = report.cells.find(c => c.status === 'fail' || c.status === 'error') || report.cells[0];
-  if (initial) {{
-    const key = `${{initial.scenario_id}}||${{initial.profile_id}}`;
-    const activeBtn = btns.find(b => b.dataset.key === key);
-    if (activeBtn) activeBtn.classList.add('active');
-    showCell(initial);
-  }}
+
+  renderChips();
+  renderDiff();
+  const initial = cells.find(c => c.status === 'fail' || c.status === 'error') || cells[0];
+  if (initial) activeCellKey = cellKeyOf(initial.scenario_id, initial.profile_id);
+  renderMatrix();
+  showCell(initial || null);
 }})();
 </script>
 </body>

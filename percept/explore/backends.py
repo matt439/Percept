@@ -4,19 +4,34 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ALLOWED_ACTIONS = ("click", "double_click", "hover", "type", "key", "scroll", "wait", "stop")
 
-SYSTEM_PROMPT = """You are a first-time user trying a web app for the very first time.
-You see ONLY a screenshot of the app inside a 28px coordinate ruler border (x runs 0..width along the top, y runs 0..height along the left; faint yellow lines mark every 100px).
+# Strict allowlist of sanitized receipt keys that may be forwarded to the exploring VLM.
+ALLOWED_RECEIPT_KEYS = (
+    "step",
+    "action_applied",
+    "screen_changed",
+    "change_pct",
+    "changed_pixels",
+    "focused_input",
+    "steps_remaining",
+    "done",
+)
 
-Always report coordinates inside the app viewport (read from the ruler labels, NOT including the 28px border itself).
+SYSTEM_PROMPT = """You are a first-time user trying a web app for the very first time.
+You see ONLY a screenshot of the app inside a dark coordinate ruler border (x runs 0..width along the top, y runs 0..height along the left; faint yellow lines mark every 100px).
+
+Always report coordinates inside the app viewport (read from the ruler labels, NOT including the ruler border itself).
 Be completely honest about friction: if a label is unclear, an action seems hidden, you're unsure where something lives, or a click didn't do what you expected, explain that in "confusion".
 
 Reply with EXACTLY one JSON object (no prose before or after):
@@ -32,27 +47,89 @@ Supported actions:
 - {"type": "double_click", "x": 100, "y": 200}
 - {"type": "hover", "x": 100, "y": 200}
 - {"type": "type", "text": "hello", "clear": false}   (set "clear": true to replace existing text in the focused field)
-- {"type": "key", "key": "Enter"}                      (supports Enter, Escape, Tab, Shift+Tab, Backspace, Delete, Control+a, Arrow keys, Space)
+- {"type": "key", "key": "Enter"}                      (supports Enter, Escape, Tab, Shift+Tab, Backspace, Delete, Control+a, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Space)
 - {"type": "scroll", "x": 640, "y": 420, "dy": 400}    (positive dy scrolls down, negative scrolls up)
 - {"type": "wait", "ms": 1500}
 - {"type": "stop", "status": "complete", "summary": "..."}   (or "status": "stuck" if you cannot complete the goal)
 """
 
-_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+_VERSION_OR_COMPAT_RE = re.compile(r"/(?:v\d+|openai)$", re.IGNORECASE)
+_RETRYABLE_HTTP_CODES = frozenset({429, 502, 503, 504})
+
+
+def _reject_non_finite(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON number not allowed: {token}")
+
+
+_STRICT_DECODER = json.JSONDecoder(parse_constant=_reject_non_finite)
+
+
+def _is_finite_number(val: Any) -> bool:
+    return not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(val)
+
+
+def _scan_json_objects(text: str) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    idx = 0
+    while idx < len(text):
+        brace = text.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, end = _STRICT_DECODER.raw_decode(text, brace)
+        except ValueError:
+            idx = brace + 1
+            continue
+        if isinstance(obj, dict):
+            found.append(obj)
+        idx = max(brace + 1, end)
+    return found
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
     text = raw_text.strip()
+    if not text:
+        raise ValueError("No JSON object found in agent response")
+
+    # 1. Exact whole-string JSON object
     if text.startswith("{"):
-        return json.loads(text)
-    match = _FENCE_RE.search(text)
-    if match:
-        return json.loads(match.group(1))
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end > start:
-        return json.loads(text[start : end + 1])
+        try:
+            obj = json.loads(text, parse_constant=_reject_non_finite)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError as err:
+            if "Non-finite JSON number" in str(err):
+                raise
+
+    # 2. Fenced code block(s)
+    for match in _FENCE_RE.finditer(text):
+        objs = _scan_json_objects(match.group(1))
+        action_objs = [o for o in objs if "action" in o]
+        if len(action_objs) == 1:
+            return action_objs[0]
+        if len(action_objs) > 1:
+            raise ValueError("Ambiguous response: multiple JSON action objects found")
+        if len(objs) == 1:
+            return objs[0]
+
+    # 3. Scan free text with raw_decode
+    objs = _scan_json_objects(text)
+    action_objs = [o for o in objs if "action" in o]
+    if len(action_objs) == 1:
+        return action_objs[0]
+    if len(action_objs) > 1:
+        raise ValueError("Ambiguous response: multiple JSON action objects found")
+    if len(objs) == 1:
+        return objs[0]
     raise ValueError("No JSON object found in agent response")
+
+
+def sanitize_receipt_for_vlm(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Filter a receipt dict to the strict VLM-safe key allowlist."""
+    if receipt is None:
+        return None
+    return {k: receipt[k] for k in ALLOWED_RECEIPT_KEYS if k in receipt}
 
 
 def parse_agent_response(raw_text: str) -> dict[str, Any]:
@@ -70,17 +147,23 @@ def parse_agent_response(raw_text: str) -> dict[str, Any]:
     if action_type in ("click", "double_click", "hover"):
         for axis in ("x", "y"):
             val = action.get(axis)
-            if isinstance(val, bool) or not isinstance(val, (int, float)):
-                raise ValueError(f"Action {action_type!r} requires numeric {axis!r}")
+            if not _is_finite_number(val):
+                raise ValueError(f"Action {action_type!r} requires finite numeric {axis!r}")
     elif action_type == "type":
         if not isinstance(action.get("text"), str):
             raise ValueError("Action 'type' requires string 'text'")
+        if "clear" in action and not isinstance(action["clear"], bool):
+            raise ValueError("Action 'type' field 'clear' must be a boolean")
     elif action_type == "key":
         if not isinstance(action.get("key"), str) or not action["key"].strip():
             raise ValueError("Action 'key' requires non-empty string 'key'")
     elif action_type == "scroll":
-        if "dy" in action and (isinstance(action["dy"], bool) or not isinstance(action["dy"], (int, float))):
-            raise ValueError("Action 'scroll' requires numeric 'dy'")
+        for field in ("x", "y", "dy"):
+            if field in action and not _is_finite_number(action[field]):
+                raise ValueError(f"Action 'scroll' requires finite numeric {field!r}")
+    elif action_type == "wait":
+        if "ms" in action and (not _is_finite_number(action["ms"]) or action["ms"] <= 0):
+            raise ValueError("Action 'wait' requires positive finite numeric 'ms'")
     elif action_type == "stop":
         status = action.get("status", "stuck")
         if status not in ("complete", "stuck"):
@@ -95,6 +178,36 @@ def parse_agent_response(raw_text: str) -> dict[str, Any]:
     }
 
 
+def normalize_chat_completions_url(endpoint: str) -> str:
+    """Normalize an OpenAI-compatible base URL or full URL while preserving query strings."""
+    parsed = urllib.parse.urlsplit(endpoint.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid VLM endpoint URL: {endpoint!r}")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/chat/completions"):
+        if _VERSION_OR_COMPAT_RE.search(path):
+            path = f"{path}/chat/completions"
+        else:
+            path = f"{path}/v1/chat/completions"
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
+
+
+def _extract_message_text(message: Any) -> str:
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        if parts:
+            return "\n".join(parts)
+    raise ValueError(f"VLM response message missing text content: {content!r}")
+
+
 def _encode_png_data_url(path: str | Path) -> str:
     data = Path(path).read_bytes()
     b64 = base64.b64encode(data).decode("ascii")
@@ -102,7 +215,7 @@ def _encode_png_data_url(path: str | Path) -> str:
 
 
 class OpenAICompatBackend:
-    """Zero-dependency client for any OpenAI-compatible /v1/chat/completions VLM endpoint."""
+    """Zero-dependency client for any OpenAI-compatible chat/completions VLM endpoint."""
 
     def __init__(
         self,
@@ -114,34 +227,46 @@ class OpenAICompatBackend:
         max_tokens: int = 512,
         timeout_s: float = 90.0,
         keep_images: int = 4,
+        max_retries: int = 2,
     ) -> None:
-        self.endpoint = endpoint.rstrip("/")
-        if not self.endpoint.endswith("/v1/chat/completions"):
-            if self.endpoint.endswith("/v1"):
-                self.endpoint += "/chat/completions"
-            else:
-                self.endpoint += "/v1/chat/completions"
+        self.endpoint = normalize_chat_completions_url(endpoint)
         self.model = model
-        self.api_key = os.environ.get(api_key_env) if api_key_env else None
+        if api_key_env:
+            key = os.environ.get(api_key_env)
+            if not key or not key.strip():
+                raise ValueError(
+                    f"Environment variable {api_key_env!r} specified via --api-key-env is unset or empty"
+                )
+            self.api_key: str | None = key.strip()
+        else:
+            self.api_key = None
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout_s = timeout_s
         self.keep_images = max(1, keep_images)
+        self.max_retries = max(0, max_retries)
         self.history: list[dict[str, Any]] = []
 
-    def _build_messages(self, goal: str, viewport: dict[str, int], screenshot_grid: str | Path, receipt: dict[str, Any] | None) -> list[dict[str, Any]]:
+    def _build_messages(
+        self,
+        goal: str,
+        viewport: dict[str, int],
+        screenshot_grid: str | Path,
+        receipt: dict[str, Any] | None,
+    ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
         keep_from = max(0, len(self.history) - (self.keep_images - 1))
         for idx, turn in enumerate(self.history):
-            if idx >= keep_from:
+            if idx >= keep_from and turn.get("user_with_image") is not None:
                 messages.append(turn["user_with_image"])
             else:
                 messages.append({"role": "user", "content": turn["user_text_only"]})
             messages.append({"role": "assistant", "content": turn["assistant_text"]})
 
         text_parts = [f"Goal: {goal}", f"Viewport: {viewport['width']}x{viewport['height']} CSS px"]
-        if receipt is not None:
-            text_parts.append(f"Previous action receipt: {json.dumps(receipt)}")
+        safe_receipt = sanitize_receipt_for_vlm(receipt)
+        if safe_receipt is not None:
+            text_parts.append(f"Previous action receipt: {json.dumps(safe_receipt)}")
         text_parts.append("Look at the screenshot and reply with the single JSON object for your next action.")
         text = "\n".join(text_parts)
 
@@ -154,6 +279,29 @@ class OpenAICompatBackend:
         }
         messages.append(user_with_image)
         return messages
+
+    def _post_with_retry(self, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+        raw_data = json.dumps(payload).encode("utf-8")
+        last_err: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            req = urllib.request.Request(self.endpoint, data=raw_data, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as err:
+                try:
+                    detail = err.read().decode("utf-8", errors="replace")[:400]
+                finally:
+                    err.close()
+                last_err = RuntimeError(f"VLM endpoint returned HTTP {err.code}: {detail}")
+                if err.code not in _RETRYABLE_HTTP_CODES or attempt >= self.max_retries:
+                    raise last_err from err
+            except (urllib.error.URLError, TimeoutError, OSError) as err:
+                last_err = RuntimeError(f"VLM endpoint request failed: {err}")
+                if attempt >= self.max_retries:
+                    raise last_err from err
+            time.sleep(min(4.0, 0.5 * (2 ** attempt)))
+        raise last_err or RuntimeError("VLM endpoint request failed")
 
     def next_action(
         self,
@@ -174,23 +322,20 @@ class OpenAICompatBackend:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        req = urllib.request.Request(
-            self.endpoint,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as err:
-            detail = err.read().decode("utf-8", errors="replace")[:400]
-            raise RuntimeError(f"VLM endpoint returned HTTP {err.code}: {detail}") from err
-
-        content = body["choices"][0]["message"]["content"]
+        body = self._post_with_retry(payload, headers)
+        choices = body.get("choices") if isinstance(body, dict) else None
+        if not isinstance(choices, list) or not choices:
+            raise RuntimeError(f"VLM endpoint returned empty or invalid 'choices': {body!r}"[:400])
+        choice = choices[0]
+        if choice.get("finish_reason") == "length":
+            raise RuntimeError(
+                f"VLM response truncated (finish_reason='length', max_tokens={self.max_tokens}). "
+                "Increase max_tokens or shorten reasoning."
+            )
+        content = _extract_message_text(choice.get("message"))
         parsed = parse_agent_response(content)
 
-        # Save turn in rolling history (last turn was appended as user_with_image)
+        # Save turn in rolling history and evict base64 images from turns older than keep_images - 1.
         last_user = messages[-1]
         text_only = last_user["content"][0]["text"]
         self.history.append({
@@ -198,4 +343,7 @@ class OpenAICompatBackend:
             "user_text_only": text_only,
             "assistant_text": json.dumps(parsed),
         })
+        evict_before = max(0, len(self.history) - (self.keep_images - 1))
+        for idx in range(evict_before):
+            self.history[idx]["user_with_image"] = None
         return parsed

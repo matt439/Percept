@@ -1,22 +1,22 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  atomicWriteJsonSync,
+  CdpClient,
+  dispatchClick,
+  dispatchKeyChord,
+  evalJs,
+  findBrowser,
+  isSameOrigin,
+  launchBrowser,
+  settlePaint,
+  waitForCondition,
+  waitForPageLoad,
+} from '../shared/cdp_runtime.mjs';
 import { decodePng, pixelDiffStats, sampleBackgroundContrast } from './png_util.mjs';
 
-const KEY_DEFS = {
-  Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
-  Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
-  Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
-  Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
-  ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
-  ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
-  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
-  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
-  Home: { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 },
-  End: { key: 'End', code: 'End', windowsVirtualKeyCode: 35 },
-};
+const MAX_CONSECUTIVE_RELAUNCH = 3;
 
 function parseArgs(argv) {
   const args = {};
@@ -30,619 +30,626 @@ function parseArgs(argv) {
   return args;
 }
 
-function findBrowser(explicitPath) {
-  const candidates = [];
-  if (explicitPath) candidates.push(explicitPath);
-  if (process.env.PERCEPT_BROWSER) candidates.push(process.env.PERCEPT_BROWSER);
-  candidates.push(
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/microsoft-edge',
-  );
-  const localAppData = process.env.LOCALAPPDATA;
-  if (localAppData) {
-    const msPw = join(localAppData, 'ms-playwright');
-    if (existsSync(msPw)) {
-      for (const entry of readdirSync(msPw).sort().reverse()) {
-        if (entry.startsWith('chromium-')) {
-          candidates.push(join(msPw, entry, 'chrome-win64', 'chrome.exe'));
-          candidates.push(join(msPw, entry, 'chrome-win', 'chrome.exe'));
-        }
-      }
-    }
+/**
+ * In-page helper: compute the unobstructed viewport band after subtracting visible fixed/sticky
+ * top/bottom edge bars and scroll-padding-top/bottom, then hit-test the target center.
+ */
+function measureTargetInPage(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return null;
+  if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+    return null;
   }
-  const found = candidates.find(p => p && existsSync(p));
-  if (!found) {
-    throw new Error('No Chromium/Chrome/Edge executable found. Set PERCEPT_BROWSER or pass --browser.');
-  }
-  return found;
-}
+  const vw = innerWidth;
+  const vh = innerHeight;
 
-async function removeDirWithRetry(dirPath) {
-  for (let attempt = 0; attempt < 12; attempt++) {
-    try {
-      rmSync(dirPath, { recursive: true, force: true });
-      if (!existsSync(dirPath)) return;
-    } catch {
-      // Transient Windows file lock after browser exit.
-    }
-    await sleep(150);
-  }
-}
+  // Compute safe vertical band by scanning visible fixed/sticky top & bottom edge bars
+  const rootCs = getComputedStyle(document.documentElement);
+  let safeTop = parseFloat(rootCs.scrollPaddingTop) || 0;
+  let safeBottom = vh - (parseFloat(rootCs.scrollPaddingBottom) || 0);
+  if (!Number.isFinite(safeTop)) safeTop = 0;
+  if (!Number.isFinite(safeBottom)) safeBottom = vh;
 
-class CdpClient {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl);
-    this.nextId = 1;
-    this.pending = new Map();
-    this.listeners = new Map();
-    this.closed = false;
-
-    this.ready = new Promise((resolveReady, rejectReady) => {
-      const timer = setTimeout(() => rejectReady(new Error('CDP WebSocket open timeout')), 15000);
-      this.ws.addEventListener('open', () => {
-        clearTimeout(timer);
-        resolveReady();
-      });
-      this.ws.addEventListener('error', err => {
-        clearTimeout(timer);
-        rejectReady(new Error(`CDP WebSocket error: ${err?.message || 'unknown'}`));
-      });
-    });
-
-    this.ws.addEventListener('message', event => {
-      const msg = JSON.parse(String(event.data));
-      if (msg.id) {
-        const entry = this.pending.get(msg.id);
-        if (!entry) return;
-        this.pending.delete(msg.id);
-        clearTimeout(entry.timer);
-        if (msg.error) entry.reject(new Error(`${entry.method}: ${msg.error.message}`));
-        else entry.resolve(msg.result ?? {});
-      } else if (msg.method) {
-        const key = `${msg.sessionId || ''}:${msg.method}`;
-        const handlers = this.listeners.get(key);
-        if (handlers) {
-          for (const handler of handlers) handler(msg.params ?? {});
-        }
-      }
-    });
-
-    this.ws.addEventListener('close', () => {
-      this.closed = true;
-      for (const entry of this.pending.values()) {
-        clearTimeout(entry.timer);
-        entry.reject(new Error('CDP connection closed'));
-      }
-      this.pending.clear();
-    });
-  }
-
-  on(method, handler, sessionId = '') {
-    const key = `${sessionId}:${method}`;
-    let list = this.listeners.get(key);
-    if (!list) {
-      list = [];
-      this.listeners.set(key, list);
-    }
-    list.push(handler);
-  }
-
-  offSession(sessionId) {
-    const prefix = `${sessionId}:`;
-    for (const key of [...this.listeners.keys()]) {
-      if (key.startsWith(prefix)) this.listeners.delete(key);
-    }
-  }
-
-  send(method, params = {}, sessionId = undefined, timeoutMs = 20000) {
-    if (this.closed) return Promise.reject(new Error(`CDP already closed before ${method}`));
-    const id = this.nextId++;
-    const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
-    return new Promise((resolveCmd, rejectCmd) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        rejectCmd(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
-      }, timeoutMs);
-      this.pending.set(id, { method, resolve: resolveCmd, reject: rejectCmd, timer });
-      this.ws.send(JSON.stringify(payload));
-    });
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch {
-      // ignore
-    }
-  }
-}
-
-async function launchBrowser(executable) {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'percept-stress-'));
-  const args = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-renderer-backgrounding',
-    '--disable-dev-shm-usage',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    'about:blank',
-  ];
-  const proc = spawn(executable, args, {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    windowsHide: true,
-  });
-
-  let wsUrl;
-  let stderrBuf = '';
-  try {
-    wsUrl = await new Promise((resolveUrl, rejectUrl) => {
-      const timer = setTimeout(() => rejectUrl(new Error(`Browser failed to expose CDP endpoint.\n${stderrBuf.slice(-1000)}`)), 20000);
-      proc.on('exit', code => {
-        clearTimeout(timer);
-        rejectUrl(new Error(`Browser exited early with code ${code}.\n${stderrBuf.slice(-1000)}`));
-      });
-      proc.on('error', err => {
-        clearTimeout(timer);
-        rejectUrl(err);
-      });
-      proc.stderr.setEncoding('utf8').on('data', chunk => {
-        stderrBuf += chunk;
-        const match = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-        if (match) {
-          clearTimeout(timer);
-          resolveUrl(match[1]);
-        }
-      });
-    });
-  } catch (err) {
-    try { proc.kill('SIGKILL'); } catch { /* ignore */ }
-    await removeDirWithRetry(userDataDir);
-    throw err;
-  }
-
-  const close = async () => {
-    const exited = new Promise(resolveExit => {
-      if (proc.exitCode !== null) return resolveExit();
-      proc.once('exit', resolveExit);
-    });
-    try { proc.kill(); } catch { /* ignore */ }
-    const killTimer = sleep(2500).then(() => {
-      if (proc.exitCode === null) {
-        try { proc.kill('SIGKILL'); } catch { /* ignore */ }
-      }
-    });
-    await Promise.race([exited, killTimer]);
-    await exited.catch(() => {});
-    await removeDirWithRetry(userDataDir);
+  const isEdgeOverlay = node => {
+    if (!node || node === el || node.contains(el) || el.contains(node)) return false;
+    const cs = getComputedStyle(node);
+    if (cs.position !== 'fixed' && cs.position !== 'sticky') return false;
+    if (cs.pointerEvents === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) return false;
+    const br = node.getBoundingClientRect();
+    if (br.width < vw * 0.45 || br.height <= 0 || br.height >= vh * 0.45) return false;
+    if (br.right <= 0 || br.left >= vw) return false;
+    return true;
   };
 
-  return { wsUrl, close, proc };
-}
-
-async function evalJs(cdp, sessionId, expression, awaitPromise = true) {
-  const res = await cdp.send(
-    'Runtime.evaluate',
-    { expression, awaitPromise, returnByValue: true },
-    sessionId,
-  );
-  if (res.exceptionDetails) {
-    const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'JS error';
-    throw new Error(desc);
-  }
-  return res.result?.value;
-}
-
-async function waitForPageLoad(cdp, sessionId, timeoutMs = 15000) {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    try {
-      const state = await evalJs(cdp, sessionId, 'document.readyState', false);
-      if (state === 'complete') return;
-    } catch {
-      // Page still transitioning.
+  for (const node of document.querySelectorAll('body *')) {
+    if (!isEdgeOverlay(node)) continue;
+    const br = node.getBoundingClientRect();
+    if (br.top <= 4 && br.bottom > safeTop && br.bottom < vh * 0.5) {
+      safeTop = Math.max(safeTop, br.bottom);
+    } else if (br.bottom >= vh - 4 && br.top < safeBottom && br.top > vh * 0.5) {
+      safeBottom = Math.min(safeBottom, br.top);
     }
-    await sleep(50);
   }
-}
-
-async function settlePaint(cdp, sessionId) {
-  await evalJs(
-    cdp,
-    sessionId,
-    '(async () => { if (document.fonts?.ready) await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); })()',
-  );
-}
-
-async function dispatchKey(cdp, sessionId, keyName, modifiers = 0) {
-  const def = KEY_DEFS[keyName] || { key: keyName, code: keyName, windowsVirtualKeyCode: keyName.length === 1 ? keyName.toUpperCase().charCodeAt(0) : 0 };
-  await cdp.send('Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    modifiers,
-    key: def.key,
-    code: def.code,
-    windowsVirtualKeyCode: def.windowsVirtualKeyCode,
-    nativeVirtualKeyCode: def.windowsVirtualKeyCode,
-    ...(def.text ? { text: def.text, unmodifiedText: def.text } : {}),
-  }, sessionId);
-  if (def.text) {
-    await cdp.send('Input.dispatchKeyEvent', {
-      type: 'char',
-      modifiers,
-      key: def.key,
-      code: def.code,
-      text: def.text,
-      unmodifiedText: def.text,
-    }, sessionId);
+  // Guard degenerate case where overlays consume nearly the whole viewport
+  if (safeBottom - safeTop < 24) {
+    safeTop = 0;
+    safeBottom = vh;
   }
-  await cdp.send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    modifiers,
-    key: def.key,
-    code: def.code,
-    windowsVirtualKeyCode: def.windowsVirtualKeyCode,
-    nativeVirtualKeyCode: def.windowsVirtualKeyCode,
-  }, sessionId);
+
+  const r = el.getBoundingClientRect();
+  const absTop = r.top + scrollY;
+  const cx = r.x + r.width / 2;
+  const cy = r.y + r.height / 2;
+  const inViewport = cx >= 0 && cx < vw && cy >= 0 && cy < vh;
+  const inSafeBand = inViewport && cy >= safeTop && cy < safeBottom;
+  const inView = r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
+  const hit = inViewport ? document.elementFromPoint(cx, cy) : null;
+  const hitDesc = hit
+    ? (hit.tagName.toLowerCase()
+      + (hit.id ? '#' + hit.id : '')
+      + (hit.className && typeof hit.className === 'string' && hit.className.trim()
+        ? '.' + hit.className.trim().split(/\s+/)[0]
+        : ''))
+    : null;
+  return {
+    rect: { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 },
+    cx,
+    cy,
+    absTop,
+    scrollX,
+    scrollY,
+    innerWidth: vw,
+    innerHeight: vh,
+    safeTop: Math.round(safeTop),
+    safeBottom: Math.round(safeBottom),
+    inView,
+    inViewport,
+    inSafeBand,
+    font_css_px: Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10,
+    centre_hit: Boolean(hit && (el.contains(hit) || hit.contains(el))),
+    hit_desc: hitDesc,
+  };
 }
 
-async function dispatchClick(cdp, sessionId, x, y, useTouch = false) {
-  if (useTouch) {
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }],
-    }, sessionId);
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
-    }, sessionId);
-  } else {
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved', x, y, button: 'none', clickCount: 0,
-    }, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
-    }, sessionId);
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
-    }, sessionId);
-  }
-}
-
-async function waitForCondition(cdp, sessionId, spec, timeoutMs = 10000) {
-  const end = Date.now() + timeoutMs;
-  const isSelector = typeof spec === 'object' && spec !== null && spec.selector;
-  const expr = isSelector
-    ? `(() => { const el = document.querySelector(${JSON.stringify(spec.selector)}); if (!el) return false; if (${JSON.stringify(spec.state === 'hidden')}) return !el.checkVisibility({opacityProperty:true, visibilityProperty:true}); return el.checkVisibility({opacityProperty:true, visibilityProperty:true}); })()`
-    : typeof spec === 'string' && spec.trim()
-      ? (spec.trim().startsWith('js:') ? spec.trim().slice(3) : `(() => { const el = document.querySelector(${JSON.stringify(spec)}); return Boolean(el && el.checkVisibility({opacityProperty:true, visibilityProperty:true})); })()`)
-      : 'true';
-
-  while (Date.now() < end) {
-    try {
-      const ok = await evalJs(cdp, sessionId, expr, true);
-      if (ok) return true;
-    } catch {
-      // Retry until timeout.
-    }
-    await sleep(60);
-  }
-  return false;
-}
-
-async function elementCenter(cdp, sessionId, selector, scrollIfNeeded = false) {
-  const scrolled = await evalJs(cdp, sessionId, `(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el) return null;
-    let didScroll = false;
-    if (${scrollIfNeeded ? 'true' : 'false'}) {
-      const r0 = el.getBoundingClientRect();
-      if (r0.bottom <= 0 || r0.top >= innerHeight || r0.right <= 0 || r0.left >= innerWidth) {
-        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
-        didScroll = true;
+function adjustScrollForTargetInPage(selector, targetYFraction) {
+  const el = document.querySelector(selector);
+  if (!el) return { moved: false };
+  const findScrollableAncestor = node => {
+    for (let cur = node.parentElement; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
+      const cs = getComputedStyle(cur);
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
+        return cur;
       }
     }
-    return didScroll;
-  })()`);
-  if (scrolled === null) return null;
-  if (scrolled) await settlePaint(cdp, sessionId);
-  return evalJs(cdp, sessionId, `(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el) return null;
+    return null;
+  };
+  const rootCs = getComputedStyle(document.documentElement);
+  let safeTop = parseFloat(rootCs.scrollPaddingTop) || 0;
+  let safeBottom = innerHeight - (parseFloat(rootCs.scrollPaddingBottom) || 0);
+  if (!Number.isFinite(safeTop)) safeTop = 0;
+  if (!Number.isFinite(safeBottom)) safeBottom = innerHeight;
+
+  for (const node of document.querySelectorAll('body *')) {
+    if (node === el || node.contains(el) || el.contains(node)) continue;
+    const cs = getComputedStyle(node);
+    if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+    if (cs.pointerEvents === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) continue;
+    const br = node.getBoundingClientRect();
+    if (br.width < innerWidth * 0.45 || br.height <= 0 || br.height >= innerHeight * 0.45) continue;
+    if (br.top <= 4 && br.bottom > safeTop && br.bottom < innerHeight * 0.5) safeTop = Math.max(safeTop, br.bottom);
+    else if (br.bottom >= innerHeight - 4 && br.top < safeBottom && br.top > innerHeight * 0.5) safeBottom = Math.min(safeBottom, br.top);
+  }
+  if (safeBottom - safeTop < 24) {
+    safeTop = 0;
+    safeBottom = innerHeight;
+  }
+
+  const r = el.getBoundingClientRect();
+  const cy = r.y + r.height / 2;
+  const desiredY = safeTop + (safeBottom - safeTop) * targetYFraction;
+  const deltaY = Math.round(cy - desiredY);
+  if (Math.abs(deltaY) < 2) return { moved: false, deltaY: 0 };
+
+  const beforeWinY = scrollY;
+  window.scrollBy({ top: deltaY, behavior: 'instant' });
+  let moved = Math.abs(scrollY - beforeWinY) >= 1;
+  if (!moved) {
+    const scroller = findScrollableAncestor(el);
+    if (scroller) {
+      const beforeElY = scroller.scrollTop;
+      scroller.scrollTop += deltaY;
+      moved = Math.abs(scroller.scrollTop - beforeElY) >= 1;
+    }
+  }
+  return { moved, deltaY };
+}
+
+/**
+ * Scroll target into the unobstructed viewport band (accounting for fixed/sticky edge bars),
+ * retrying safe-band offsets when hit-testing shows interception.
+ */
+async function scrollIntoUnobstructedView(cdp, sessionId, selector, { allowScroll = true } = {}) {
+  const measure = () => evalJs(cdp, sessionId, `(${measureTargetInPage.toString()})(${JSON.stringify(selector)})`);
+  let target = await measure();
+  if (!target) return { target: null, initial: null, scrolledPx: 0, didScroll: false };
+
+  const initial = target;
+  let scrolledPx = 0;
+  let didScroll = false;
+
+  if (!allowScroll) {
+    return { target, initial, scrolledPx, didScroll };
+  }
+
+  if (!target.inSafeBand || !target.centre_hit) {
+    const beforeScrollY = target.scrollY;
+    await evalJs(cdp, sessionId, `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (el) el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+    })()`);
+    await settlePaint(cdp, sessionId);
+    target = await measure();
+    if (target) {
+      const delta = Math.abs(target.scrollY - beforeScrollY);
+      scrolledPx += delta;
+      if (delta >= 1 || Math.abs(target.cy - initial.cy) >= 1) didScroll = true;
+    }
+
+    // If still covered by sticky/fixed chrome (or outside safe band), try upper, center, and lower safe-band offsets.
+    const fractions = [0.5, 0.28, 0.72];
+    for (const frac of fractions) {
+      if (!target || (target.inSafeBand && target.centre_hit)) break;
+      const beforeY = target.scrollY;
+      const adj = await evalJs(
+        cdp,
+        sessionId,
+        `(${adjustScrollForTargetInPage.toString()})(${JSON.stringify(selector)}, ${frac})`,
+      );
+      if (!adj?.moved) continue;
+      didScroll = true;
+      await settlePaint(cdp, sessionId);
+      target = await measure();
+      if (target) scrolledPx += Math.abs(target.scrollY - beforeY);
+    }
+  }
+
+  return { target, initial, scrolledPx: Math.round(scrolledPx), didScroll };
+}
+
+/**
+ * Self-contained DOM & layout audit executed in page context.
+ * Written as a real JS function (not a template string) for syntax checking and maintainability.
+ */
+function mechanicalAuditInPage(opts) {
+  const CONTROLS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=checkbox], [role=radio], [role=switch], [contenteditable=true]';
+  const vw = innerWidth;
+  const vh = innerHeight;
+
+  const queryAllDeep = (root, selector) => {
+    const out = [];
+    const visit = r => {
+      if (!r || !r.querySelectorAll) return;
+      for (const el of r.querySelectorAll(selector)) out.push(el);
+      for (const el of r.querySelectorAll('*')) {
+        if (el.shadowRoot) visit(el.shadowRoot);
+      }
+    };
+    visit(root);
+    return out;
+  };
+
+  // Prefer true modal dialogs (:modal or [role=dialog][aria-modal=true])
+  const modalCandidates = queryAllDeep(document, 'dialog[open]:modal, [role="dialog"][aria-modal="true"]');
+  const modal = modalCandidates.filter(el => {
+    if (el.closest('[inert], [aria-hidden=true]')) return false;
     const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2, rect: { x: r.x, y: r.y, width: r.width, height: r.height } };
-  })()`);
-}
+    return r.width > 1 && r.height > 1;
+  }).at(-1) || null;
+  const scope = modal || document.body;
 
-async function runMechanicalAudit(cdp, sessionId, options) {
-  const payload = JSON.stringify(options);
-  return evalJs(cdp, sessionId, `((opts) => {
-    const CONTROLS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=checkbox], [role=radio], [role=switch], [contenteditable=true]';
-    const vw = innerWidth;
-    const vh = innerHeight;
-    const modal = [...document.querySelectorAll('dialog[open]')].at(-1);
-    const scope = modal || document.body;
-    const findings = [];
-    const textCandidates = [];
-    const fontSamples = {};
+  const findings = [];
+  const textCandidates = [];
+  const fontSamples = {};
+  let contrastUnparsed = 0;
 
-    const toBox = r => ({ x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 });
-    const round1 = n => Math.round(n * 10) / 10;
-    const isHiddenTree = el => Boolean(el.closest('[inert], [aria-hidden=true], script, style, noscript, template'));
-    const isVisibleEl = el => {
-      if (!el || isHiddenTree(el)) return false;
-      if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 1 && r.height > 1;
-    };
-    const isSrOnlyBox = el => {
-      const r = el.getBoundingClientRect();
-      const cs = getComputedStyle(el);
-      if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)' || cs.clipPath === 'inset(100%)') {
-        return true;
+  const toBox = r => ({ x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 });
+  const round1 = n => Math.round(n * 10) / 10;
+  const getParent = node => node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+  const isHiddenTree = el => {
+    for (let cur = el; cur && cur.nodeType === 1; cur = getParent(cur)) {
+      if (cur.matches('[inert], [aria-hidden=true], script, style, noscript, template')) return true;
+    }
+    return false;
+  };
+  const isVisibleEl = el => {
+    if (!el || isHiddenTree(el)) return false;
+    if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const isSrOnlyBox = el => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)' || cs.clipPath === 'inset(100%)') {
+      return true;
+    }
+    if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && (cs.overflowY === 'hidden' || cs.overflowY === 'clip')
+        && (r.width <= 2 || r.height <= 2)) {
+      return true;
+    }
+    return false;
+  };
+  const isSrOnly = el => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) return true;
+    for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = getParent(cur)) {
+      if (isSrOnlyBox(cur)) return true;
+    }
+    return false;
+  };
+  const hasOwnText = el => [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0);
+  const cleanText = s => (s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const elName = el => {
+    const tag = el.tagName.toLowerCase();
+    const id = el.id ? '#' + el.id : '';
+    const cls = (!id && typeof el.className === 'string' && el.className.trim())
+      ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.')
+      : '';
+    const txt = cleanText(el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || el.title || '').slice(0, 32);
+    return tag + id + cls + (txt ? ' "' + txt + '"' : '');
+  };
+  const cssPath = el => {
+    if (el.id) return '#' + el.id;
+    const parts = [];
+    for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = getParent(cur)) {
+      let seg = cur.tagName.toLowerCase();
+      if (cur.id) { parts.unshift('#' + cur.id); break; }
+      const p = cur.parentElement;
+      if (p) {
+        const siblings = [...p.children].filter(c => c.tagName === cur.tagName);
+        if (siblings.length > 1) {
+          const idx = siblings.indexOf(cur);
+          seg += ':nth-of-type(' + (idx + 1) + ')';
+        }
       }
-      if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && (cs.overflowY === 'hidden' || cs.overflowY === 'clip')
-          && (r.width <= 2 || r.height <= 2)) {
-        return true;
-      }
-      return false;
-    };
-    const isSrOnly = el => {
-      const r = el.getBoundingClientRect();
-      if (r.width <= 1 || r.height <= 1) return true;
-      for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
-        if (isSrOnlyBox(cur)) return true;
-      }
-      return false;
-    };
-    const hasOwnText = el => [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0);
-    const cleanText = s => (s || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
-    const elName = el => {
-      const tag = el.tagName.toLowerCase();
-      const id = el.id ? '#' + el.id : '';
-      const cls = (!id && typeof el.className === 'string' && el.className.trim())
-        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.')
-        : '';
-      const txt = cleanText(el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || el.title || '').slice(0, 32);
-      return tag + id + cls + (txt ? ' "' + txt + '"' : '');
-    };
-    const cssPath = el => {
-      if (el.id) return '#' + el.id;
-      const parts = [];
-      let cur = el;
-      for (let i = 0; cur && cur !== document.body && i < 4; i++, cur = cur.parentElement) {
-        let seg = cur.tagName.toLowerCase();
-        if (cur.id) { parts.unshift('#' + cur.id); break; }
-        const idx = cur.parentElement ? [...cur.parentElement.children].filter(c => c.tagName === cur.tagName).indexOf(cur) : 0;
-        if (idx > 0) seg += ':nth-of-type(' + (idx + 1) + ')';
-        parts.unshift(seg);
-      }
-      return parts.join(' > ');
-    };
-    const parseColor = str => {
-      const m = String(str || '').match(/^rgba?\\((\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?)(?:,\\s*(\\d+(?:\\.\\d+)?))?\\)$/);
-      if (!m) return null;
+      parts.unshift(seg);
+    }
+    return parts.join(' > ') || el.tagName.toLowerCase();
+  };
+
+  // Color parsing with CSS Color 4 fallback via 1x1 canvas (oklch, oklab, lab, lch, color(...), color-mix)
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 1;
+  colorCanvas.height = 1;
+  const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true });
+  const parseColor = str => {
+    const s = String(str || '').trim();
+    if (!s) return null;
+    const m = s.match(/^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)(?:,\s*(\d+(?:\.\d+)?))?\)$/);
+    if (m) {
       return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
-    };
-    const effectiveOpacity = el => {
-      let op = 1;
-      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-        const val = parseFloat(getComputedStyle(cur).opacity);
-        if (Number.isFinite(val)) op *= val;
+    }
+    if (s === 'transparent') return [0, 0, 0, 0];
+    if (!colorCtx) return null;
+    try {
+      colorCtx.clearRect(0, 0, 1, 1);
+      colorCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+      colorCtx.fillStyle = s;
+      // Check if fillStyle was rejected (browser leaves sentinel value if invalid).
+      if (colorCtx.fillStyle === 'rgba(0, 0, 0, 0)' && s.toLowerCase() !== 'rgba(0, 0, 0, 0)') {
+        return null;
       }
-      return op;
-    };
-    const isIconOnly = text => {
-      const t = text.replace(/\\s+/g, '');
-      if (!t || t.length > 2) return false;
-      return !/[A-Za-z0-9]/.test(t);
-    };
-    const inAllowedScrollStrip = el => {
-      const strips = opts.allow_horizontal_scroll || [];
-      for (const sel of strips) {
-        const strip = el.parentElement?.closest(sel);
-        if (!strip) continue;
-        const sr = strip.getBoundingClientRect();
-        if (sr.left >= -2 && sr.right <= vw + 2) return true;
+      colorCtx.fillRect(0, 0, 1, 1);
+      const px = colorCtx.getImageData(0, 0, 1, 1).data;
+      return [px[0], px[1], px[2], px[3] / 255];
+    } catch {
+      return null;
+    }
+  };
+
+  const opacityCache = new WeakMap();
+  const effectiveOpacity = el => {
+    if (!el || el.nodeType !== 1) return 1;
+    if (opacityCache.has(el)) return opacityCache.get(el);
+    const val = parseFloat(getComputedStyle(el).opacity);
+    const own = Number.isFinite(val) ? val : 1;
+    const total = own * effectiveOpacity(getParent(el));
+    opacityCache.set(el, total);
+    return total;
+  };
+  const hasFilterOrBlend = el => {
+    for (let cur = el; cur && cur.nodeType === 1; cur = getParent(cur)) {
+      const cs = getComputedStyle(cur);
+      if (cs.filter && cs.filter !== 'none') return true;
+      if (cs.mixBlendMode && cs.mixBlendMode !== 'normal') return true;
+    }
+    return false;
+  };
+  const isIconOnly = text => {
+    const t = text.replace(/\s+/g, '');
+    if (!t || t.length > 2) return false;
+    return !/\p{L}|\p{N}/u.test(t);
+  };
+  const inAllowedScrollStrip = el => {
+    const strips = opts.allow_horizontal_scroll || [];
+    for (const sel of strips) {
+      let strip = null;
+      for (let cur = getParent(el); cur; cur = getParent(cur)) {
+        if (cur.matches && cur.matches(sel)) { strip = cur; break; }
       }
-      return false;
-    };
-    const inExceptSmall = el => (opts.except_small_targets || []).some(sel => el.matches(sel));
-    const pressBox = el => {
-      const r = el.getBoundingClientRect();
-      let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
-      const cs = getComputedStyle(el);
-      if (cs.position !== 'static') {
-        const padL = r.left + parseFloat(cs.borderLeftWidth);
-        const padT = r.top + parseFloat(cs.borderTopWidth);
-        const padR = r.right - parseFloat(cs.borderRightWidth);
-        const padB = r.bottom - parseFloat(cs.borderBottomWidth);
-        for (const pseudo of ['::before', '::after']) {
-          const p = getComputedStyle(el, pseudo);
-          if (p.content === 'none' || p.content === 'normal' || p.display === 'none'
-              || p.position !== 'absolute' || p.pointerEvents === 'none') continue;
-          const vals = [p.left, p.top, p.right, p.bottom].map(v => v.endsWith('px') ? parseFloat(v) : NaN);
-          if (vals.some(Number.isNaN)) continue;
-          left = Math.min(left, padL + vals[0]);
-          top = Math.min(top, padT + vals[1]);
-          right = Math.max(right, padR - vals[2]);
-          bottom = Math.max(bottom, padB - vals[3]);
+      if (!strip) continue;
+      const sr = strip.getBoundingClientRect();
+      if (sr.left >= -2 && sr.right <= vw + 2) return true;
+    }
+    return false;
+  };
+  const inExceptSmall = el => (opts.except_small_targets || []).some(sel => el.matches(sel));
+
+  // CSS containing-block helper for clip checks
+  const isFixedContainingBlock = cur => {
+    const cs = getComputedStyle(cur);
+    if (cs.transform && cs.transform !== 'none') return true;
+    if (cs.filter && cs.filter !== 'none') return true;
+    if (cs.perspective && cs.perspective !== 'none') return true;
+    if (cs.backdropFilter && cs.backdropFilter !== 'none') return true;
+    if (cs.contain && /(layout|paint|strict|content)/.test(cs.contain)) return true;
+    return false;
+  };
+  const collectClipAncestors = el => {
+    const list = [];
+    let pos = getComputedStyle(el).position;
+    let skipUntilCb = pos === 'fixed' || pos === 'absolute';
+    for (let cur = getParent(el); cur; cur = getParent(cur)) {
+      if (cur.matches && cur.matches(':modal')) break;
+      const cs = getComputedStyle(cur);
+      if (skipUntilCb) {
+        if (pos === 'fixed') {
+          if (!isFixedContainingBlock(cur)) continue;
+          skipUntilCb = false;
+        } else if (pos === 'absolute') {
+          if (cs.position === 'static' && !isFixedContainingBlock(cur)) continue;
+          skipUntilCb = false;
         }
       }
-      if (el.matches('input[type=checkbox], input[type=radio]')) {
-        for (const lab of el.labels || []) {
-          if (lab.closest('[inert]')) continue;
-          if (getComputedStyle(lab).display === 'contents') {
-            for (const child of lab.children) {
-              if (!isVisibleEl(child)) continue;
-              const cr = child.getBoundingClientRect();
-              left = Math.min(left, cr.left); top = Math.min(top, cr.top);
-              right = Math.max(right, cr.right); bottom = Math.max(bottom, cr.bottom);
-            }
-          } else if (isVisibleEl(lab)) {
-            const lr = lab.getBoundingClientRect();
-            left = Math.min(left, lr.left); top = Math.min(top, lr.top);
-            right = Math.max(right, lr.right); bottom = Math.max(bottom, lr.bottom);
+      list.push(cur);
+      pos = cs.position;
+      skipUntilCb = pos === 'fixed' || pos === 'absolute';
+    }
+    return list;
+  };
+  const clipInnerRect = cur => {
+    const cr = cur.getBoundingClientRect();
+    const scaleX = cur.offsetWidth > 0 ? cr.width / cur.offsetWidth : 1;
+    const scaleY = cur.offsetHeight > 0 ? cr.height / cur.offsetHeight : 1;
+    return {
+      left: cr.left + cur.clientLeft * scaleX,
+      top: cr.top + cur.clientTop * scaleY,
+      right: cr.left + (cur.clientLeft + cur.clientWidth) * scaleX,
+      bottom: cr.top + (cur.clientTop + cur.clientHeight) * scaleY,
+    };
+  };
+
+  const pressBox = el => {
+    const r = el.getBoundingClientRect();
+    let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'static') {
+      const padL = r.left + parseFloat(cs.borderLeftWidth);
+      const padT = r.top + parseFloat(cs.borderTopWidth);
+      const padR = r.right - parseFloat(cs.borderRightWidth);
+      const padB = r.bottom - parseFloat(cs.borderBottomWidth);
+      for (const pseudo of ['::before', '::after']) {
+        const p = getComputedStyle(el, pseudo);
+        if (p.content === 'none' || p.content === 'normal' || p.display === 'none'
+            || p.position !== 'absolute' || p.pointerEvents === 'none') continue;
+        const vals = [p.left, p.top, p.right, p.bottom].map(v => v.endsWith('px') ? parseFloat(v) : NaN);
+        if (vals.some(Number.isNaN)) continue;
+        left = Math.min(left, padL + vals[0]);
+        top = Math.min(top, padT + vals[1]);
+        right = Math.max(right, padR - vals[2]);
+        bottom = Math.max(bottom, padB - vals[3]);
+      }
+    }
+    if (el.matches('input[type=checkbox], input[type=radio]')) {
+      for (const lab of el.labels || []) {
+        if (lab.closest('[inert]')) continue;
+        if (getComputedStyle(lab).display === 'contents') {
+          for (const child of lab.children) {
+            if (!isVisibleEl(child)) continue;
+            const cr = child.getBoundingClientRect();
+            left = Math.min(left, cr.left); top = Math.min(top, cr.top);
+            right = Math.max(right, cr.right); bottom = Math.max(bottom, cr.bottom);
           }
+        } else if (isVisibleEl(lab)) {
+          const lr = lab.getBoundingClientRect();
+          left = Math.min(left, lr.left); top = Math.min(top, lr.top);
+          right = Math.max(right, lr.right); bottom = Math.max(bottom, lr.bottom);
         }
       }
-      return { left, top, right, bottom, width: right - left, height: bottom - top };
-    };
-    const visibleBox = el => {
-      const r = el.getBoundingClientRect();
-      let left = Math.max(0, r.left), top = Math.max(0, r.top);
-      let right = Math.min(vw, r.right), bottom = Math.min(vh, r.bottom);
-      for (let cur = el.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
-        if (cur.matches(':modal')) break;
-        const cs = getComputedStyle(cur);
-        const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflowX === 'auto' || cs.overflowX === 'scroll';
-        const clipsY = cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflowY === 'auto' || cs.overflowY === 'scroll';
-        if (clipsX || clipsY) {
-          const cr = cur.getBoundingClientRect();
-          if (clipsX) {
-            left = Math.max(left, cr.left + cur.clientLeft);
-            right = Math.min(right, cr.left + cur.clientLeft + cur.clientWidth);
-          }
-          if (clipsY) {
-            top = Math.max(top, cr.top + cur.clientTop);
-            bottom = Math.min(bottom, cr.top + cur.clientTop + cur.clientHeight);
-          }
+    }
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
+
+  const visibleBox = el => {
+    const r = el.getBoundingClientRect();
+    let left = Math.max(0, r.left), top = Math.max(0, r.top);
+    let right = Math.min(vw, r.right), bottom = Math.min(vh, r.bottom);
+    for (const cur of collectClipAncestors(el)) {
+      const cs = getComputedStyle(cur);
+      const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflowX === 'auto' || cs.overflowX === 'scroll';
+      const clipsY = cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+      if (clipsX || clipsY) {
+        const inner = clipInnerRect(cur);
+        if (clipsX) {
+          left = Math.max(left, inner.left);
+          right = Math.min(right, inner.right);
+        }
+        if (clipsY) {
+          top = Math.max(top, inner.top);
+          bottom = Math.min(bottom, inner.bottom);
         }
       }
-      if (right - left <= 1 || bottom - top <= 1) return null;
-      return { left, top, right, bottom, width: right - left, height: bottom - top };
-    };
-    const fixedStickyRoot = el => {
-      let top = null;
-      for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
-        const pos = getComputedStyle(cur).position;
-        if (pos === 'fixed' || pos === 'sticky') top = cur;
-      }
-      return top;
-    };
-    const isControlExposed = (el, vb) => {
-      const insetX = Math.min(4, vb.width / 4);
-      const insetY = Math.min(4, vb.height / 4);
-      const pts = [
-        [vb.left + vb.width / 2, vb.top + vb.height / 2],
-        [vb.left + insetX, vb.top + insetY],
-        [vb.right - insetX, vb.top + insetY],
-        [vb.left + insetX, vb.bottom - insetY],
-        [vb.right - insetX, vb.bottom - insetY],
-      ];
-      return pts.some(([x, y]) => {
-        const hit = document.elementFromPoint(x, y);
-        return Boolean(hit && (el.contains(hit) || hit.contains(el)));
-      });
-    };
-    const isHitThrough = (el, r) => {
-      const cx = Math.max(0, Math.min(vw - 1, r.left + r.width / 2));
-      const cy = Math.max(0, Math.min(vh - 1, r.top + r.height / 2));
-      if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) return false;
-      const topEl = document.elementFromPoint(cx, cy);
+    }
+    if (right - left <= 1 || bottom - top <= 1) return null;
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
+
+  const fixedStickyRoot = el => {
+    let top = null;
+    for (let cur = el; cur && cur !== document.body && cur !== document.documentElement; cur = getParent(cur)) {
+      const pos = getComputedStyle(cur).position;
+      if (pos === 'fixed' || pos === 'sticky') top = cur;
+    }
+    return top;
+  };
+  const isControlExposed = (el, vb) => {
+    const insetX = Math.min(4, vb.width / 4);
+    const insetY = Math.min(4, vb.height / 4);
+    const pts = [
+      [vb.left + vb.width / 2, vb.top + vb.height / 2],
+      [vb.left + insetX, vb.top + insetY],
+      [vb.right - insetX, vb.top + insetY],
+      [vb.left + insetX, vb.bottom - insetY],
+      [vb.right - insetX, vb.bottom - insetY],
+    ];
+    return pts.some(([x, y]) => {
+      if (x < 0 || y < 0 || x >= vw || y >= vh) return false;
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (el.contains(hit) || hit.contains(el)));
+    });
+  };
+  const isHitThrough = (el, r) => {
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const pts = [
+      [cx, cy],
+      [r.left + Math.min(3, r.width * 0.25), cy],
+      [r.right - Math.min(3, r.width * 0.25), cy],
+    ];
+    return pts.some(([x, y]) => {
+      if (x < 0 || y < 0 || x >= vw || y >= vh) return false;
+      const topEl = document.elementFromPoint(x, y);
       return Boolean(topEl && (el.contains(topEl) || topEl.contains(el)));
-    };
-    const sameHitLayer = (a, b, va, vb) => {
-      if (fixedStickyRoot(a) !== fixedStickyRoot(b)) return false;
-      const ix0 = Math.max(va.left, vb.left);
-      const iy0 = Math.max(va.top, vb.top);
-      const ix1 = Math.min(va.right, vb.right);
-      const iy1 = Math.min(va.bottom, vb.bottom);
-      const mx = (ix0 + ix1) / 2;
-      const my = (iy0 + iy1) / 2;
+    });
+  };
+  const sameHitLayer = (a, b, va, vb) => {
+    const rootA = fixedStickyRoot(a);
+    const rootB = fixedStickyRoot(b);
+    // Exempt fixed/sticky vs normal-flow pairs only; still flag two distinct colliding fixed/sticky controls.
+    if ((rootA === null) !== (rootB === null)) return false;
+    const ix0 = Math.max(va.left, vb.left);
+    const iy0 = Math.max(va.top, vb.top);
+    const ix1 = Math.min(va.right, vb.right);
+    const iy1 = Math.min(va.bottom, vb.bottom);
+    const probes = [
+      [(ix0 + ix1) / 2, (iy0 + iy1) / 2],
+      [ix0 + (ix1 - ix0) * 0.25, iy0 + (iy1 - iy0) * 0.25],
+      [ix0 + (ix1 - ix0) * 0.75, iy0 + (iy1 - iy0) * 0.25],
+      [ix0 + (ix1 - ix0) * 0.25, iy0 + (iy1 - iy0) * 0.75],
+      [ix0 + (ix1 - ix0) * 0.75, iy0 + (iy1 - iy0) * 0.75],
+    ];
+    const hitInLayer = probes.some(([mx, my]) => {
       if (mx < 0 || my < 0 || mx >= vw || my >= vh) return false;
       const hit = document.elementFromPoint(mx, my);
-      if (!hit || (!a.contains(hit) && !b.contains(hit))) return false;
-      return isControlExposed(a, va) && isControlExposed(b, vb);
-    };
-    const isClippedByAncestor = (el, rect) => {
-      let clipL = -Infinity, clipT = -Infinity, clipR = Infinity, clipB = Infinity;
-      let hasClip = false;
-      for (let cur = el.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
-        if (cur.matches(':modal')) break;
-        const cs = getComputedStyle(cur);
-        const cx = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
-        const cy = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
-        if (cx || cy) {
-          const cr = cur.getBoundingClientRect();
-          if (cx) {
-            clipL = Math.max(clipL, cr.left + cur.clientLeft);
-            clipR = Math.min(clipR, cr.left + cur.clientLeft + cur.clientWidth);
-            hasClip = true;
-          }
-          if (cy) {
-            clipT = Math.max(clipT, cr.top + cur.clientTop);
-            clipB = Math.min(clipB, cr.top + cur.clientTop + cur.clientHeight);
-            hasClip = true;
-          }
+      return Boolean(hit && (a.contains(hit) || b.contains(hit)));
+    });
+    if (!hitInLayer) return false;
+    return isControlExposed(a, va) && isControlExposed(b, vb);
+  };
+  const isClippedByAncestor = (el, rect) => {
+    let clipL = -Infinity, clipT = -Infinity, clipR = Infinity, clipB = Infinity;
+    let hasClip = false;
+    for (const cur of collectClipAncestors(el)) {
+      const cs = getComputedStyle(cur);
+      const cx = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
+      const cy = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
+      if (cx || cy) {
+        const inner = clipInnerRect(cur);
+        if (cx) {
+          clipL = Math.max(clipL, inner.left);
+          clipR = Math.min(clipR, inner.right);
+          hasClip = true;
+        }
+        if (cy) {
+          clipT = Math.max(clipT, inner.top);
+          clipB = Math.min(clipB, inner.bottom);
+          hasClip = true;
         }
       }
-      if (!hasClip) return null;
-      const dxL = clipL - rect.left;
-      const dxR = rect.right - clipR;
-      const dyT = clipT - rect.top;
-      const dyB = rect.bottom - clipB;
-      if (dxL > 2 || dxR > 2 || dyT > 2 || dyB > 2) {
-        return { dxL: Math.max(0, dxL), dxR: Math.max(0, dxR), dyT: Math.max(0, dyT), dyB: Math.max(0, dyB) };
-      }
-      return null;
-    };
+    }
+    if (!hasClip) return null;
+    const dxL = clipL - rect.left;
+    const dxR = rect.right - clipR;
+    const dyT = clipT - rect.top;
+    const dyB = rect.bottom - clipB;
+    if (dxL > 2 || dxR > 2 || dyT > 2 || dyB > 2) {
+      return { dxL: Math.max(0, dxL), dxR: Math.max(0, dxR), dyT: Math.max(0, dyT), dyB: Math.max(0, dyB) };
+    }
+    return null;
+  };
+  const hasClippedAncestor = (node, clippedSeen) => {
+    for (let cur = getParent(node); cur; cur = getParent(cur)) {
+      if (clippedSeen.has(cur)) return true;
+    }
+    return false;
+  };
+  const unionRects = rects => {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const rr of rects) {
+      if (rr.left < left) left = rr.left;
+      if (rr.top < top) top = rr.top;
+      if (rr.right > right) right = rr.right;
+      if (rr.bottom > bottom) bottom = rr.bottom;
+    }
+    return { left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top };
+  };
 
-    // 1. Horizontal overflow
-    const overflowPx = Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    if (overflowPx > 1) {
+  // 1. Horizontal overflow
+  const overflowPx = Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (overflowPx > 1) {
+    findings.push({
+      kind: 'horizontal_overflow',
+      severity: 'fail',
+      element: 'document',
+      message: 'Document overflows horizontally by ' + overflowPx + ' px (' + document.documentElement.scrollWidth + ' > ' + document.documentElement.clientWidth + ')',
+      value: overflowPx,
+      threshold: 1,
+      box: { x: 0, y: 0, width: vw, height: Math.min(vh, 32) },
+    });
+  }
+
+  // Collect visible controls in active scope (piercing open shadow roots)
+  const allControls = [...new Set([
+    ...(scope.matches?.(CONTROLS) ? [scope] : []),
+    ...queryAllDeep(scope, CONTROLS),
+  ])].filter(el => isVisibleEl(el) && !isSrOnly(el));
+
+  if (modal && isVisibleEl(modal)) {
+    const mr = modal.getBoundingClientRect();
+    if (mr.left < -1 || mr.right > vw + 1 || mr.top < -1 || mr.bottom > vh + 1) {
       findings.push({
-        kind: 'horizontal_overflow',
+        kind: 'offscreen_controls',
         severity: 'fail',
-        element: 'document',
-        message: 'Document overflows horizontally by ' + overflowPx + ' px (' + document.documentElement.scrollWidth + ' > ' + document.documentElement.clientWidth + ')',
-        value: overflowPx,
+        element: elName(modal),
+        message: 'Open dialog extends outside viewport (' + round1(mr.left) + ',' + round1(mr.top) + ' to ' + round1(mr.right) + ',' + round1(mr.bottom) + ' in ' + vw + 'x' + vh + ')',
+        value: round1(Math.max(-mr.left, mr.right - vw, -mr.top, mr.bottom - vh)),
         threshold: 1,
-        box: { x: 0, y: 0, width: vw, height: Math.min(vh, 32) },
+        box: toBox(mr),
       });
     }
+  }
 
-    // Collect visible controls in active scope
-    const allControls = [...new Set([
-      ...(scope.matches?.(CONTROLS) ? [scope] : []),
-      ...scope.querySelectorAll(CONTROLS),
-    ])].filter(el => isVisibleEl(el) && !isSrOnly(el));
-
-    // Also detect open modal overflow/offscreen
-    if (modal && isVisibleEl(modal)) {
-      const mr = modal.getBoundingClientRect();
-      if (mr.left < -1 || mr.right > vw + 1 || mr.top < -1 || mr.bottom > vh + 1) {
-        findings.push({
-          kind: 'offscreen_controls',
-          severity: 'fail',
-          element: elName(modal),
-          message: 'Open dialog extends outside viewport (' + round1(mr.left) + ',' + round1(mr.top) + ' to ' + round1(mr.right) + ',' + round1(mr.bottom) + ' in ' + vw + 'x' + vh + ')',
-          value: round1(Math.max(-mr.left, mr.right - vw, -mr.top, mr.bottom - vh)),
-          threshold: 1,
-          box: toBox(mr),
-        });
-      }
-    }
-
-    // 2. Clipped / truncated text + small text + font samples + contrast candidates
-    const clippedSeen = new Set();
-    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT);
-    let node = scope;
+  // 2. Clipped / truncated text + small text + font samples + contrast candidates (including open Shadow DOM)
+  const clippedSeen = new Set();
+  const visitTree = root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    let node = root.nodeType === 1 ? root : walker.nextNode();
     while (node) {
       if (node.nodeType === 1 && !node.matches('script, style, noscript, template, svg, svg *') && isVisibleEl(node) && !isSrOnly(node)) {
         const cs = getComputedStyle(node);
-        const own = hasOwnText(node);
-        const rawText = own ? [...node.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ') : '';
-        const text = cleanText(rawText);
+        const ownTextNodes = [...node.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0);
+        const own = ownTextNodes.length > 0;
+        const text = own ? cleanText(ownTextNodes.map(n => n.textContent).join(' ')) : '';
 
         // Check self clipping/truncation
         const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
@@ -653,20 +660,19 @@ async function runMechanicalAudit(cdp, sessionId, options) {
           const overY = clipsY && node.scrollHeight > node.clientHeight + 2 && node.clientHeight > 0;
           const r = node.getBoundingClientRect();
           const onScreen = r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
-          const ancestorClipped = [...clippedSeen].some(anc => anc.contains(node));
-          if (onScreen && (overX || overY) && !ancestorClipped && !inAllowedScrollStrip(node)) {
-            const isEllipsis = overX && !overY && cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap';
-            // Skip container-level clips where descendant isn't actually direct clipped text if an ellipsis/overflow is on a large card wrapper with only whitespace
+          if (onScreen && (overX || overY) && !hasClippedAncestor(node, clippedSeen) && !inAllowedScrollStrip(node)) {
+            const lineClampVal = parseInt(cs.webkitLineClamp || cs.lineClamp || cs.getPropertyValue('-webkit-line-clamp') || '', 10);
+            const isLineClamp = Number.isFinite(lineClampVal) && lineClampVal > 0;
+            const isEllipsis = (overX && !overY && cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap') || isLineClamp;
             const hasDirectOverflow = own || (node.querySelector('span, a, button, label, p, h1, h2, h3, h4, strong, em') !== null);
             if (hasDirectOverflow) {
-              // Confirm at least one word range actually exceeds this box or ancestor clips
               const overPx = Math.max(overX ? node.scrollWidth - node.clientWidth : 0, overY ? node.scrollHeight - node.clientHeight : 0);
               const kind = isEllipsis ? 'truncated_label' : 'clipped_text';
               findings.push({
                 kind,
                 severity: isEllipsis ? 'warn' : 'fail',
                 element: elName(node),
-                message: (isEllipsis ? 'Text truncated with ellipsis: ' : 'Text clipped by overflow container: ')
+                message: (isLineClamp ? 'Text clamped with line-clamp: ' : isEllipsis ? 'Text truncated with ellipsis: ' : 'Text clipped by overflow container: ')
                   + '"' + cleanText(node.textContent).slice(0, 40) + '" (+' + Math.round(overPx) + ' px)',
                 value: Math.round(overPx),
                 threshold: 2,
@@ -677,181 +683,218 @@ async function runMechanicalAudit(cdp, sessionId, options) {
           }
         }
 
-        // Direct-text checks: ancestor word range clipping, small_text, font_samples, contrast
+        // Direct-text checks across ALL non-empty direct text nodes
         if (own && text.length > 0 && !isIconOnly(text)) {
-          const range = document.createRange();
-          const textNode = [...node.childNodes].find(n => n.nodeType === 3 && n.textContent.trim().length > 0);
-          if (textNode) {
-            range.selectNodeContents(textNode);
+          const allTextRects = [];
+          const wordBoxes = [];
+          for (const tn of ownTextNodes) {
+            const range = document.createRange();
+            range.selectNodeContents(tn);
             const rects = [...range.getClientRects()].filter(rr => rr.width > 1 && rr.height > 1);
-            if (rects.length > 0) {
-              const firstRect = rects[0];
-              const onScreen = firstRect.bottom > 0 && firstRect.top < vh && firstRect.right > 0 && firstRect.left < vw;
-              const nodeRect = node.getBoundingClientRect();
+            allTextRects.push(...rects);
+            const wm = tn.textContent.match(/\S+/);
+            if (wm) {
+              const wr = document.createRange();
+              wr.setStart(tn, wm.index);
+              wr.setEnd(tn, wm.index + wm[0].length);
+              const wRects = [...wr.getClientRects()].filter(rr => rr.width > 1 && rr.height > 1);
+              if (wRects.length) wordBoxes.push({ rect: wRects[0], text: wm[0] });
+            }
+          }
 
-              // Range escaping horizontal/vertical ancestor clip
-              if (onScreen && !inAllowedScrollStrip(node) && ![...clippedSeen].some(anc => anc.contains(node))) {
-                const clip = isClippedByAncestor(node, nodeRect);
-                if (clip && !node.closest('input, textarea, select') && cs.textOverflow !== 'ellipsis') {
-                  const maxClip = Math.round(Math.max(clip.dxL, clip.dxR, clip.dyT, clip.dyB));
-                  findings.push({
-                    kind: 'clipped_text',
-                    severity: 'fail',
-                    element: elName(node),
-                    message: 'Text "' + text.slice(0, 40) + '" extends past clipping ancestor by ' + maxClip + ' px',
-                    value: maxClip,
-                    threshold: 2,
-                    box: toBox(firstRect),
-                  });
-                  clippedSeen.add(node);
-                }
-              }
+          if (allTextRects.length > 0) {
+            const firstRect = allTextRects[0];
+            const rangeUnion = unionRects(allTextRects);
+            const onScreen = rangeUnion.bottom > 0 && rangeUnion.top < vh && rangeUnion.right > 0 && rangeUnion.left < vw;
 
-              const fontSize = parseFloat(cs.fontSize);
-              const fontKey = cssPath(node);
-              if (Number.isFinite(fontSize) && Object.keys(fontSamples).length < 150) {
-                fontSamples[fontKey] = Math.round(fontSize * 100) / 100;
-              }
-
-              // Small text check
-              const minFont = opts.min_font_px;
-              if (Number.isFinite(fontSize) && fontSize < minFont - 0.1) {
+            // Range escaping horizontal/vertical ancestor clip (test union text range rect, not border box)
+            if (onScreen && !inAllowedScrollStrip(node) && !hasClippedAncestor(node, clippedSeen)) {
+              const lineClampSelf = parseInt(cs.webkitLineClamp || cs.lineClamp || cs.getPropertyValue('-webkit-line-clamp') || '', 10);
+              const clip = isClippedByAncestor(node, rangeUnion);
+              if (clip && !node.closest('input, textarea, select') && cs.textOverflow !== 'ellipsis' && !(Number.isFinite(lineClampSelf) && lineClampSelf > 0)) {
+                const maxClip = Math.round(Math.max(clip.dxL, clip.dxR, clip.dyT, clip.dyB));
                 findings.push({
-                  kind: 'small_text',
-                  severity: 'warn',
+                  kind: 'clipped_text',
+                  severity: 'fail',
                   element: elName(node),
-                  message: 'Text "' + text.slice(0, 32) + '" is ' + round1(fontSize) + ' px (below ' + minFont + ' px)',
-                  value: round1(fontSize),
-                  threshold: minFont,
+                  message: 'Text "' + text.slice(0, 40) + '" extends past clipping ancestor by ' + maxClip + ' px',
+                  value: maxClip,
+                  threshold: 2,
                   box: toBox(firstRect),
                 });
+                clippedSeen.add(node);
               }
+            }
 
-              // Contrast candidates (on-screen, not opacity-0, not disabled unless requested)
-              const effOp = effectiveOpacity(node);
-              const disabled = Boolean(node.closest(':disabled, [aria-disabled=true]'));
-              const fg = parseColor(cs.color);
-              if (onScreen && effOp > 0.05 && fg && (!opts.skip_disabled_contrast || !disabled)) {
+            const fontSize = parseFloat(cs.fontSize);
+            const fontKey = cssPath(node);
+            if (Number.isFinite(fontSize) && Object.keys(fontSamples).length < 150) {
+              fontSamples[fontKey] = Math.round(fontSize * 100) / 100;
+            }
+
+            // Small text check
+            const minFont = opts.min_font_px;
+            if (Number.isFinite(fontSize) && fontSize < minFont - 0.1) {
+              findings.push({
+                kind: 'small_text',
+                severity: 'warn',
+                element: elName(node),
+                message: 'Text "' + text.slice(0, 32) + '" is ' + round1(fontSize) + ' px (below ' + minFont + ' px)',
+                value: round1(fontSize),
+                threshold: minFont,
+                box: toBox(firstRect),
+              });
+            }
+
+            // Contrast candidates
+            const effOp = effectiveOpacity(node);
+            const disabled = Boolean(node.closest(':disabled, [aria-disabled=true]'));
+            const bgClipText = (cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text');
+            const rawFgStr = (cs.webkitTextFillColor && cs.webkitTextFillColor !== cs.color) ? cs.webkitTextFillColor : cs.color;
+            const fg = parseColor(rawFgStr);
+            if (onScreen && !bgClipText && !hasFilterOrBlend(node) && (!opts.skip_disabled_contrast || !disabled)) {
+              if (!fg) {
+                contrastUnparsed++;
+              } else if (fg[3] * effOp > 0.05) {
                 const isInteractive = Boolean(node.closest('button, a, label, summary, [role=button], [role=tab], [role=menuitem]'));
                 const isHeading = /^H[1-6]$/.test(node.tagName);
                 const isAlert = Boolean(node.closest('[role=alert], .error, .warn'));
                 const priority = isInteractive ? 0 : isHeading ? 1 : isAlert ? 2 : 3;
                 const weight = parseFloat(cs.fontWeight) || 400;
-                const isLarge = fontSize >= 18.66 || (fontSize >= 14 && weight >= 700);
-                // Measure one word box if available for clean background perimeter
-                const wordMatch = textNode.textContent.match(/\\S+/);
-                let sampleBox = firstRect;
-                if (wordMatch) {
-                  const wr = document.createRange();
-                  wr.setStart(textNode, wordMatch.index);
-                  wr.setEnd(textNode, wordMatch.index + wordMatch[0].length);
-                  const wRects = [...wr.getClientRects()].filter(rr => rr.width > 1 && rr.height > 1);
-                  if (wRects.length) sampleBox = wRects[0];
-                }
-                const fullyInViewport = sampleBox.left >= 0 && sampleBox.top >= 0 && sampleBox.right <= vw && sampleBox.bottom <= vh;
-                if (fullyInViewport && isHitThrough(node, sampleBox)) {
-                  textCandidates.push({
-                    priority,
-                    element: elName(node),
-                    text: text.slice(0, 40),
-                    fontSize: round1(fontSize),
-                    fontWeight: weight,
-                    isLarge,
-                    threshold: isLarge ? 3.0 : 4.5,
-                    severity: (isInteractive || isHeading || isAlert) ? 'fail' : 'warn',
-                    fgRgba: [fg[0], fg[1], fg[2], fg[3] * effOp],
-                    box: toBox(sampleBox),
-                  });
+                // WCAG 2.1 AA large text: >= 24 CSS px (18pt) normal, or >= 18.667 CSS px (14pt) bold.
+                const isLarge = fontSize >= 24 || (fontSize >= (14 * 96) / 72 && weight >= 700);
+                const vb = visibleBox(node);
+                const baseSample = wordBoxes.length ? wordBoxes[0].rect : firstRect;
+                const sampleBox = vb ? {
+                  left: Math.max(baseSample.left, vb.left),
+                  top: Math.max(baseSample.top, vb.top),
+                  right: Math.min(baseSample.right, vb.right),
+                  bottom: Math.min(baseSample.bottom, vb.bottom),
+                } : baseSample;
+                const sampleW = sampleBox.right - sampleBox.left;
+                const sampleH = sampleBox.bottom - sampleBox.top;
+                const validBox = sampleW > 1 && sampleH > 1
+                  && sampleBox.left >= 0 && sampleBox.top >= 0
+                  && sampleBox.right <= vw && sampleBox.bottom <= vh;
+                if (validBox) {
+                  const boxObj = { x: sampleBox.left, y: sampleBox.top, left: sampleBox.left, top: sampleBox.top, right: sampleBox.right, bottom: sampleBox.bottom, width: sampleW, height: sampleH };
+                  if (isHitThrough(node, boxObj)) {
+                    textCandidates.push({
+                      priority,
+                      element: elName(node),
+                      text: text.slice(0, 40),
+                      fontSize: round1(fontSize),
+                      fontWeight: weight,
+                      isLarge,
+                      threshold: isLarge ? 3.0 : 4.5,
+                      severity: (isInteractive || isHeading || isAlert) ? 'fail' : 'warn',
+                      fgRgba: [fg[0], fg[1], fg[2], fg[3] * effOp],
+                      box: toBox(boxObj),
+                    });
+                  }
                 }
               }
             }
           }
         }
+
+        if (node.shadowRoot) visitTree(node.shadowRoot);
       }
       node = walker.nextNode();
     }
+  };
+  visitTree(scope);
 
-    // 3. Offscreen controls & small targets
-    const minTarget = opts.mobile ? (opts.min_target_mobile ?? 44) : (opts.min_target_desktop ?? 24);
-    for (const el of allControls) {
-      const r = el.getBoundingClientRect();
-      if ((r.left < -1 || r.right > vw + 1) && !inAllowedScrollStrip(el)) {
-        const overhang = Math.round(Math.max(-r.left, r.right - vw));
-        findings.push({
-          kind: 'offscreen_controls',
-          severity: 'fail',
-          element: elName(el),
-          message: 'Control extends ' + overhang + ' px outside viewport width (' + vw + ' px)',
-          value: overhang,
-          threshold: 1,
-          box: toBox(r),
-        });
-      }
-
-      if (!inExceptSmall(el)) {
-        const isInlineProseLink = !opts.mobile && el.tagName === 'A' && Boolean(el.closest('p, li, dd'));
-        if (!isInlineProseLink) {
-          const pb = pressBox(el);
-          if (pb.width < minTarget - 0.5 || pb.height < minTarget - 0.5) {
-            findings.push({
-              kind: 'small_targets',
-              severity: opts.mobile ? 'fail' : 'warn',
-              element: elName(el),
-              message: 'Target size ' + Math.round(pb.width) + 'x' + Math.round(pb.height) + ' px (below ' + minTarget + ' px)',
-              value: Math.round(Math.min(pb.width, pb.height)),
-              threshold: minTarget,
-              box: toBox({ x: pb.left, y: pb.top, width: pb.width, height: pb.height }),
-            });
-          }
-        }
-      }
+  // 3. Offscreen controls & small targets
+  const minTarget = opts.mobile ? (opts.min_target_mobile ?? 44) : (opts.min_target_desktop ?? 24);
+  for (const el of allControls) {
+    const r = el.getBoundingClientRect();
+    if ((r.left < -1 || r.right > vw + 1) && !inAllowedScrollStrip(el)) {
+      const overhang = Math.round(Math.max(-r.left, r.right - vw));
+      findings.push({
+        kind: 'offscreen_controls',
+        severity: 'fail',
+        element: elName(el),
+        message: 'Control extends ' + overhang + ' px outside viewport width (' + vw + ' px)',
+        value: overhang,
+        threshold: 1,
+        box: toBox(r),
+      });
     }
 
-    // 4. Control overlap
-    const enabledControls = allControls
-      .filter(el => !el.matches(':disabled, [aria-disabled=true]'))
-      .map(el => ({ el, vb: visibleBox(el) }))
-      .filter(item => item.vb !== null);
-    for (let i = 0; i < enabledControls.length; i++) {
-      const { el: a, vb: ar } = enabledControls[i];
-      for (let j = i + 1; j < enabledControls.length; j++) {
-        const { el: b, vb: br } = enabledControls[j];
-        if (a.contains(b) || b.contains(a)) continue;
-        const ox = Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
-        const oy = Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
-        if (ox > 2 && oy > 2 && sameHitLayer(a, b, ar, br)) {
+    if (!inExceptSmall(el)) {
+      const isInlineProseLink = !opts.mobile && el.tagName === 'A' && Boolean(el.closest('p, li, dd'));
+      if (!isInlineProseLink) {
+        const pb = pressBox(el);
+        if (pb.width < minTarget - 0.5 || pb.height < minTarget - 0.5) {
           findings.push({
-            kind: 'control_overlap',
-            severity: 'fail',
-            element: elName(a) + ' ∩ ' + elName(b),
-            message: 'Interactive controls overlap by ' + Math.round(ox) + 'x' + Math.round(oy) + ' px',
-            value: Math.round(Math.min(ox, oy)),
-            threshold: 2,
-            box: toBox({
-              x: Math.max(ar.left, br.left),
-              y: Math.max(ar.top, br.top),
-              width: ox,
-              height: oy,
-            }),
+            kind: 'small_targets',
+            severity: opts.mobile ? 'fail' : 'warn',
+            element: elName(el),
+            message: 'Target size ' + Math.round(pb.width) + 'x' + Math.round(pb.height) + ' px (below ' + minTarget + ' px)',
+            value: Math.round(Math.min(pb.width, pb.height)),
+            threshold: minTarget,
+            box: toBox({ x: pb.left, y: pb.top, width: pb.width, height: pb.height }),
           });
         }
       }
     }
+  }
 
-    // Sort and cap contrast candidates
-    textCandidates.sort((a, b) => a.priority - b.priority);
-    const cappedContrast = textCandidates.slice(0, 120);
+  // 4. Control overlap (viewport-visible controls)
+  const enabledControls = allControls
+    .filter(el => !el.matches(':disabled, [aria-disabled=true]'))
+    .map(el => ({ el, vb: visibleBox(el) }))
+    .filter(item => item.vb !== null);
+  for (let i = 0; i < enabledControls.length; i++) {
+    const { el: a, vb: ar } = enabledControls[i];
+    for (let j = i + 1; j < enabledControls.length; j++) {
+      const { el: b, vb: br } = enabledControls[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      const ox = Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
+      const oy = Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
+      if (ox > 2 && oy > 2 && sameHitLayer(a, b, ar, br)) {
+        findings.push({
+          kind: 'control_overlap',
+          severity: 'fail',
+          element: elName(a) + ' ∩ ' + elName(b),
+          message: 'Interactive controls overlap by ' + Math.round(ox) + 'x' + Math.round(oy) + ' px',
+          value: Math.round(Math.min(ox, oy)),
+          threshold: 2,
+          box: toBox({
+            x: Math.max(ar.left, br.left),
+            y: Math.max(ar.top, br.top),
+            width: ox,
+            height: oy,
+          }),
+        });
+      }
+    }
+  }
 
-    return {
-      viewport: { width: vw, height: vh },
-      scope: modal ? ('dialog#' + (modal.id || 'modal')) : 'body',
-      overflow_px: Math.max(0, overflowPx),
-      controls_count: allControls.length,
-      findings,
-      font_samples: fontSamples,
-      contrast_candidates: cappedContrast,
-    };
-  })(${payload})`);
+  // Sort and cap contrast candidates
+  textCandidates.sort((a, b) => a.priority - b.priority);
+  const totalCandidates = textCandidates.length;
+  const maxContrast = 120;
+  const cappedContrast = textCandidates.slice(0, maxContrast);
+
+  return {
+    viewport: { width: vw, height: vh },
+    scope: modal ? ('dialog#' + (modal.id || 'modal')) : 'body',
+    overflow_px: Math.max(0, overflowPx),
+    controls_count: allControls.length,
+    findings,
+    font_samples: fontSamples,
+    contrast_candidates: cappedContrast,
+    contrast_candidates_total: totalCandidates,
+    contrast_truncated: totalCandidates > maxContrast,
+    contrast_unparsed: contrastUnparsed,
+  };
+}
+
+async function runMechanicalAudit(cdp, sessionId, options) {
+  const payload = JSON.stringify(options);
+  return evalJs(cdp, sessionId, `(${mechanicalAuditInPage.toString()})(${payload})`);
 }
 
 async function runActionCheck(cdp, sessionId, actionSpec, profile) {
@@ -877,31 +920,19 @@ async function runActionCheck(cdp, sessionId, actionSpec, profile) {
         box: null,
       });
       info.verified = false;
-      return { info, findings };
+      return { info, findings, scrolled: false };
     }
   }
 
-  const measure = () => evalJs(cdp, sessionId, `(() => {
-    const el = document.querySelector(${JSON.stringify(actionSpec.selector)});
-    if (!el || (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return null;
-    const r = el.getBoundingClientRect();
-    const absTop = r.top + scrollY;
-    const cx = r.x + r.width / 2;
-    const cy = r.y + r.height / 2;
-    const inView = r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
-    const hit = inView ? document.elementFromPoint(cx, cy) : null;
-    const hitDesc = hit ? (hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\\s+/)[0] : '')) : null;
-    return {
-      rect: { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 },
-      cx, cy, absTop, scrollY, innerHeight, inView,
-      font_css_px: Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10,
-      centre_hit: Boolean(hit && (el.contains(hit) || hit.contains(el))),
-      hit_desc: hitDesc,
-    };
-  })()`);
+  const allowScroll = actionSpec.allow_scroll !== false;
+  const { target, initial, scrolledPx, didScroll } = await scrollIntoUnobstructedView(
+    cdp,
+    sessionId,
+    actionSpec.selector,
+    { allowScroll },
+  );
 
-  let target = await measure();
-  if (!target) {
+  if (!initial || !target) {
     findings.push({
       kind: 'action_verify_failed',
       severity: 'fail',
@@ -909,47 +940,39 @@ async function runActionCheck(cdp, sessionId, actionSpec, profile) {
       message: `Target element "${actionSpec.selector}" was not found or not visible`,
       box: null,
     });
-    return { info, findings };
+    return { info, findings, scrolled: didScroll };
   }
 
   info.found = true;
-  info.above_fold = target.inView;
-  info.scroll_screens = Math.round((target.absTop / Math.max(1, target.innerHeight)) * 10) / 10;
-  info.font_css_px = target.font_css_px;
+  info.above_fold = initial.inView;
+  info.scroll_screens = Math.round((initial.absTop / Math.max(1, initial.innerHeight)) * 10) / 10;
+  info.font_css_px = initial.font_css_px;
+  info.scrolled_px = scrolledPx;
   info.box = target.rect;
 
-  if (!target.inView) {
-    if (actionSpec.allow_scroll !== false) {
-      const beforeScroll = target.scrollY;
-      target = await evalJs(cdp, sessionId, `(() => {
-        const el = document.querySelector(${JSON.stringify(actionSpec.selector)});
-        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
-        return null;
-      })()`).then(() => settlePaint(cdp, sessionId)).then(() => measure());
-      info.scrolled_px = Math.round(Math.abs((target?.scrollY ?? beforeScroll) - beforeScroll));
-    } else {
-      findings.push({
-        kind: 'target_below_fold',
-        severity: 'fail',
-        element: actionSpec.selector,
-        message: `Target is outside the initial viewport (${info.scroll_screens} screens down)`,
-        value: info.scroll_screens,
-        threshold: 1,
-        box: target.rect,
-      });
-    }
+  if (!initial.inView && !allowScroll) {
+    findings.push({
+      kind: 'target_below_fold',
+      severity: 'fail',
+      element: actionSpec.selector,
+      message: `Target is outside the initial viewport (${info.scroll_screens} screens down)`,
+      value: info.scroll_screens,
+      threshold: 1,
+      box: initial.rect,
+    });
   }
 
-  if (!target || !target.inView) {
+  if (!target.inViewport) {
     info.verified = false;
     findings.push({
       kind: 'action_verify_failed',
       severity: 'fail',
       element: actionSpec.selector,
       message: 'Target remained outside viewport even after scrolling',
-      box: target?.rect || null,
+      box: target.rect,
+      ...(didScroll ? { post_scroll: true } : {}),
     });
-    return { info, findings };
+    return { info, findings, scrolled: didScroll };
   }
 
   info.centre_hit = target.centre_hit;
@@ -960,6 +983,7 @@ async function runActionCheck(cdp, sessionId, actionSpec, profile) {
       element: actionSpec.selector,
       message: `Click at target center (${Math.round(target.cx)}, ${Math.round(target.cy)}) is intercepted by ${target.hit_desc || 'nothing'}`,
       box: target.rect,
+      ...(didScroll ? { post_scroll: true } : {}),
     });
   }
 
@@ -977,27 +1001,32 @@ async function runActionCheck(cdp, sessionId, actionSpec, profile) {
         element: actionSpec.selector,
         message: 'Clicking target did not satisfy expected post-action condition',
         box: target.rect,
+        ...(didScroll ? { post_scroll: true } : {}),
       });
     }
   } else {
     info.verified = true;
   }
 
-  return { info, findings };
+  return { info, findings, scrolled: didScroll };
 }
 
-async function captureClipPng(cdp, sessionId, rect, vw, vh) {
-  const pad = 8;
-  const x = Math.max(0, Math.floor(rect.x - pad));
-  const y = Math.max(0, Math.floor(rect.y - pad));
-  const right = Math.min(vw, Math.ceil(rect.x + rect.width + pad));
-  const bottom = Math.min(vh, Math.ceil(rect.y + rect.height + pad));
-  const width = right - x;
-  const height = bottom - y;
+/**
+ * Capture a clipped PNG around a viewport-relative rect.
+ * Note: In headless Chromium without captureBeyondViewport, Page.captureScreenshot clip
+ * coordinates are document-relative (viewport rect + scrollX/scrollY).
+ */
+async function captureClipPng(cdp, sessionId, rect, vw, vh, scrollX = 0, scrollY = 0, pad = 8) {
+  const vx0 = Math.max(0, Math.floor(rect.x - pad));
+  const vy0 = Math.max(0, Math.floor(rect.y - pad));
+  const vRight = Math.min(vw, Math.ceil(rect.x + rect.width + pad));
+  const vBottom = Math.min(vh, Math.ceil(rect.y + rect.height + pad));
+  const width = vRight - vx0;
+  const height = vBottom - vy0;
   if (width <= 2 || height <= 2) return null;
   const shot = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { x, y, width, height, scale: 1 },
+    clip: { x: vx0 + scrollX, y: vy0 + scrollY, width, height, scale: 1 },
   }, sessionId);
   return decodePng(Buffer.from(shot.data, 'base64'));
 }
@@ -1011,12 +1040,12 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
     focus_restored: null,
     closed_ok: null,
   };
+  let scrolled = false;
 
   const targetSel = kbSpec.target;
   const maxTabs = kbSpec.max_tabs ?? 50;
 
   if (targetSel) {
-    // Move focus to start_selector or clear focus to start traversal cleanly.
     if (kbSpec.start_selector) {
       await evalJs(cdp, sessionId, `(() => {
         const el = document.querySelector(${JSON.stringify(kbSpec.start_selector)});
@@ -1026,71 +1055,117 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
       await evalJs(cdp, sessionId, '(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); document.body.focus(); })()');
     }
 
+    await evalJs(cdp, sessionId, 'window.__perceptKbSeen = new WeakSet(); window.__perceptKbTarget = null;', false);
     let matched = false;
-    let reachedAt = null;
-    for (let i = 1; i <= maxTabs; i++) {
-      await dispatchKey(cdp, sessionId, 'Tab');
-      await sleep(25);
-      const state = await evalJs(cdp, sessionId, `(() => {
-        const active = document.activeElement;
-        if (!active || active === document.body) return { isTarget: false, isBody: true };
-        const isTarget = active.matches(${JSON.stringify(targetSel)});
-        if (!isTarget) return { isTarget: false, isBody: false };
-        const r = active.getBoundingClientRect();
-        const cx = r.x + r.width / 2;
-        const cy = r.y + r.height / 2;
-        const inView = r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
-        const hit = inView ? document.elementFromPoint(cx, cy) : null;
-        return {
-          isTarget: true,
-          rect: { x: r.x, y: r.y, width: r.width, height: r.height },
-          occluded: Boolean(inView && (!hit || (!active.contains(hit) && !hit.contains(active)))),
-          hitDesc: hit ? (hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '')) : null,
-        };
-      })()`);
+    let cycleDetected = false;
+    try {
+      for (let i = 1; i <= maxTabs; i++) {
+        await dispatchKeyChord(cdp, sessionId, 'Tab');
+        await sleep(25);
+        const state = await evalJs(cdp, sessionId, `(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) return { isTarget: false, isBody: true, cycled: false };
+          const cycled = Boolean(window.__perceptKbSeen && window.__perceptKbSeen.has(active));
+          if (window.__perceptKbSeen) window.__perceptKbSeen.add(active);
+          const isTarget = active.matches(${JSON.stringify(targetSel)});
+          if (!isTarget) return { isTarget: false, isBody: false, cycled };
+          window.__perceptKbTarget = active;
+          const r = active.getBoundingClientRect();
+          const cs = getComputedStyle(active);
+          const ow = parseFloat(cs.outlineWidth) || 0;
+          const oo = Math.max(0, parseFloat(cs.outlineOffset) || 0);
+          const pad = Math.max(8, Math.min(24, Math.ceil(ow + oo + 4)));
+          const cx = r.x + r.width / 2;
+          const cy = r.y + r.height / 2;
+          const inViewport = cx >= 0 && cx < innerWidth && cy >= 0 && cy < innerHeight;
+          const hit = inViewport ? document.elementFromPoint(cx, cy) : null;
+          return {
+            isTarget: true,
+            cycled,
+            pad,
+            scrollX,
+            scrollY,
+            rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+            occluded: Boolean(inViewport && (!hit || (!active.contains(hit) && !hit.contains(active)))),
+            hitDesc: hit ? (hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '')) : null,
+          };
+        })()`);
 
-      if (state?.isTarget) {
-        matched = true;
-        reachedAt = i;
-        info.tabs_to_target = i;
-        info.focused_occluded = state.occluded;
-        if (state.occluded) {
-          findings.push({
-            kind: 'focused_occluded',
-            severity: 'fail',
-            element: targetSel,
-            message: `Focused target is covered by ${state.hitDesc || 'another element'}`,
-            box: { x: Math.round(state.rect.x), y: Math.round(state.rect.y), width: Math.round(state.rect.width), height: Math.round(state.rect.height) },
-          });
-        }
-
-        // Focus ring visual check via focused vs unfocused clipped PNG diff
-        await settlePaint(cdp, sessionId);
-        const focusedPng = await captureClipPng(cdp, sessionId, state.rect, vw, vh);
-        await evalJs(cdp, sessionId, 'document.activeElement?.blur()');
-        await settlePaint(cdp, sessionId);
-        const unfocusedPng = await captureClipPng(cdp, sessionId, state.rect, vw, vh);
-        await evalJs(cdp, sessionId, `document.querySelector(${JSON.stringify(targetSel)})?.focus()`);
-        await settlePaint(cdp, sessionId);
-
-        if (focusedPng && unfocusedPng) {
-          const diff = pixelDiffStats(focusedPng, unfocusedPng, 15);
-          info.focus_visible = diff.changedFraction >= 0.005 && diff.maxChannelDelta >= 15;
-          info.focus_diff_fraction = Math.round(diff.changedFraction * 10000) / 10000;
-          if (!info.focus_visible) {
+        if (state?.isTarget) {
+          matched = true;
+          info.tabs_to_target = i;
+          info.focused_occluded = state.occluded;
+          if (state.scrollY > 0 || state.scrollX > 0) scrolled = true;
+          if (state.occluded) {
             findings.push({
-              kind: 'missing_visible_focus',
+              kind: 'focused_occluded',
               severity: 'fail',
               element: targetSel,
-              message: `No visible focus indicator detected (changed pixels: ${(diff.changedFraction * 100).toFixed(2)}%, max delta: ${diff.maxChannelDelta})`,
-              value: Math.round(diff.changedFraction * 10000) / 100,
-              threshold: 0.5,
+              message: `Focused target is covered by ${state.hitDesc || 'another element'}`,
               box: { x: Math.round(state.rect.x), y: Math.round(state.rect.y), width: Math.round(state.rect.width), height: Math.round(state.rect.height) },
+              ...(scrolled ? { post_scroll: true } : {}),
             });
           }
+
+          // Hide blinking carets during focus-diff captures to prevent false positives.
+          await evalJs(cdp, sessionId, `(() => {
+            if (!document.getElementById('__percept-no-caret')) {
+              const st = document.createElement('style');
+              st.id = '__percept-no-caret';
+              st.textContent = '*{caret-color:transparent !important;}';
+              document.head.appendChild(st);
+            }
+          })()`, false);
+          try {
+            await settlePaint(cdp, sessionId);
+            const focusedRect = await evalJs(cdp, sessionId, `(() => {
+              const el = window.__perceptKbTarget;
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height, scrollX, scrollY };
+            })()`, false) || { ...state.rect, scrollX: state.scrollX, scrollY: state.scrollY };
+            const focusedPng = await captureClipPng(cdp, sessionId, focusedRect, vw, vh, focusedRect.scrollX, focusedRect.scrollY, state.pad);
+            await evalJs(cdp, sessionId, 'window.__perceptKbTarget?.blur()', false);
+            await settlePaint(cdp, sessionId);
+            const unfocusedPng = await captureClipPng(cdp, sessionId, focusedRect, vw, vh, focusedRect.scrollX, focusedRect.scrollY, state.pad);
+            await evalJs(cdp, sessionId, 'window.__perceptKbTarget?.focus()', false);
+            await settlePaint(cdp, sessionId);
+
+            if (focusedPng && unfocusedPng) {
+              const diff = pixelDiffStats(focusedPng, unfocusedPng, 15);
+              if (diff.dimensionMismatch) {
+                info.focus_visible = null;
+              } else {
+                const perimeterMinPx = Math.max(12, Math.round((focusedRect.width + focusedRect.height) * 0.4));
+                const enoughChange = diff.changedFraction >= 0.005 || diff.changedPixels >= perimeterMinPx;
+                info.focus_visible = enoughChange && diff.maxChannelDelta >= 15;
+                info.focus_diff_fraction = Math.round(diff.changedFraction * 10000) / 10000;
+                if (!info.focus_visible) {
+                  findings.push({
+                    kind: 'missing_visible_focus',
+                    severity: 'fail',
+                    element: targetSel,
+                    message: `No visible focus indicator detected (changed pixels: ${diff.changedPixels}, ${(diff.changedFraction * 100).toFixed(2)}%, max delta: ${diff.maxChannelDelta})`,
+                    value: Math.round(diff.changedFraction * 10000) / 100,
+                    threshold: 0.5,
+                    box: { x: Math.round(focusedRect.x), y: Math.round(focusedRect.y), width: Math.round(focusedRect.width), height: Math.round(focusedRect.height) },
+                    ...(scrolled ? { post_scroll: true } : {}),
+                  });
+                }
+              }
+            }
+          } finally {
+            await evalJs(cdp, sessionId, "document.getElementById('__percept-no-caret')?.remove()", false).catch(() => {});
+          }
+          break;
         }
-        break;
+        if (state?.cycled) {
+          cycleDetected = true;
+          break;
+        }
       }
+    } finally {
+      await evalJs(cdp, sessionId, 'delete window.__perceptKbSeen; delete window.__perceptKbTarget;', false).catch(() => {});
     }
 
     if (!matched) {
@@ -1098,7 +1173,9 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
         kind: 'keyboard_unreachable',
         severity: 'fail',
         element: targetSel,
-        message: `Target "${targetSel}" was not reached within ${maxTabs} Tab presses`,
+        message: cycleDetected
+          ? `Tab traversal cycled before reaching target "${targetSel}"`
+          : `Target "${targetSel}" was not reached within ${maxTabs} Tab presses`,
         value: maxTabs,
         threshold: maxTabs,
         box: null,
@@ -1109,18 +1186,43 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
   // Escape / close_key focus restoration check
   if (kbSpec.close_key && kbSpec.return_focus_to) {
     if (kbSpec.open_action_selector) {
-      const center = await elementCenter(cdp, sessionId, kbSpec.open_action_selector, true);
-      if (center) {
-        await evalJs(cdp, sessionId, `document.querySelector(${JSON.stringify(kbSpec.open_action_selector)})?.focus()`);
-        await dispatchClick(cdp, sessionId, center.x, center.y, false);
+      const { target: openTarget, didScroll } = await scrollIntoUnobstructedView(
+        cdp,
+        sessionId,
+        kbSpec.open_action_selector,
+        { allowScroll: true },
+      );
+      if (didScroll) scrolled = true;
+      if (openTarget && openTarget.inViewport) {
+        if (!openTarget.centre_hit) {
+          findings.push({
+            kind: 'click_intercepted',
+            severity: 'fail',
+            element: kbSpec.open_action_selector,
+            message: `Click on open_action_selector intercepted by ${openTarget.hit_desc || 'nothing'}`,
+            box: openTarget.rect,
+            ...(scrolled ? { post_scroll: true } : {}),
+          });
+        }
+        await dispatchClick(cdp, sessionId, openTarget.cx, openTarget.cy, false);
         await sleep(120);
         await settlePaint(cdp, sessionId);
         if (kbSpec.opened_verify) {
-          await waitForCondition(cdp, sessionId, kbSpec.opened_verify, 3500);
+          const openedOk = await waitForCondition(cdp, sessionId, kbSpec.opened_verify, 3500);
+          if (!openedOk) {
+            findings.push({
+              kind: 'action_verify_failed',
+              severity: 'fail',
+              element: kbSpec.open_action_selector,
+              message: 'Clicking open_action_selector did not satisfy opened_verify condition',
+              box: openTarget.rect,
+              ...(scrolled ? { post_scroll: true } : {}),
+            });
+          }
         }
       }
     }
-    await dispatchKey(cdp, sessionId, kbSpec.close_key);
+    await dispatchKeyChord(cdp, sessionId, kbSpec.close_key);
     await sleep(120);
     await settlePaint(cdp, sessionId);
 
@@ -1128,7 +1230,7 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
       info.closed_ok = await waitForCondition(cdp, sessionId, kbSpec.closed_verify, 2500);
       if (!info.closed_ok) {
         findings.push({
-          kind: 'focus_not_restored',
+          kind: 'action_verify_failed',
           severity: 'fail',
           element: kbSpec.return_focus_to,
           message: `Pressing ${kbSpec.close_key} did not satisfy closed_verify condition`,
@@ -1141,7 +1243,7 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
       const el = document.activeElement;
       if (!el) return { matched: false, desc: 'null' };
       const matched = el.matches(${JSON.stringify(kbSpec.return_focus_to)});
-      const desc = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/)[0] : '');
+      const desc = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : '');
       return { matched, desc };
     })()`);
     info.focus_restored = Boolean(active?.matched);
@@ -1157,7 +1259,7 @@ async function runKeyboardCheck(cdp, sessionId, kbSpec, vw, vh) {
     }
   }
 
-  return { info, findings };
+  return { info, findings, scrolled };
 }
 
 async function runCell(cdp, job, scenario, profile) {
@@ -1169,6 +1271,7 @@ async function runCell(cdp, job, scenario, profile) {
   const vh = Math.round(profile.height / zoom);
   const mobile = Boolean(profile.mobile);
   const touch = Boolean(profile.touch);
+  const reducedMotion = profile.reduced_motion || 'reduce';
   const deviceKind = mobile ? 'mobile' : 'desktop';
   const origin = new URL(job.base_url).origin;
 
@@ -1177,7 +1280,16 @@ async function runCell(cdp, job, scenario, profile) {
     scenario_title: scenario.title || scenario.id,
     profile_id: profile.id,
     profile_label: profile.label || profile.id,
-    viewport: { width: vw, height: vh, dpr, zoom, root_font_scale: profile.root_font_scale ?? 100, mobile, touch },
+    viewport: {
+      width: vw,
+      height: vh,
+      dpr,
+      zoom,
+      root_font_scale: profile.root_font_scale ?? 100,
+      mobile,
+      touch,
+      reduced_motion: reducedMotion,
+    },
     status: 'pass',
     error: null,
     duration_ms: 0,
@@ -1185,17 +1297,23 @@ async function runCell(cdp, job, scenario, profile) {
     overflow_px: 0,
     controls_count: 0,
     contrast_checked: 0,
+    contrast_candidates_total: 0,
+    contrast_truncated: false,
+    contrast_unparsed: 0,
     findings: [],
     font_samples: {},
     action: null,
     keyboard: null,
     screenshot: null,
+    screenshot_after: null,
   };
 
   let browserContextId = null;
   let targetId = null;
   let sessionId = null;
   let stepLabel = 'init';
+  const pageErrors = [];
+  const httpErrors = [];
 
   try {
     const ctx = await cdp.send('Target.createBrowserContext', { disposeOnDetach: false });
@@ -1210,24 +1328,36 @@ async function runCell(cdp, job, scenario, profile) {
     const attached = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     sessionId = attached.sessionId;
 
-    const pageErrors = [];
-    const httpErrors = [];
-
     cdp.on('Runtime.exceptionThrown', params => {
       const desc = params.exceptionDetails?.exception?.description || params.exceptionDetails?.text || 'Uncaught exception';
-      pageErrors.push(desc.slice(0, 300));
+      pageErrors.push(String(desc).slice(0, 300));
+    }, sessionId);
+    cdp.on('Log.entryAdded', params => {
+      const entry = params.entry;
+      if (entry?.level === 'error' && entry.text) {
+        const src = entry.url || '';
+        if (src.endsWith('/favicon.ico')) return;
+        pageErrors.push(String(entry.text).slice(0, 300));
+      }
     }, sessionId);
     cdp.on('Network.responseReceived', params => {
       const url = params.response?.url || '';
       const status = params.response?.status || 0;
-      if (status >= 400 && url.startsWith(origin) && !url.endsWith('/favicon.ico')) {
+      if (status >= 400 && isSameOrigin(url, origin) && !new URL(url).pathname.endsWith('/favicon.ico')) {
         httpErrors.push(`HTTP ${status} ${url}`);
       }
+    }, sessionId);
+    cdp.on('Network.loadingFailed', params => {
+      if (params.canceled) return;
+      const errText = params.errorText || 'Network loading failed';
+      if (errText === 'net::ERR_ABORTED') return;
+      httpErrors.push(`FAILED ${errText}`);
     }, sessionId);
 
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('Network.enable', {}, sessionId);
+    await cdp.send('Log.enable', {}, sessionId).catch(() => {});
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true }, sessionId);
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: vw,
@@ -1240,16 +1370,32 @@ async function runCell(cdp, job, scenario, profile) {
       maxTouchPoints: touch ? 5 : 1,
     }, sessionId);
     await cdp.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      features: [{ name: 'prefers-reduced-motion', value: reducedMotion }],
     }, sessionId);
 
-    const fontScale = profile.root_font_scale ?? 100;
+    const fontScale = Number(profile.root_font_scale ?? 100);
+    if (!Number.isFinite(fontScale) || fontScale <= 0) {
+      throw new Error(`Invalid root_font_scale: ${profile.root_font_scale}`);
+    }
     if (fontScale !== 100) {
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `(() => {
-          const apply = () => document.documentElement.style.setProperty('font-size', '${fontScale}%', 'important');
-          if (document.documentElement) apply();
-          else document.addEventListener('DOMContentLoaded', apply, { once: true });
+          const factor = ${fontScale} / 100;
+          const apply = () => {
+            const root = document.documentElement;
+            if (!root) return;
+            const prev = root.style.getPropertyValue('font-size');
+            root.style.removeProperty('font-size');
+            const base = parseFloat(getComputedStyle(root).fontSize) || 16;
+            const scaled = Math.round(base * factor * 100) / 100;
+            root.style.setProperty('font-size', scaled + 'px', 'important');
+            void prev;
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', apply, { once: true });
+          } else {
+            apply();
+          }
         })();`,
       }, sessionId);
     }
@@ -1257,7 +1403,16 @@ async function runCell(cdp, job, scenario, profile) {
     stepLabel = 'navigate';
     const fullUrl = new URL(scenario.url || '/', job.base_url).toString();
     await cdp.send('Page.navigate', { url: fullUrl }, sessionId);
-    await waitForPageLoad(cdp, sessionId, 20000);
+    const loaded = await waitForPageLoad(cdp, sessionId, 20000);
+    if (!loaded) {
+      result.findings.push({
+        kind: 'page_error',
+        severity: 'warn',
+        element: 'document',
+        message: 'Page did not reach readyState="complete" within 20s',
+        box: null,
+      });
+    }
     await settlePaint(cdp, sessionId);
 
     // Run setup steps
@@ -1273,9 +1428,21 @@ async function runCell(cdp, job, scenario, profile) {
       } else if (step.op === 'eval') {
         await evalJs(cdp, sessionId, step.value, true);
       } else if (step.op === 'click' || step.op === 'tap') {
-        const center = await elementCenter(cdp, sessionId, step.selector, true);
-        if (!center) throw new Error(`setup ${step.op} target missing: ${step.selector}`);
-        await dispatchClick(cdp, sessionId, center.x, center.y, step.op === 'tap' || touch);
+        const { target } = await scrollIntoUnobstructedView(cdp, sessionId, step.selector, { allowScroll: true });
+        if (!target) throw new Error(`setup ${step.op} target missing: ${step.selector}`);
+        if (!target.inViewport) {
+          throw new Error(`setup ${step.op} target remained outside viewport: ${step.selector}`);
+        }
+        if (!target.centre_hit) {
+          result.findings.push({
+            kind: 'click_intercepted',
+            severity: 'warn',
+            element: step.selector,
+            message: `Setup ${step.op} center (${Math.round(target.cx)}, ${Math.round(target.cy)}) was intercepted by ${target.hit_desc || 'nothing'}`,
+            box: target.rect,
+          });
+        }
+        await dispatchClick(cdp, sessionId, target.cx, target.cy, step.op === 'tap' || touch);
         await sleep(100);
       } else if (step.op === 'fill') {
         await evalJs(cdp, sessionId, `(() => {
@@ -1287,7 +1454,7 @@ async function runCell(cdp, job, scenario, profile) {
           el.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
       } else if (step.op === 'press') {
-        await dispatchKey(cdp, sessionId, step.value);
+        await dispatchKeyChord(cdp, sessionId, step.value);
         await sleep(80);
       } else {
         throw new Error(`Unknown setup op: ${step.op}`);
@@ -1301,8 +1468,7 @@ async function runCell(cdp, job, scenario, profile) {
     }
     await settlePaint(cdp, sessionId);
 
-    // Optional action check BEFORE mechanical audit if scenario asks to audit an opened state?
-    // Default order: audit current screen (with screenshot + contrast), then run action check, then keyboard check.
+    // Audit current screen (screenshot + mechanical checks + pixel-sampled contrast)
     const auditShot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
     const auditPngBuf = Buffer.from(auditShot.data, 'base64');
     const decodedPng = decodePng(auditPngBuf);
@@ -1322,12 +1488,17 @@ async function runCell(cdp, job, scenario, profile) {
     result.overflow_px = audit.overflow_px;
     result.controls_count = audit.controls_count;
     result.font_samples = audit.font_samples;
+    result.contrast_candidates_total = audit.contrast_candidates_total || 0;
+    result.contrast_truncated = Boolean(audit.contrast_truncated);
+    result.contrast_unparsed = audit.contrast_unparsed || 0;
     result.findings.push(...audit.findings);
 
-    // Evaluate pixel-sampled contrast on candidates
+    // Use actual PNG-to-viewport scale (handles fractional zoom & pages lacking <meta name="viewport">).
+    const scaleX = audit.viewport.width > 0 ? decodedPng.width / audit.viewport.width : dpr;
+    const scaleY = audit.viewport.height > 0 ? decodedPng.height / audit.viewport.height : dpr;
     let contrastChecked = 0;
     for (const cand of audit.contrast_candidates || []) {
-      const sample = sampleBackgroundContrast(decodedPng, cand.box, dpr, cand.fgRgba);
+      const sample = sampleBackgroundContrast(decodedPng, cand.box, { scaleX, scaleY }, cand.fgRgba);
       if (!sample) continue;
       contrastChecked++;
       const ratio = Math.round(sample.contrast * 100) / 100;
@@ -1347,18 +1518,19 @@ async function runCell(cdp, job, scenario, profile) {
     }
     result.contrast_checked = contrastChecked;
 
-    // Target reachability & real-input verification
+    let anyScrolled = false;
     if (scenario.action) {
       const actionRes = await runActionCheck(cdp, sessionId, scenario.action, profile);
       result.action = actionRes.info;
       result.findings.push(...actionRes.findings);
+      if (actionRes.scrolled) anyScrolled = true;
     }
 
-    // Keyboard checks (desktop / non-touch only)
-    if (scenario.keyboard && !touch) {
+    if (scenario.keyboard && (!touch || scenario.keyboard.allow_touch === true)) {
       const kbRes = await runKeyboardCheck(cdp, sessionId, scenario.keyboard, vw, vh);
       result.keyboard = kbRes.info;
       result.findings.push(...kbRes.findings);
+      if (kbRes.scrolled) anyScrolled = true;
     }
 
     for (const err of pageErrors) {
@@ -1390,6 +1562,17 @@ async function runCell(cdp, job, scenario, profile) {
       const filename = `${scenario.id}__${profile.id}.png`;
       writeFileSync(join(job.screenshot_dir, filename), auditPngBuf);
       result.screenshot = `screenshots/${filename}`;
+
+      if (anyScrolled && result.findings.some(f => f.post_scroll)) {
+        try {
+          const afterShot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+          const afterName = `${scenario.id}__${profile.id}__after.png`;
+          writeFileSync(join(job.screenshot_dir, afterName), Buffer.from(afterShot.data, 'base64'));
+          result.screenshot_after = `screenshots/${afterName}`;
+        } catch {
+          // Non-fatal if page closed after action check.
+        }
+      }
     }
   } catch (err) {
     result.status = 'error';
@@ -1401,6 +1584,24 @@ async function runCell(cdp, job, scenario, profile) {
       message: result.error,
       box: null,
     });
+    for (const pe of pageErrors) {
+      result.findings.push({
+        kind: 'page_error',
+        severity: 'fail',
+        element: 'page',
+        message: `Uncaught page error: ${pe}`,
+        box: null,
+      });
+    }
+    for (const he of httpErrors) {
+      result.findings.push({
+        kind: 'page_error',
+        severity: 'fail',
+        element: 'network',
+        message: `Same-origin HTTP error: ${he}`,
+        box: null,
+      });
+    }
   } finally {
     if (sessionId) {
       cdp.offSession(sessionId);
@@ -1418,15 +1619,39 @@ async function runCell(cdp, job, scenario, profile) {
   return result;
 }
 
+function shouldRelaunch(cell, cdp) {
+  if (cdp.closed) return true;
+  if (cell.status !== 'error') return false;
+  const msg = String(cell.error || '');
+  return msg.includes('CDP timeout')
+    || msg.includes('CDP connection closed')
+    || msg.includes('CDP already closed')
+    || msg.includes('CDP client closed');
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const job = JSON.parse(readFileSync(resolve(args.job), 'utf8'));
   const browserPath = findBrowser(job.browser);
 
-  let browser = await launchBrowser(browserPath);
+  let browser = await launchBrowser(browserPath, { prefix: 'percept-stress-' });
   let cdp = new CdpClient(browser.wsUrl);
   const cells = [];
   let browserVersion = null;
+  let shuttingDown = false;
+  let relaunchCount = 0;
+
+  const cleanup = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    cdp.close();
+    await browser.close(cdp);
+  };
+  const onSignal = sig => {
+    cleanup().finally(() => process.exit(sig === 'SIGINT' ? 130 : 143));
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
 
   try {
     await cdp.ready;
@@ -1440,25 +1665,29 @@ async function main() {
         if (scenario.profiles && !scenario.profiles.includes(profile.id)) continue;
         const cell = await runCell(cdp, job, scenario, profile);
         cells.push(cell);
-        if (cell.status === 'error' && String(cell.error || '').includes('CDP timeout')) {
+        if (shouldRelaunch(cell, cdp) && relaunchCount < MAX_CONSECUTIVE_RELAUNCH) {
+          relaunchCount++;
           cdp.close();
-          await browser.close();
-          browser = await launchBrowser(browserPath);
+          await browser.close(cdp);
+          browser = await launchBrowser(browserPath, { prefix: 'percept-stress-' });
           cdp = new CdpClient(browser.wsUrl);
           await cdp.ready;
+        } else if (cell.status !== 'error') {
+          relaunchCount = 0;
         }
       }
     }
   } finally {
-    cdp.close();
-    await browser.close();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    await cleanup();
   }
 
-  writeFileSync(
-    resolve(args.out),
-    JSON.stringify({ browser_path: browserPath, browser_version: browserVersion, cells }, null, 2) + '\n',
-    'utf8',
-  );
+  atomicWriteJsonSync(resolve(args.out), {
+    browser_path: browserPath,
+    browser_version: browserVersion,
+    cells,
+  });
 }
 
 main().catch(err => {
