@@ -35,7 +35,7 @@ Run the AuraDream stress suite (starts and disposes a temporary `fake_server.py`
 python -m percept.stress run --spec percept/stress/specs/auradream.json --output artifacts/auradream-stress --no-fail-exit
 ```
 
-Run against any already-running app or static folder (optional flags: `--profile`, `--scenario`, `--screenshots all|fail|none`, `--baseline`, `--non-scaling-severity fail|warn`, `--browser`, `--no-fail-exit`):
+Run against any already-running app or static folder (optional flags: `--profile`, `--scenario`, `--screenshots all|fail|none`, `--baseline`, `--non-scaling-severity fail|warn`, `--timeout`, `--spa-fallback`, `--browser`, `--no-fail-exit`):
 
 ```powershell
 python -m percept.stress run --spec path/to/spec.json --url http://127.0.0.1:3000 --output artifacts/my-stress
@@ -52,7 +52,13 @@ Checks included: `horizontal_overflow`, `clipped_text`, `truncated_label`, `cont
 
 ### 2. Goal-only VLM usability explorer (`percept.explore`)
 
-Run automatically against any OpenAI-compatible vision endpoint (Ollama, `llama-server` with mmproj, LM Studio, OpenRouter, Gemini `/v1beta/openai`, OpenAI). Pass `--api-key-env` for hosted providers (fails loudly if the variable is unset/empty):
+List tasks and viewports in a spec:
+
+```powershell
+python -m percept.explore list --spec percept/explore/specs/auradream_newcomer.json
+```
+
+Run automatically against any OpenAI-compatible vision endpoint (Ollama, `llama-server` with mmproj, LM Studio, OpenRouter, Gemini `/v1beta/openai`, OpenAI). Pass `--api-key-env` for hosted providers (fails loudly if the variable is unset/empty). Optional flags: `--max-tokens` (default `1024`), `--keep-images` (default `4`), `--max-retries` (default `2`), `--timeout` (default `90`), `--fresh-server-per-task`, `--spa-fallback`, `--no-fail-exit`:
 
 ```powershell
 python -m percept.explore run `
@@ -74,7 +80,7 @@ python -m percept.explore run `
   --api-key-env GEMINI_API_KEY
 ```
 
-Or drive it interactively with zero API keys (one `serve` session per task, `act` per turn, `report` at the end):
+Or drive it interactively with zero API keys (note: `serve` is a **blocking foreground daemon** — run it in a background terminal/job and wait for `session-ready.json`, then call `act` per turn and `report` at the end):
 
 ```powershell
 python -m percept.explore serve --spec percept/explore/specs/auradream_newcomer.json --task bin-and-restore --output artifacts/explore-auradream/bin-and-restore

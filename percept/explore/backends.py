@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+from email.utils import parsedate_to_datetime
+import http.client
 import json
 import math
 import os
@@ -54,8 +56,58 @@ Supported actions:
 """
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
-_VERSION_OR_COMPAT_RE = re.compile(r"/(?:v\d+|openai)$", re.IGNORECASE)
+_VERSION_OR_COMPAT_RE = re.compile(r"/(?:v\d+(?:alpha|beta\d*)?|openai(?:/deployments/[^/]+)?)$", re.IGNORECASE)
+_SENSITIVE_QUERY_RE = re.compile(r"([?&](?:api_key|key|token|secret|auth)=)[^&\s]*", re.IGNORECASE)
 _RETRYABLE_HTTP_CODES = frozenset({429, 502, 503, 504})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        raise urllib.error.HTTPError(req.full_url, code, f"Refusing redirect to {newurl}", headers, fp)
+
+
+def _build_vlm_opener(*, bypass_proxy: bool) -> urllib.request.OpenerDirector:
+    opener = urllib.request.OpenerDirector()
+    if bypass_proxy:
+        opener.add_handler(urllib.request.ProxyHandler({}))
+    else:
+        opener.add_handler(urllib.request.ProxyHandler())
+    opener.add_handler(urllib.request.HTTPHandler())
+    opener.add_handler(urllib.request.HTTPSHandler())
+    opener.add_handler(_NoRedirectHandler())
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    return opener
+
+
+_REMOTE_OPENER = _build_vlm_opener(bypass_proxy=False)
+_LOCAL_OPENER = _build_vlm_opener(bypass_proxy=True)
+
+
+def _is_loopback_url(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host in _LOOPBACK_HOSTS
+
+
+def _parse_retry_after(header_val: str | None) -> float | None:
+    if not header_val:
+        return None
+    raw = header_val.strip()
+    try:
+        secs = float(raw)
+        if math.isfinite(secs) and secs >= 0:
+            return min(30.0, max(0.5, secs))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        secs = dt.timestamp() - time.time()
+        if math.isfinite(secs) and secs >= 0:
+            return min(30.0, max(0.5, secs))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
 
 
 def _reject_non_finite(token: str) -> Any:
@@ -78,7 +130,9 @@ def _scan_json_objects(text: str) -> list[dict[str, Any]]:
             break
         try:
             obj, end = _STRICT_DECODER.raw_decode(text, brace)
-        except ValueError:
+        except ValueError as err:
+            if "Non-finite JSON number" in str(err):
+                raise
             idx = brace + 1
             continue
         if isinstance(obj, dict):
@@ -102,16 +156,18 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
             if "Non-finite JSON number" in str(err):
                 raise
 
-    # 2. Fenced code block(s)
+    # 2. Aggregate across ALL fenced code blocks before choosing or flagging ambiguity.
+    fence_objs: list[dict[str, Any]] = []
     for match in _FENCE_RE.finditer(text):
-        objs = _scan_json_objects(match.group(1))
-        action_objs = [o for o in objs if "action" in o]
+        fence_objs.extend(_scan_json_objects(match.group(1)))
+    if fence_objs:
+        action_objs = [o for o in fence_objs if "action" in o]
         if len(action_objs) == 1:
             return action_objs[0]
         if len(action_objs) > 1:
             raise ValueError("Ambiguous response: multiple JSON action objects found")
-        if len(objs) == 1:
-            return objs[0]
+        if len(fence_objs) == 1:
+            return fence_objs[0]
 
     # 3. Scan free text with raw_decode
     objs = _scan_json_objects(text)
@@ -155,7 +211,8 @@ def parse_agent_response(raw_text: str) -> dict[str, Any]:
         if "clear" in action and not isinstance(action["clear"], bool):
             raise ValueError("Action 'type' field 'clear' must be a boolean")
     elif action_type == "key":
-        if not isinstance(action.get("key"), str) or not action["key"].strip():
+        key_val = action.get("key")
+        if not isinstance(key_val, str) or not key_val or (key_val != " " and not key_val.strip()):
             raise ValueError("Action 'key' requires non-empty string 'key'")
     elif action_type == "scroll":
         for field in ("x", "y", "dy"):
@@ -224,14 +281,17 @@ class OpenAICompatBackend:
         *,
         api_key_env: str | None = None,
         temperature: float = 0.2,
-        max_tokens: int = 512,
+        max_tokens: int = 1024,
         timeout_s: float = 90.0,
         keep_images: int = 4,
         max_retries: int = 2,
+        allow_insecure_http: bool = False,
     ) -> None:
         self.endpoint = normalize_chat_completions_url(endpoint)
         self.model = model
-        if api_key_env:
+        if api_key_env is not None:
+            if not api_key_env.strip():
+                raise ValueError("--api-key-env must be a non-empty environment variable name")
             key = os.environ.get(api_key_env)
             if not key or not key.strip():
                 raise ValueError(
@@ -240,12 +300,29 @@ class OpenAICompatBackend:
             self.api_key: str | None = key.strip()
         else:
             self.api_key = None
+
+        parsed_ep = urllib.parse.urlsplit(self.endpoint)
+        if self.api_key and parsed_ep.scheme == "http" and not _is_loopback_url(self.endpoint) and not allow_insecure_http:
+            raise ValueError(
+                f"Refusing to send API key over plaintext http:// to non-loopback endpoint: {self.endpoint!r}"
+            )
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("timeout_s must be a positive finite number")
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1:
+            raise ValueError("max_tokens must be an integer >= 1")
+
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout_s = timeout_s
         self.keep_images = max(1, keep_images)
         self.max_retries = max(0, max_retries)
         self.history: list[dict[str, Any]] = []
+
+    def _scrub_error(self, text: str) -> str:
+        out = _SENSITIVE_QUERY_RE.sub(r"\1<redacted>", str(text))
+        if self.api_key:
+            out = out.replace(self.api_key, "<redacted>")
+        return out
 
     def _build_messages(
         self,
@@ -263,7 +340,10 @@ class OpenAICompatBackend:
                 messages.append({"role": "user", "content": turn["user_text_only"]})
             messages.append({"role": "assistant", "content": turn["assistant_text"]})
 
-        text_parts = [f"Goal: {goal}", f"Viewport: {viewport['width']}x{viewport['height']} CSS px"]
+        vp = viewport if isinstance(viewport, dict) else {}
+        vw = vp.get("width", 1280)
+        vh = vp.get("height", 852)
+        text_parts = [f"Goal: {goal}", f"Viewport: {vw}x{vh} CSS px"]
         safe_receipt = sanitize_receipt_for_vlm(receipt)
         if safe_receipt is not None:
             text_parts.append(f"Previous action receipt: {json.dumps(safe_receipt)}")
@@ -282,25 +362,36 @@ class OpenAICompatBackend:
 
     def _post_with_retry(self, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
         raw_data = json.dumps(payload).encode("utf-8")
+        opener = _LOCAL_OPENER if _is_loopback_url(self.endpoint) else _REMOTE_OPENER
         last_err: Exception | None = None
         for attempt in range(self.max_retries + 1):
             req = urllib.request.Request(self.endpoint, data=raw_data, headers=headers, method="POST")
+            retry_wait: float | None = None
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                # Call urllib.request.urlopen directly only when monkeypatched in unit tests;
+                # otherwise route through the no-redirect opener (bypassing HTTP_PROXY for loopback).
+                if urllib.request.urlopen is not _ORIG_URLOPEN:
+                    resp_ctx = urllib.request.urlopen(req, timeout=self.timeout_s)
+                else:
+                    resp_ctx = opener.open(req, timeout=self.timeout_s)
+                with resp_ctx as resp:
                     return json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as err:
                 try:
-                    detail = err.read().decode("utf-8", errors="replace")[:400]
+                    detail = self._scrub_error(err.read().decode("utf-8", errors="replace")[:400])
                 finally:
+                    retry_after = _parse_retry_after(err.headers.get("Retry-After") if err.headers else None)
                     err.close()
                 last_err = RuntimeError(f"VLM endpoint returned HTTP {err.code}: {detail}")
                 if err.code not in _RETRYABLE_HTTP_CODES or attempt >= self.max_retries:
                     raise last_err from err
-            except (urllib.error.URLError, TimeoutError, OSError) as err:
-                last_err = RuntimeError(f"VLM endpoint request failed: {err}")
+                if err.code in (429, 503) and retry_after is not None:
+                    retry_wait = retry_after
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, json.JSONDecodeError) as err:
+                last_err = RuntimeError(f"VLM endpoint request failed: {self._scrub_error(str(err))}")
                 if attempt >= self.max_retries:
                     raise last_err from err
-            time.sleep(min(4.0, 0.5 * (2 ** attempt)))
+            time.sleep(retry_wait if retry_wait is not None else min(4.0, 0.5 * (2 ** attempt)))
         raise last_err or RuntimeError("VLM endpoint request failed")
 
     def next_action(
@@ -325,8 +416,10 @@ class OpenAICompatBackend:
         body = self._post_with_retry(payload, headers)
         choices = body.get("choices") if isinstance(body, dict) else None
         if not isinstance(choices, list) or not choices:
-            raise RuntimeError(f"VLM endpoint returned empty or invalid 'choices': {body!r}"[:400])
+            raise RuntimeError(self._scrub_error(f"VLM endpoint returned empty or invalid 'choices': {body!r}"[:400]))
         choice = choices[0]
+        if not isinstance(choice, dict):
+            raise RuntimeError(self._scrub_error(f"VLM endpoint returned non-object choice: {choice!r}"[:400]))
         if choice.get("finish_reason") == "length":
             raise RuntimeError(
                 f"VLM response truncated (finish_reason='length', max_tokens={self.max_tokens}). "
@@ -347,3 +440,6 @@ class OpenAICompatBackend:
         for idx in range(evict_before):
             self.history[idx]["user_with_image"] = None
         return parsed
+
+
+_ORIG_URLOPEN = urllib.request.urlopen

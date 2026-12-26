@@ -105,23 +105,29 @@ Both `percept.stress` and `percept.explore` share this exact managed-server cont
 ## Spec field reference
 
 ### `stress` spec & scenario fields
-- Top-level: `schema` (`"percept.stress.spec.v1"`), `title`, `app`, `non_scaling_text_severity` (`"fail"` or `"warn"`), `server`, `profiles` (`{ id, label, width, height, zoom, dpr, root_font_scale, mobile, touch, reduced_motion }`), `scenarios`.
-- `url`, `ready`, `ready_timeout_ms` — start route and wait condition (CSS selector, `{ selector, state }`, or `js:<expr>`).
-- `devices` / `profiles` — optional filters (`["desktop"]`, `["mobile"]`, or explicit profile IDs).
-- `setup` — optional steps: `wait`, `wait_for`, `eval`, `click`, `tap`, `fill`, `press` (each accepts optional `device`).
+- Top-level: `schema` (`"percept.stress.spec.v1"`), `title`, `app`, `non_scaling_text_severity` (`"fail"` or `"warn"`), `spa_fallback` (`bool`), `track_origins` (optional list of extra origins for split frontend/backend apps), optional pre-navigation hooks (`extra_headers`, `cookies`, `local_storage`, `init_js`), `server`, `profiles` (`{ id, label, width, height, zoom, dpr, root_font_scale, mobile, touch, reduced_motion }`), `scenarios`.
+  - `profile.reduced_motion` accepts `"reduce"` (default), `"no-preference"`, or boolean (`false` → `"no-preference"`, `true` → `"reduce"`).
+- `url`, `ready`, `ready_timeout_ms` — start route and wait condition (CSS selector, `{ selector, state }`, or `js:<expr>`). Omitting `url` navigates to the full `--url` base including any subpath or query string; `"/route"` is origin-absolute and `"./route"` is relative to `--url`.
+- `devices` / `profiles` — optional non-empty filters (`["desktop"]`, `["mobile"]`, or explicit profile IDs).
+- `setup` — optional steps: `wait` (`{ ms }`), `wait_for` (`{ value | selector, timeout_ms }`), `eval` (`{ value }`), `click`/`tap` (`{ selector }`), `fill` (`{ selector, value }`), `press` (`{ value }`). Each accepts optional `device` (`"desktop"` or `"mobile"`).
+- `track_origins`, `extra_headers`, `cookies`, `local_storage`, `init_js` — optional per-scenario overrides/additions.
 - `allow_horizontal_scroll` — selectors for deliberate sideways-scrolling strips excluded from `offscreen_controls`, `clipped_text`, and `truncated_label`.
 - `except_small_targets` — selectors excluded from `small_targets`.
 - `min_font_desktop` (default `12`), `min_font_mobile` (default `13`), `min_target_desktop` (default `24`), `min_target_mobile` (default `44`), `skip_disabled_contrast` (default `true`).
-- `action` — `{ selector, verify, allow_scroll, expect_change, verify_timeout_ms }` for real coordinate click/tap verification (with sticky/fixed-bar-aware scrolling).
+- `action` — `{ selector, verify, allow_scroll, expect_change, verify_timeout_ms }` for real coordinate click/tap verification (with stacked sticky/fixed-bar-aware scrolling).
 - `keyboard` — `{ start_selector, target, max_tabs, open_action_selector, opened_verify, close_key, closed_verify, return_focus_to, allow_touch }` (runs on non-touch profiles unless `allow_touch: true`).
 
 ### `explore` spec & task fields
-- Top-level: `schema` (`"percept.explore.spec.v1"`), `title`, `app`, `viewport` (`{ width, height, mobile, touch }`), `max_steps` (default `16`), `api_prefixes` (default `["/api/"]`), `track_origins` (optional extra origins for split frontend/backend apps), `server`, `tasks`.
-- Per-task `viewport` overrides top-level `viewport`; `api_prefixes` and `track_origins` can also be overridden per task.
-- `url`, `setup` (`wait`, `wait_for`, `eval` — no `device` filter), `ready` (15s default timeout, configurable via `ready_timeout_ms`), `max_steps`.
+- Top-level: `schema` (`"percept.explore.spec.v1"`), `title`, `app`, `viewport` (`{ width, height, mobile, touch }`), `max_steps` (default `16`), `spa_fallback` (`bool`), `api_prefixes` (default `["/api/"]`), `track_origins` (optional extra origins for split frontend/backend apps), optional pre-navigation hooks (`extra_headers`, `cookies`, `local_storage`, `init_js`), `server`, `tasks`.
+- Per-task `viewport` merges onto top-level `viewport` (`width` and `height` must be positive integers); `api_prefixes`, `track_origins`, and pre-navigation hooks can also be set per task.
+- `url`, `setup` (`wait`, `wait_for`, `eval`, `click`, `tap`, `fill`, `press` — no `device` filter; `wait_for` accepts `value` or `selector`), `ready` (15s default timeout, configurable via `ready_timeout_ms`), `max_steps`. Omitting `url` preserves any subpath/query on `--url`.
 - `goal` — plain-English newcomer goal (never include selectors, button labels, or walkthrough hints).
-- `step_probe_js` — optional JS expression run privately **once before step 1** (post-setup, `probes[0]`) and **after every step** to capture transient state.
-- `evaluate_js` — async/sync JS run privately at episode end with `window.__perceptPrivate = { network, probes, page_errors }` (deleted in `finally` afterward). `network` records tracked-origin requests matching `api_prefixes` OR any `status >= 400` / failed request (`status: 0`); initial setup-phase network calls are cleared before step 1, while `page_errors` from initial load are preserved. Return `{ verified: true | false | null, checks: { ... } }`.
+- `step_probe_js` — optional JS expression run privately **once before step 1** (post-setup, `probes[0]`) and **after every step** to capture transient state (including `null` return values, preserving exact 1-to-1 step indexing).
+- `evaluate_js` — async/sync JS run privately at episode end with frozen read-only `window.__perceptPrivate = { network, probes, page_errors }` (deleted in `finally` afterward; skipped if the page navigated to an untracked origin). `network` records tracked-origin requests matching `api_prefixes` OR any `status >= 400` / failed request (`status: 0`); initial setup-phase network calls are cleared before step 1, while `page_errors` from initial load are preserved. Return `{ verified: true | false | null, checks: { ... } }`.
+
+### Known limitations (`stress`)
+- `root_font_scale` multiplies the computed `html` `font-size` at `DOMContentLoaded` using an `!important` inline override. This approximates browser default font-size scaling (WCAG 1.4.4) for `rem`/`em` layouts, but can mask hardcoded `html { font-size: 16px }` rules and does not re-run if late CSS-in-JS changes `html` font size afterward.
+- Mechanical layout/contrast checks traverse open Shadow DOM, not same-origin `iframe.contentDocument` trees or native `<input>`/`<textarea>` `value`/`placeholder` text.
 
 ## Running `explore` with zero API keys (chat subagent workflow)
 

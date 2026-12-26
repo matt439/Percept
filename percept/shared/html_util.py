@@ -4,15 +4,39 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any
+
+_LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+def _sanitize_str(s: str) -> str:
+    """Replace unpaired UTF-16 surrogates with U+FFFD so UTF-8 encoding never raises UnicodeEncodeError."""
+    return _LONE_SURROGATE_RE.sub("\ufffd", s)
+
+
+def sanitize_text(val: Any) -> str:
+    """Convert any value to a UTF-8-safe string (replacing lone surrogates)."""
+    return _sanitize_str(str(val))
 
 
 def _sanitize_json_values(obj: Any) -> Any:
-    """Replace non-finite floats (NaN/Infinity) with None so allow_nan=False always succeeds."""
+    """Replace non-finite floats (NaN/Infinity) and lone UTF-16 surrogates recursively."""
+    if isinstance(obj, str):
+        return _sanitize_str(obj)
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
     if isinstance(obj, dict):
-        return {k: _sanitize_json_values(v) for k, v in obj.items()}
+        cleaned: dict[Any, Any] = {}
+        for k, v in obj.items():
+            if isinstance(k, str):
+                ck: Any = _sanitize_str(k)
+            elif isinstance(k, float) and not math.isfinite(k):
+                ck = "null"
+            else:
+                ck = k
+            cleaned[ck] = _sanitize_json_values(v)
+        return cleaned
     if isinstance(obj, list):
         return [_sanitize_json_values(v) for v in obj]
     if isinstance(obj, tuple):
@@ -42,8 +66,8 @@ SHARED_BASE_CSS = """  :root {
     --muted: #98a2b3;
     --pass: #22c55e;
     --warn: #f59e0b;
-    --fail: #ef4444;
-    --error: #a855f7;
+    --fail: #f87171;
+    --error: #c084fc;
     --accent: #60a5fa;
   }
   * { box-sizing: border-box; }
@@ -93,8 +117,8 @@ SHARED_BASE_CSS = """  :root {
   }
   .badge-pass { background: rgba(34,197,94,.16); color: var(--pass); }
   .badge-warn { background: rgba(245,158,11,.18); color: var(--warn); }
-  .badge-fail { background: rgba(239,68,68,.18); color: var(--fail); }
-  .badge-error { background: rgba(168,85,247,.2); color: var(--error); }
+  .badge-fail { background: rgba(248,113,113,.18); color: var(--fail); }
+  .badge-error { background: rgba(192,132,252,.2); color: var(--error); }
   .shot-wrap {
     position: relative;
     background: #080a0d;
@@ -110,6 +134,7 @@ SHARED_BASE_CSS = """  :root {
     height: 100%;
     pointer-events: none;
   }
+  .shot-wrap svg rect, .shot-wrap svg circle { pointer-events: auto; }
   .shot-missing {
     color: var(--muted);
     padding: 16px;
@@ -120,12 +145,16 @@ SHARED_BASE_CSS = """  :root {
 
 SHARED_JS_HELPERS = """  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safeNum = (v, fallback = 0) => {
+    if (v === null || v === undefined || typeof v === 'boolean') return fallback;
+    if (typeof v === 'string' && v.trim() === '') return fallback;
     const n = Number(v);
     return Number.isFinite(n) ? n : fallback;
   };
   const safeRgb = arr => {
     if (!Array.isArray(arr) || arr.length < 3) return null;
-    const nums = arr.slice(0, 3).map(v => Math.max(0, Math.min(255, Math.round(Number(v)))));
+    const raw = arr.slice(0, 3);
+    if (raw.some(v => v === null || v === undefined || typeof v === 'boolean' || (typeof v === 'string' && v.trim() === ''))) return null;
+    const nums = raw.map(v => Math.max(0, Math.min(255, Math.round(Number(v)))));
     if (nums.some(n => !Number.isFinite(n))) return null;
     return `rgb(${nums.join(',')})`;
   };

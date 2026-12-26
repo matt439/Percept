@@ -5,23 +5,24 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from percept.shared.html_util import SHARED_BASE_CSS, SHARED_JS_HELPERS, embed_json_script
+from percept.shared.html_util import SHARED_BASE_CSS, SHARED_JS_HELPERS, embed_json_script, sanitize_text
 
 
 def _slim_report_for_html(report: dict[str, Any]) -> dict[str, Any]:
-    """Strip unused font_samples from inline HTML JSON while leaving report.json untouched."""
+    """Strip unused font_samples and local host browser_path from inline HTML JSON."""
     slim_cells = []
     for cell in report.get("cells") or []:
         if isinstance(cell, dict):
             slim_cells.append({k: v for k, v in cell.items() if k != "font_samples"})
         else:
             slim_cells.append(cell)
-    return {**report, "cells": slim_cells}
+    trimmed = {k: v for k, v in report.items() if k != "browser_path"}
+    return {**trimmed, "cells": slim_cells}
 
 
 def render_html(report: dict[str, Any]) -> str:
     raw_title = report.get("title") or "UI Stress Gate"
-    title = html.escape(str(raw_title))
+    title = html.escape(sanitize_text(raw_title))
     data_json = embed_json_script(_slim_report_for_html(report))
 
     return f"""<!doctype html>
@@ -51,6 +52,10 @@ def render_html(report: dict[str, Any]) -> str:
   .chip.active {{
     border-color: var(--accent);
     background: #1e283b;
+  }}
+  .chip:focus-visible, .shot-toggle:focus-visible, .diff-jump:focus-visible {{
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }}
   .diff-box {{
     background: var(--panel);
@@ -204,7 +209,21 @@ def render_html(report: dict[str, Any]) -> str:
   document.getElementById('meta').textContent =
     `${{report.app || ''}} · ${{report.browser_version || 'Chromium'}} · ${{report.timestamp || ''}}`;
 
-  const sc = report.summary?.cells || {{ total: cells.length, pass: 0, warn: 0, fail: 0, error: 0 }};
+  // Compute fallback summary counts/byKind directly from cells if report.summary is absent.
+  function computeFallbackSummary() {{
+    const counts = {{ total: cells.length, pass: 0, warn: 0, fail: 0, error: 0 }};
+    const byKind = {{}};
+    for (const c of cells) {{
+      const st = String(c?.status || 'error');
+      counts[st] = (counts[st] || 0) + 1;
+      for (const f of (Array.isArray(c?.findings) ? c.findings : [])) {{
+        if (f?.kind) byKind[f.kind] = (byKind[f.kind] || 0) + 1;
+      }}
+    }}
+    return {{ cells: counts, findings_by_kind: byKind }};
+  }}
+  const summary = report.summary || computeFallbackSummary();
+  const sc = summary.cells || {{ total: cells.length, pass: 0, warn: 0, fail: 0, error: 0 }};
   document.getElementById('summary-cards').innerHTML = [
     ['Total Cells', safeNum(sc.total), ''],
     ['Pass', safeNum(sc.pass), 'pass'],
@@ -220,9 +239,14 @@ def render_html(report: dict[str, Any]) -> str:
   const cellMap = new Map();
   for (const c of cells) cellMap.set(cellKeyOf(c.scenario_id, c.profile_id), c);
 
-  const byKind = report.summary?.findings_by_kind || {{}};
+  const byKind = summary.findings_by_kind || {{}};
   const chipsEl = document.getElementById('cat-chips');
-  function renderChips() {{
+  function restoreFocus(container, selector) {{
+    if (!selector) return;
+    container.querySelector(selector)?.focus?.({{ preventScroll: true }});
+  }}
+
+  function renderChips(focusSelector = null) {{
     const entries = Object.entries(byKind);
     if (!entries.length) {{ chipsEl.innerHTML = ''; return; }}
     chipsEl.innerHTML = entries
@@ -233,17 +257,18 @@ def render_html(report: dict[str, Any]) -> str:
       btn.addEventListener('click', () => {{
         const k = btn.dataset.kind;
         activeKindFilter = activeKindFilter === k ? null : k;
-        renderChips();
+        renderChips(`.chip[data-kind="${{CSS.escape(k)}}"]`);
         renderMatrix();
         if (activeCellKey) showCell(cellMap.get(activeCellKey));
       }});
     }});
     document.getElementById('clear-kind')?.addEventListener('click', () => {{
       activeKindFilter = null;
-      renderChips();
+      renderChips('.chip[data-kind]');
       renderMatrix();
       if (activeCellKey) showCell(cellMap.get(activeCellKey));
     }});
+    restoreFocus(chipsEl, focusSelector);
   }}
 
   function renderDiff() {{
@@ -252,12 +277,15 @@ def render_html(report: dict[str, Any]) -> str:
     const dc = report.diff.counts || {{}};
     box.hidden = false;
 
-    const sectionHtml = (label, cls, items, openByDefault) => {{
+    const sectionHtml = (label, cls, items, openByDefault, allowJump = true) => {{
       if (!Array.isArray(items) || !items.length) return '';
       const rows = items.map(it => {{
         const key = cellKeyOf(it.scenario_id, it.profile_id);
         const detail = it.kind ? `${{esc(it.kind)}}: ${{esc(it.message || it.element || '')}}` : esc(it.error || it.status || '');
-        return `<li><button type="button" class="diff-jump" data-key="${{esc(key)}}">${{esc(it.scenario_id)}} × ${{esc(it.profile_id)}}</button> — ${{detail}}</li>`;
+        const head = (allowJump && cellMap.has(key))
+          ? `<button type="button" class="diff-jump" data-key="${{esc(key)}}">${{esc(it.scenario_id)}} × ${{esc(it.profile_id)}}</button>`
+          : `<strong>${{esc(it.scenario_id)}} × ${{esc(it.profile_id)}}</strong>`;
+        return `<li>${{head}} — ${{detail}}</li>`;
       }}).join('');
       return `<details ${{openByDefault ? 'open' : ''}}><summary class="${{cls}}">${{esc(label)}} (${{items.length}})</summary><ul class="diff-list">${{rows}}</ul></details>`;
     }};
@@ -275,7 +303,7 @@ def render_html(report: dict[str, Any]) -> str:
       + sectionHtml('Fixed', 'pass', report.diff.fixed, false)
       + sectionHtml('New Warnings', 'warn', report.diff.new_warnings, false)
       + sectionHtml('Added Cells', '', report.diff.added_cells, false)
-      + sectionHtml('Removed Cells', '', report.diff.removed_cells, false)
+      + sectionHtml('Removed Cells', '', report.diff.removed_cells, false, false)
       + sectionHtml('Errored Cells (not counted as fixed)', 'error', report.diff.errored_cells, true);
 
     box.querySelectorAll('.diff-jump').forEach(btn => {{
@@ -284,7 +312,7 @@ def render_html(report: dict[str, Any]) -> str:
         if (c) {{
           activeCellKey = btn.dataset.key;
           shotMode = 'before';
-          renderMatrix();
+          renderMatrix(`.cell-trigger[data-key="${{CSS.escape(activeCellKey)}}"]`);
           showCell(c);
           document.getElementById('detail').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
         }}
@@ -293,14 +321,14 @@ def render_html(report: dict[str, Any]) -> str:
   }}
 
   const table = document.getElementById('matrix');
-  function renderMatrix() {{
-    const head = '<tr><th>Scenario</th>' + profiles.map(p =>
-      `<th>${{esc(p.label || p.id)}}<div class="counts">${{safeNum(p.width)}}×${{safeNum(p.height)}}${{p.zoom && p.zoom !== 1 ? ' · ' + Math.round(safeNum(p.zoom, 1)*100) + '% zoom' : ''}}${{p.root_font_scale && p.root_font_scale !== 100 ? ' · ' + safeNum(p.root_font_scale, 100) + '% text' : ''}}</div></th>`
+  function renderMatrix(focusSelector = null) {{
+    const head = '<tr><th scope="col">Scenario</th>' + profiles.map(p =>
+      `<th scope="col">${{esc(p.label || p.id)}}<div class="counts">${{safeNum(p.width)}}×${{safeNum(p.height)}}${{p.zoom && p.zoom !== 1 ? ' · ' + Math.round(safeNum(p.zoom, 1)*100) + '% zoom' : ''}}${{p.root_font_scale && p.root_font_scale !== 100 ? ' · ' + safeNum(p.root_font_scale, 100) + '% text' : ''}}</div></th>`
     ).join('') + '</tr>';
 
     let body = '';
     for (const s of scenarios) {{
-      body += `<tr><th>${{esc(s.title || s.id)}}<div class="counts">${{esc(s.id)}}</div></th>`;
+      body += `<tr><th scope="row">${{esc(s.title || s.id)}}<div class="counts">${{esc(s.id)}}</div></th>`;
       for (const p of profiles) {{
         const key = cellKeyOf(s.id, p.id);
         const c = cellMap.get(key);
@@ -327,10 +355,11 @@ def render_html(report: dict[str, Any]) -> str:
       btn.addEventListener('click', () => {{
         activeCellKey = btn.dataset.key;
         shotMode = 'before';
-        renderMatrix();
+        renderMatrix(`.cell-trigger[data-key="${{CSS.escape(activeCellKey)}}"]`);
         showCell(cellMap.get(activeCellKey));
       }});
     }});
+    restoreFocus(table, focusSelector);
   }}
 
   function buildOverlaySvg(findingsWithIdx, vw, vh, mode) {{
@@ -341,36 +370,35 @@ def render_html(report: dict[str, Any]) -> str:
       if (Number(b.width) <= 0 || Number(b.height) <= 0) continue;
       const isPost = Boolean(f.post_scroll);
       if (mode === 'after' && !isPost) continue;
-      if (mode === 'before' && isPost && shotHasAfter) continue;
-      const color = f.severity === 'fail' ? '#ef4444' : '#f59e0b';
+      // Never draw post_scroll boxes onto the pre-scroll Audit Frame even if screenshot_after is missing.
+      if (mode === 'before' && isPost) continue;
+      const color = f.severity === 'fail' ? '#f87171' : '#f59e0b';
       const x = safeNum(b.x), y = safeNum(b.y), w = Math.max(2, safeNum(b.width)), h = Math.max(2, safeNum(b.height));
       const offRight = x >= vw, offLeft = x + w <= 0, offBottom = y >= vh, offTop = y + h <= 0;
       if (offRight || offLeft || offBottom || offTop) {{
-        // Edge-pinned indicator for offscreen/below-fold findings.
         const px = Math.max(6, Math.min(vw - 14, x + w / 2));
         const py = Math.max(6, Math.min(vh - 14, y + h / 2));
-        items.push(`<circle cx="${{px}}" cy="${{py}}" r="7" fill="${{color}}" stroke="#0f1115" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. [offscreen] ' + f.kind + ': ' + f.message)}}</title></circle>`);
+        items.push(`<circle data-num="${{num}}" cx="${{px}}" cy="${{py}}" r="7" fill="${{color}}" stroke="#0f1115" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. [offscreen] ' + f.kind + ': ' + f.message)}}</title></circle>`);
       }} else {{
-        items.push(`<rect x="${{x}}" y="${{y}}" width="${{w}}" height="${{h}}" fill="${{color}}22" stroke="${{color}}" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. ' + f.kind + ': ' + f.message)}}</title></rect>`);
+        items.push(`<rect data-num="${{num}}" x="${{x}}" y="${{y}}" width="${{w}}" height="${{h}}" fill="${{color}}22" stroke="${{color}}" stroke-width="2" vector-effect="non-scaling-stroke"><title>${{esc(num + '. ' + f.kind + ': ' + f.message)}}</title></rect>`);
       }}
     }}
     return items.join('');
   }}
 
-  let shotHasAfter = false;
-
-  function showCell(c) {{
+  function showCell(c, focusSelector = null) {{
     const detail = document.getElementById('detail');
     if (!c) {{ detail.innerHTML = '<p style="color:var(--muted)">No cells available.</p>'; return; }}
     const vp = c.viewport || {{ width: 1280, height: 800, dpr: 1 }};
-    const vw = Math.max(1, safeNum(vp.width, 1280));
-    const vh = Math.max(1, safeNum(vp.height, 800));
+    const lvp = c.layout_viewport || vp;
+    const vw = Math.max(1, safeNum(lvp.width, 1280));
+    const vh = Math.max(1, safeNum(lvp.height, 800));
     const allFindings = Array.isArray(c.findings) ? c.findings : [];
     const indexed = allFindings.map((f, i) => ({{ f, num: i + 1 }}));
     const visibleFindings = activeKindFilter ? indexed.filter(x => x.f.kind === activeKindFilter) : indexed;
 
     const metrics = [
-      `viewport: ${{vw}}×${{vh}} (dpr ${{safeNum(vp.dpr, 1)}})`,
+      `viewport: ${{safeNum(vp.width, vw)}}×${{safeNum(vp.height, vh)}} (dpr ${{safeNum(vp.dpr, 1)}})`,
       `scope: ${{c.scope || 'n/a'}}`,
       `controls: ${{safeNum(c.controls_count)}}`,
       `overflow: ${{safeNum(c.overflow_px)}}px`,
@@ -393,16 +421,16 @@ def render_html(report: dict[str, Any]) -> str:
 
     const beforeSrc = safeImageSrc(c.screenshot);
     const afterSrc = safeImageSrc(c.screenshot_after);
-    shotHasAfter = Boolean(afterSrc);
-    const activeSrc = (shotMode === 'after' && afterSrc) ? afterSrc : beforeSrc;
+    const activeMode = (shotMode === 'after' && afterSrc) ? 'after' : (!beforeSrc && afterSrc ? 'after' : 'before');
+    const activeSrc = activeMode === 'after' ? afterSrc : beforeSrc;
     const toggleHtml = (beforeSrc && afterSrc)
       ? `<div class="shot-controls">`
-        + `<button type="button" class="shot-toggle ${{shotMode === 'before' ? 'active' : ''}}" data-mode="before">Audit Frame</button>`
-        + `<button type="button" class="shot-toggle ${{shotMode === 'after' ? 'active' : ''}}" data-mode="after">Post-Scroll Frame</button>`
+        + `<button type="button" class="shot-toggle ${{activeMode === 'before' ? 'active' : ''}}" data-mode="before" aria-pressed="${{activeMode === 'before' ? 'true' : 'false'}}">Audit Frame</button>`
+        + `<button type="button" class="shot-toggle ${{activeMode === 'after' ? 'active' : ''}}" data-mode="after" aria-pressed="${{activeMode === 'after' ? 'true' : 'false'}}">Post-Scroll Frame</button>`
         + `</div>`
       : '';
 
-    const rects = buildOverlaySvg(visibleFindings, vw, vh, shotMode);
+    const rects = buildOverlaySvg(visibleFindings, vw, vh, activeMode);
     const shotHtml = activeSrc
       ? `${{toggleHtml}}<div class="shot-wrap"><img src="${{esc(activeSrc)}}" alt="Viewport capture" onerror="this.nextElementSibling.style.display='none'"><svg viewBox="0 0 ${{vw}} ${{vh}}" preserveAspectRatio="none">${{rects}}</svg></div>`
       : '<div class="shot-missing">No screenshot saved for this cell.</div>';
@@ -415,7 +443,7 @@ def render_html(report: dict[str, Any]) -> str:
             ? ` <span class="swatch" style="background:${{fgCss}}"></span>on<span class="swatch" style="background:${{bgCss}}"></span>`
             : '';
           const postTag = f.post_scroll ? ' <span class="counts">[post-scroll]</span>' : '';
-          return `<div class="finding sev-${{esc(f.severity)}}">`
+          return `<div class="finding sev-${{esc(f.severity)}}" data-num="${{num}}">`
             + `<div class="finding-head"><span><span class="finding-num">${{num}}</span>${{esc(f.kind)}}${{postTag}}</span><span class="${{esc(f.severity)}}">${{esc(f.severity)}}</span></div>`
             + `<div class="finding-el">${{esc(f.element)}}</div>`
             + `<div class="finding-msg">${{esc(f.message)}}${{swatches}}</div>`
@@ -427,12 +455,21 @@ def render_html(report: dict[str, Any]) -> str:
       + `<div class="metrics">${{metrics.map(m => `<span>${{esc(m)}}</span>`).join('')}}</div>`
       + `<div class="detail-grid"><div>${{shotHtml}}</div><div>${{findingsHtml}}</div></div>`;
 
+    const setHighlight = (num, on) => {{
+      if (!num) return;
+      detail.querySelector(`.finding[data-num="${{CSS.escape(num)}}"]`)?.classList.toggle('highlighted', on);
+    }};
+    detail.querySelectorAll('.shot-wrap svg [data-num]').forEach(el => {{
+      el.addEventListener('mouseenter', () => setHighlight(el.dataset.num, true));
+      el.addEventListener('mouseleave', () => setHighlight(el.dataset.num, false));
+    }});
     detail.querySelectorAll('.shot-toggle').forEach(btn => {{
       btn.addEventListener('click', () => {{
         shotMode = btn.dataset.mode;
-        showCell(c);
+        showCell(c, `.shot-toggle[data-mode="${{CSS.escape(shotMode)}}"]`);
       }});
     }});
+    restoreFocus(detail, focusSelector);
   }}
 
   renderChips();

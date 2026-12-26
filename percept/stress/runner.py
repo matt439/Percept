@@ -7,7 +7,10 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from typing import Any
@@ -15,6 +18,7 @@ from typing import Any
 from percept.shared.process import (
     REPO_ROOT,
     find_node_exe,
+    install_sigterm_handler,
     managed_server as _managed_server,
     popen_platform_kwargs,
     read_log_tail,
@@ -27,6 +31,7 @@ from percept.shared.process import (
 from .report import render_html
 
 DRIVER_PATH = Path(__file__).with_name("cdp_driver.mjs")
+_LOOPBACK_PORT_RE = re.compile(r"https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d+", re.IGNORECASE)
 
 # Re-exported aliases for callers/tests importing these helpers directly.
 __all__ = [
@@ -50,25 +55,29 @@ def load_spec(path: str | Path) -> dict[str, Any]:
     return validate_stress_spec(spec)
 
 
-def _baseline_width_key(vp: dict[str, Any]) -> tuple[str, int]:
+def _baseline_width_key(vp: dict[str, Any]) -> tuple[str, int, float]:
     device_kind = "mobile" if vp.get("mobile") else "desktop"
-    base_w = round(float(vp["width"]) * float(vp.get("zoom", 1)))
-    return (device_kind, base_w)
+    zoom = round(float(vp.get("zoom") if vp.get("zoom") is not None else 1.0), 2)
+    base_w = round(float(vp["width"]))
+    return (device_kind, base_w, zoom)
 
 
-def _lookup_baseline(baselines: dict[tuple[str, int], dict[str, Any]], key: tuple[str, int]) -> dict[str, Any] | None:
+def _lookup_baseline(
+    baselines: dict[tuple[str, int, float], dict[str, Any]],
+    key: tuple[str, int, float],
+) -> dict[str, Any] | None:
     if key in baselines:
         return baselines[key]
-    device_kind, base_w = key
+    device_kind, base_w, zoom = key
     for delta in (-1, 1):
-        cand = baselines.get((device_kind, base_w + delta))
+        cand = baselines.get((device_kind, base_w + delta, zoom))
         if cand is not None:
             return cand
     return None
 
 
 def apply_non_scaling_text_checks(cells: list[dict[str, Any]], severity: str = "fail") -> None:
-    """Compare font sizes across root_font_scale=100 and >100 profiles at matching base widths."""
+    """Compare font sizes across root_font_scale=100 and >100 profiles at matching viewport & zoom."""
     if severity not in ("fail", "warn"):
         raise ValueError(f"non_scaling_text severity must be 'fail' or 'warn', got {severity!r}")
 
@@ -79,12 +88,13 @@ def apply_non_scaling_text_checks(cells: list[dict[str, Any]], severity: str = "
         by_scenario.setdefault(cell["scenario_id"], []).append(cell)
 
     for scenario_cells in by_scenario.values():
-        baselines: dict[tuple[str, int], dict[str, Any]] = {}
+        baselines: dict[tuple[str, int, float], dict[str, Any]] = {}
         for cell in scenario_cells:
             vp = cell["viewport"]
             scale = vp.get("root_font_scale", 100)
-            if scale == 100 and vp.get("zoom", 1) == 1:
-                baselines[_baseline_width_key(vp)] = cell
+            if scale == 100:
+                bkey = _baseline_width_key(vp)
+                baselines.setdefault(bkey, cell)
 
         for cell in scenario_cells:
             vp = cell["viewport"]
@@ -94,7 +104,9 @@ def apply_non_scaling_text_checks(cells: list[dict[str, Any]], severity: str = "
             key = _baseline_width_key(vp)
             base = _lookup_baseline(baselines, key)
             if not base:
-                cell["non_scaling_skipped_reason"] = f"no matching baseline for {key[0]} width ~{key[1]}px"
+                cell["non_scaling_skipped_reason"] = (
+                    f"no matching baseline for {key[0]} width ~{key[1]}px at zoom {key[2]}"
+                )
                 continue
             base_fonts = base.get("font_samples") or {}
             cur_fonts = cell.get("font_samples") or {}
@@ -104,7 +116,8 @@ def apply_non_scaling_text_checks(cells: list[dict[str, Any]], severity: str = "
                 continue
 
             factor = scale / 100.0
-            min_expected = 0.8 * factor
+            # Require at least 80% of the requested growth delta so 101%-125% scaling cannot false-pass.
+            min_expected = 1.0 + 0.8 * (factor - 1.0)
             scaled = 0
             fixed_examples: list[str] = []
             for sample_key in common:
@@ -151,17 +164,27 @@ def summarize_report(report: dict[str, Any]) -> dict[str, Any]:
 def _finding_key(finding: dict[str, Any]) -> tuple[str, str, str]:
     kind = str(finding.get("kind", ""))
     element = str(finding.get("element", ""))
-    # Differentiate distinct page_error / network entries and focus_not_restored messages.
+    # Differentiate distinct page_error / network entries and focus_not_restored messages,
+    # normalizing ephemeral loopback ports so identical errors match across runs.
     if kind in ("page_error", "focus_not_restored"):
-        sig = hashlib.sha1(str(finding.get("message", "")).encode("utf-8", errors="replace")).hexdigest()[:10]
+        msg = _LOOPBACK_PORT_RE.sub("http://<loopback>", str(finding.get("message", "")))
+        sig = hashlib.sha1(msg.encode("utf-8", errors="replace")).hexdigest()[:10]
         return (kind, element, sig)
     return (kind, element, "")
 
 
-def _index_cell_map(report: dict[str, Any], label: str) -> dict[tuple[str, str], dict[str, Any]]:
+def _index_cell_map(report: Any, label: str) -> dict[tuple[str, str], dict[str, Any]]:
+    if not isinstance(report, dict) or not isinstance(report.get("cells"), list):
+        raise ValueError(f"Invalid {label} report: expected JSON object with a 'cells' list")
     mapping: dict[tuple[str, str], dict[str, Any]] = {}
-    for cell in report.get("cells", []):
-        key = (str(cell["scenario_id"]), str(cell["profile_id"]))
+    for idx, cell in enumerate(report["cells"]):
+        if not isinstance(cell, dict):
+            raise ValueError(f"Invalid {label} report: cells[{idx}] must be an object")
+        sid = cell.get("scenario_id")
+        pid = cell.get("profile_id")
+        if not isinstance(sid, str) or not isinstance(pid, str):
+            raise ValueError(f"Invalid {label} report: cells[{idx}] requires string 'scenario_id' and 'profile_id'")
+        key = (sid, pid)
         if key in mapping:
             raise ValueError(f"Duplicate cell key {key!r} in {label} report")
         mapping[key] = cell
@@ -197,6 +220,12 @@ def diff_reports(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str,
 
         if not b_cell and c_cell:
             added_cells.append({"scenario_id": sid, "profile_id": pid, "status": c_cell.get("status", "unknown")})
+            if c_cell.get("status") == "error":
+                errored_cells.append({
+                    "scenario_id": sid,
+                    "profile_id": pid,
+                    "error": c_cell.get("error"),
+                })
             for f in c_cell.get("findings", []):
                 if f.get("severity") == "fail":
                     regressions.append({"scenario_id": sid, "profile_id": pid, **f})
@@ -216,9 +245,23 @@ def diff_reports(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str,
                 "error": c_cell.get("error"),
             })
             # Do NOT report baseline failures on a crashed cell as fixed.
+            if b_cell.get("status") == "error":
+                b_fails = _group_multiset(b_cell.get("findings", []), "fail")
+                c_fails = _group_multiset(c_cell.get("findings", []), "fail")
+                b_fail_counts = Counter({k: len(v) for k, v in b_fails.items()})
+                for fkey, items in c_fails.items():
+                    matched = min(len(items), b_fail_counts.get(fkey, 0))
+                    for item in items[:matched]:
+                        unchanged_fails.append({"scenario_id": sid, "profile_id": pid, **item})
+                    for item in items[matched:]:
+                        regressions.append({"scenario_id": sid, "profile_id": pid, **item})
+            else:
+                for f in c_cell.get("findings", []):
+                    if f.get("severity") == "fail":
+                        regressions.append({"scenario_id": sid, "profile_id": pid, **f})
             for f in c_cell.get("findings", []):
-                if f.get("severity") == "fail":
-                    regressions.append({"scenario_id": sid, "profile_id": pid, **f})
+                if f.get("severity") == "warn":
+                    new_warnings.append({"scenario_id": sid, "profile_id": pid, **f})
             continue
 
         b_fails = _group_multiset(b_cell.get("findings", []), "fail")
@@ -243,7 +286,9 @@ def diff_reports(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str,
                 fixed.append({"scenario_id": sid, "profile_id": pid, **item})
 
         for fkey, items in c_warns.items():
-            prior = b_warn_counts.get(fkey, 0) + b_fail_counts.get(fkey, 0)
+            # Only credit resolved baseline fails (not still-active ones) when suppressing fail->warn downgrades.
+            resolved_fails = max(0, b_fail_counts.get(fkey, 0) - c_fail_counts.get(fkey, 0))
+            prior = b_warn_counts.get(fkey, 0) + resolved_fails
             for item in items[prior:]:
                 new_warnings.append({"scenario_id": sid, "profile_id": pid, **item})
 
@@ -269,29 +314,46 @@ def diff_reports(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str,
 
 def _copy_report_screenshots(report: dict[str, Any], src_dir: Path, dst_dir: Path) -> dict[str, Any]:
     """Copy screenshots referenced by report from src_dir into dst_dir so diff HTML stays self-contained."""
+    src_root = src_dir.resolve()
+    dst_root = dst_dir.resolve()
     copied_cells: list[dict[str, Any]] = []
     for cell in report.get("cells", []):
         new_cell = dict(cell)
         for field in ("screenshot", "screenshot_after"):
             rel = new_cell.get(field)
             if not rel or not isinstance(rel, str):
+                new_cell[field] = None
                 continue
-            src = (src_dir / rel).resolve()
-            dst = (dst_dir / rel).resolve()
             try:
-                if src.is_relative_to(src_dir.resolve()) and dst.is_relative_to(dst_dir.resolve()) and src.exists():
+                norm = rel.replace("\\", "/").strip()
+                if (
+                    not norm
+                    or norm.startswith("/")
+                    or ":" in norm.split("/", 1)[0]
+                    or any(part in (".", "..") for part in norm.split("/"))
+                ):
+                    new_cell[field] = None
+                    continue
+                src = (src_root / norm).resolve(strict=False)
+                dst = (dst_root / norm).resolve(strict=False)
+                if (
+                    src.is_relative_to(src_root)
+                    and dst.is_relative_to(dst_root)
+                    and src.is_file()
+                ):
                     if src != dst:
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(src, dst)
-                elif not dst.exists():
+                    new_cell[field] = dst.relative_to(dst_root).as_posix()
+                else:
                     new_cell[field] = None
-            except OSError:
+            except (OSError, ValueError, RuntimeError):
                 new_cell[field] = None
         copied_cells.append(new_cell)
     return {**report, "cells": copied_cells}
 
 
-def _run_cdp_driver(job: dict[str, Any], out_dir: Path) -> dict[str, Any]:
+def _run_cdp_driver(job: dict[str, Any], out_dir: Path, *, timeout_s: float = 600.0) -> dict[str, Any]:
     job_path = out_dir / "_job.json"
     res_path = out_dir / "_driver_result.json"
     log_path = out_dir / "_driver.log"
@@ -299,6 +361,8 @@ def _run_cdp_driver(job: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     job_path.write_text(json.dumps(job, indent=2) + "\n", encoding="utf-8")
 
     node = find_node_exe(min_major=22)
+    env = os.environ.copy()
+    env["PERCEPT_MANAGED_SESSION"] = "1"
     log_handle = None
     proc: subprocess.Popen[Any] | None = None
     succeeded = False
@@ -306,21 +370,28 @@ def _run_cdp_driver(job: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         log_handle = log_path.open("wb")
         proc = subprocess.Popen(
             [node, str(DRIVER_PATH), "--job", str(job_path), "--out", str(res_path)],
+            env=env,
             stdout=log_handle,
             stderr=subprocess.STDOUT,
             **popen_platform_kwargs(new_session=True),
         )
-        proc.wait(timeout=600)
+        try:
+            proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired as exc:
+            log_handle.flush()
+            tail = read_log_tail(log_path, limit=2500)
+            raise RuntimeError(f"CDP driver timed out after {timeout_s}s.\nLOG:\n{tail}") from exc
         log_handle.flush()
         if proc.returncode != 0:
             tail = read_log_tail(log_path, limit=2500)
             raise RuntimeError(f"CDP driver failed (exit {proc.returncode}).\nLOG:\n{tail}")
-        data = json.loads(res_path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(res_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            tail = read_log_tail(log_path, limit=2500)
+            raise RuntimeError(f"CDP driver produced invalid result JSON: {exc}\nLOG:\n{tail}") from exc
         succeeded = True
         return data
-    except BaseException:
-        _terminate_proc(proc)
-        raise
     finally:
         _terminate_proc(proc)
         if log_handle is not None:
@@ -347,17 +418,20 @@ def run_spec(
     browser: str | None = None,
     baseline_path: str | Path | None = None,
     non_scaling_severity: str | None = None,
+    timeout_s: float = 600.0,
+    spa_fallback: bool = False,
 ) -> dict[str, Any]:
     validate_stress_spec(spec)
+    if not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("--timeout must be a positive finite number")
     out_dir = Path(output_dir).resolve()
 
-    # Load and validate baseline BEFORE launching any server or browser.
+    # Load and fully validate baseline BEFORE launching any server or browser.
     baseline_data: dict[str, Any] | None = None
     if baseline_path:
         bpath = Path(baseline_path).resolve(strict=True)
         baseline_data = json.loads(bpath.read_text(encoding="utf-8"))
-        if not isinstance(baseline_data, dict) or not isinstance(baseline_data.get("cells"), list):
-            raise ValueError(f"Invalid baseline report JSON: {bpath}")
+        _index_cell_map(baseline_data, "baseline")
 
     profiles = list(spec["profiles"])
     scenarios = list(spec["scenarios"])
@@ -383,9 +457,9 @@ def run_spec(
     for s in scenarios:
         for p in profiles:
             dev = "mobile" if p.get("mobile") else "desktop"
-            if s.get("devices") and dev not in s["devices"]:
+            if s.get("devices") is not None and dev not in s["devices"]:
                 continue
-            if s.get("profiles") and p["id"] not in s["profiles"]:
+            if s.get("profiles") is not None and p["id"] not in s["profiles"]:
                 continue
             matched_cells += 1
     if matched_cells == 0:
@@ -396,11 +470,17 @@ def run_spec(
         raise ValueError(f"non_scaling_text severity must be 'fail' or 'warn', got {scale_sev!r}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    ctx = resolve_server_ctx(spec, spec_dir=spec_dir, url=base_url, static_dir=static_dir)
+    ctx = resolve_server_ctx(
+        spec,
+        spec_dir=spec_dir,
+        url=base_url,
+        static_dir=static_dir,
+        spa_fallback=spa_fallback,
+    )
 
     start_ts = datetime.now(timezone.utc).isoformat()
     with ctx as resolved_url:
-        job = {
+        job: dict[str, Any] = {
             "base_url": resolved_url,
             "profiles": profiles,
             "scenarios": scenarios,
@@ -408,10 +488,27 @@ def run_spec(
             "screenshot_dir": str(out_dir / "screenshots"),
             "browser": browser,
         }
-        driver_data = _run_cdp_driver(job, out_dir)
+        for key in ("track_origins", "extra_headers", "cookies", "local_storage", "init_js"):
+            if spec.get(key) is not None:
+                job[key] = spec[key]
+        driver_data = _run_cdp_driver(job, out_dir, timeout_s=timeout_s)
 
     cells = driver_data["cells"]
     apply_non_scaling_text_checks(cells, severity=scale_sev)
+
+    # Prune provisional screenshots for scaled-font cells that remained clean after scaling check.
+    for cell in cells:
+        provisional = cell.pop("_provisional_screenshot", False)
+        if provisional and screenshots == "fail" and cell.get("status") == "pass":
+            rel = cell.get("screenshot")
+            if isinstance(rel, str):
+                try:
+                    p = (out_dir / rel).resolve()
+                    if p.is_relative_to(out_dir):
+                        p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            cell["screenshot"] = None
 
     report: dict[str, Any] = {
         "schema": "percept.stress.v1",
@@ -456,11 +553,14 @@ def _print_summary(report: dict[str, Any], out_dir: Path) -> None:
         fails = sum(1 for f in cell["findings"] if f["severity"] == "fail")
         warns = sum(1 for f in cell["findings"] if f["severity"] == "warn")
         tag = cell["status"].upper()
-        print(f"  [{tag:<5}] {cell['scenario_id']:<20} x {cell['profile_id']:<18} (fail={fails}, warn={warns}, {cell['duration_ms']}ms)")
+        skipped = cell.get("non_scaling_skipped_reason")
+        note = f"  [scaling skipped: {skipped}]" if skipped else ""
+        print(f"  [{tag:<5}] {cell['scenario_id']:<20} x {cell['profile_id']:<18} (fail={fails}, warn={warns}, {cell['duration_ms']}ms){note}")
     print(f"\nReport: {out_dir / 'index.html'}")
 
 
 def main(argv: list[str] | None = None) -> int:
+    install_sigterm_handler()
     parser = argparse.ArgumentParser(prog="python -m percept.stress", description="Deterministic UI Stress Gate")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -473,12 +573,14 @@ def main(argv: list[str] | None = None) -> int:
     src_grp = p_run.add_mutually_exclusive_group()
     src_grp.add_argument("--url")
     src_grp.add_argument("--static-dir")
+    p_run.add_argument("--spa-fallback", action="store_true")
     p_run.add_argument("--profile", action="append")
     p_run.add_argument("--scenario", action="append")
     p_run.add_argument("--screenshots", choices=("all", "fail", "none"), default="fail")
     p_run.add_argument("--browser")
     p_run.add_argument("--baseline")
     p_run.add_argument("--non-scaling-severity", choices=("fail", "warn"))
+    p_run.add_argument("--timeout", type=float, default=600.0)
     p_run.add_argument("--no-fail-exit", action="store_true")
 
     p_diff = sub.add_parser("diff", help="Compare two saved report.json files")
@@ -492,7 +594,9 @@ def main(argv: list[str] | None = None) -> int:
         spec = load_spec(args.spec)
         print("Profiles:")
         for p in spec["profiles"]:
-            print(f"  {p['id']:<20} {p['width']}x{p['height']} zoom={p.get('zoom', 1)} text={p.get('root_font_scale', 100)}% mobile={bool(p.get('mobile'))}")
+            zoom = p.get("zoom") if p.get("zoom") is not None else 1
+            text_scale = p.get("root_font_scale") if p.get("root_font_scale") is not None else 100
+            print(f"  {p['id']:<20} {p['width']}x{p['height']} zoom={zoom} text={text_scale}% mobile={bool(p.get('mobile'))}")
         print("Scenarios:")
         for s in spec["scenarios"]:
             print(f"  {s['id']:<22} {s.get('title', '')}")
@@ -512,7 +616,7 @@ def main(argv: list[str] | None = None) -> int:
             merged = {**copied_cur, "diff": diff}
             (out_dir / "diff.json").write_text(json.dumps(diff, indent=2) + "\n", encoding="utf-8")
             (out_dir / "index.html").write_text(render_html(merged), encoding="utf-8")
-        return 1 if diff["counts"]["regressions"] > 0 else 0
+        return 1 if (diff["counts"]["regressions"] > 0 or diff["counts"]["errored_cells"] > 0) else 0
 
     spec_path = Path(args.spec).resolve(strict=True)
     spec = load_spec(spec_path)
@@ -528,6 +632,8 @@ def main(argv: list[str] | None = None) -> int:
         browser=args.browser,
         baseline_path=args.baseline,
         non_scaling_severity=args.non_scaling_severity,
+        timeout_s=args.timeout,
+        spa_fallback=args.spa_fallback,
     )
     _print_summary(report, Path(args.output).resolve())
     counts = report["summary"]["cells"]
